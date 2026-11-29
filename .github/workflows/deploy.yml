@@ -8,8 +8,11 @@ on:
 permissions:
   contents: read
 
+# One deploy at a time, each to its end. A push that queues a deploy replaces
+# the one waiting, which loses nothing: only origin/main deploys, and the newer
+# push is origin/main.
 concurrency:
-  group: meteo-production
+  group: deploy
   cancel-in-progress: false
 
 jobs:
