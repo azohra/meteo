@@ -76,7 +76,8 @@ function fixture({ firstRelease = false } = {}) {
     versions: firstRelease ? [] : ["1.0.0"],
     calls: [] as string[],
     origin: "https://github.com/azohra/meteo.git",
-    hiddenReads: 0,
+    scanSeconds: 0,
+    slept: 0,
     dirtyBuild: false,
     failBuild: false,
     failPublish: false,
@@ -118,10 +119,12 @@ if (command === 'git') {
     if (state.lostReply) process.exit(1);
   } else process.exit(1);
 } else if (command === 'npm') {
+  // npm serves a version only once its scan is done; the release's pauses are the clock.
   const version = args[1].split("@").at(-1);
-  if (state.hiddenReads && state.versions.includes(version)) { state.hiddenReads--; save(); process.stderr.write("E404"); process.exit(1); }
-  if (state.versions.includes(version)) console.log(JSON.stringify(version));
+  if (state.versions.includes(version) && state.slept >= state.scanSeconds) console.log(JSON.stringify(version));
   else { process.stderr.write("E404"); process.exit(1); }
+} else if (command === 'sleep') {
+  state.slept += Number(args[0]); save();
 } else if (command === 'mise') {
   if (state.failBuild) process.exit(1);
   if (state.dirtyBuild) fs.writeFileSync('unexpected.txt', 'changed by build');
@@ -134,7 +137,7 @@ if (command === 'git') {
   } else process.exit(1);
 } else process.exit(1);
 `;
-  for (const command of ["git", "npm", "pnpm", "mise", "gh"])
+  for (const command of ["git", "npm", "pnpm", "mise", "gh", "sleep"])
     writeFileSync(join(bin, command), fake, { mode: 0o755 });
   const state = () => JSON.parse(readFileSync(statePath, "utf8")) as typeof initial;
   const configure = (patch: Partial<typeof initial>) =>
@@ -238,14 +241,28 @@ describe("release boundaries", () => {
     expectNoPublication(f);
   });
 
-  it("waits for npm to serve a version it has just accepted before tagging", () => {
+  it("waits out npm's scan of a version it has just accepted before tagging", () => {
     const f = fixture();
-    f.configure({ hiddenReads: 1 });
+    f.configure({ scanSeconds: 10 * 60 });
     const result = f.run();
     expect(result.status, result.stderr).toBe(0);
-    expect(f.state().hiddenReads).toBe(0);
     expect(f.state().calls.filter((call) => call.startsWith("pnpm publish"))).toHaveLength(1);
     expect(f.git("ls-remote", "origin", `refs/tags/${f.tag}^{}`)).toContain(f.head);
+    expect(f.state().release).toEqual({ tag_name: f.tag, body: f.notes, draft: false });
+  }, 20_000);
+
+  it("refuses to tag a version npm does not serve, and a retry finishes once it does", () => {
+    const f = fixture();
+    f.configure({ scanSeconds: 24 * 60 * 60 });
+    expect(f.run().stderr).toContain(`${f.tag} is not available from npm`);
+    expect(f.git("ls-remote", "origin", `refs/tags/${f.tag}`)).toBe("");
+    expect(f.state().release).toBeNull();
+    f.configure({ scanSeconds: 0 });
+    const retry = f.run();
+    expect(retry.status, retry.stderr).toBe(0);
+    expect(f.state().calls.filter((call) => call.startsWith("pnpm publish"))).toHaveLength(1);
+    expect(f.git("ls-remote", "origin", `refs/tags/${f.tag}^{}`)).toContain(f.head);
+    expect(f.state().release).toEqual({ tag_name: f.tag, body: f.notes, draft: false });
   }, 20_000);
 
   it("refuses an unmerged release commit", () => {

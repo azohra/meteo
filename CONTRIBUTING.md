@@ -128,12 +128,20 @@ containing its generated changelog section. GitHub Releases are not marked as
 the repository latest because packages version independently. Publication does
 not write to main.
 
+npm scans each version it accepts before serving it, and until the scan ends
+the registry answers as if the version had never been published. npm's
+[announcement of 2026-07-28](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
+gives about five minutes as typical and fifteen or more when it is busy; these
+packages took from one and a half to just over five minutes in November 2026.
+**Release** waits up to twenty minutes for the published versions before it
+tags them, and stops without tagging when npm takes longer.
+
 If publication stops partway through, run **Release** manually with the same
-merged commit in `commit`. pnpm skips versions already on npm, and the
-release task repairs missing tags and GitHub Releases. Existing matching
-releases are skipped. Conflicting notes stop the operation without
-overwriting them. Retries also work after main advances. Existing tags are
-never moved.
+merged commit in `commit`, once npm serves the versions it accepted. pnpm
+skips versions already on npm, and the release task repairs missing tags and
+GitHub Releases. Existing matching releases are skipped. Conflicting notes
+stop the operation without overwriting them. Retries also work after main
+advances. Existing tags are never moved.
 
 The required PR Check runs the complete proof against an up-to-date base.
 Deployment builds the site from main independently of package releases.
