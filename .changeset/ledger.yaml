@@ -42,3 +42,7 @@
   dir: station
   intents:
     - trusted-publishing
+"@azohra/meteo.station@0.7.2":
+  dir: station
+  intents:
+    - wicked-tigers-brake
