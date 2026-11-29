@@ -1,4 +1,10 @@
-const trimBase = (base: string) => base.replace(/\/+$/, "");
+/* A loop, not /\/+$/: on a base holding a long run of slashes that isn't at
+   its end, the pattern retries from every slash and takes quadratic time. */
+function trimBase(base: string): string {
+  let end = base.length;
+  while (end > 0 && base[end - 1] === "/") end -= 1;
+  return base.slice(0, end);
+}
 
 export function feedEndpoint(base: string): string {
   return `${trimBase(base)}/feed`;
