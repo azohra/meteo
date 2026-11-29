@@ -80,13 +80,18 @@ function published(pkg) {
   if (result.stderr.includes("E404")) return false;
   refuse(`could not read ${pkg.name}@${pkg.version} from npm`);
 }
-// The registry can take a minute to serve a version it has just accepted.
+// npm scans a version it has accepted before it serves it, and until then says
+// the version is not there: about five minutes, and fifteen or more when npm is
+// busy (GitHub changelog, 2026-07-28). Forty pauses of thirty seconds give the
+// whole release twenty minutes.
+let pauses = 40;
 function available(pkg) {
-  for (let attempt = 1; attempt < 12; attempt++) {
-    if (published(pkg)) return true;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+  while (!published(pkg)) {
+    if (pauses-- === 0) return false;
+    console.log(`Waiting for npm to serve ${pkg.name}@${pkg.version}`);
+    run("sleep", ["30"]);
   }
-  return published(pkg);
+  return true;
 }
 function remoteTarget(tag) {
   const refs = capture("git", ["ls-remote", "origin", `refs/tags/${tag}`, `refs/tags/${tag}^{}`]);
