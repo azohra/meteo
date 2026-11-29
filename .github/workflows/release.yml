@@ -16,9 +16,13 @@ permissions:
   # npm trusted publishing: npm accepts this workflow, by filename, in place of a token.
   id-token: write
 
+# One release at a time, each to its end. Every closed pull request starts a
+# run here, and a run that joins a single-place queue cancels the one waiting,
+# so the queue holds them all: a release waiting its turn is never dropped.
 concurrency:
-  group: meteo-production
+  group: release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   release:
