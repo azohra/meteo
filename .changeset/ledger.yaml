@@ -46,3 +46,7 @@
   dir: station
   intents:
     - wicked-tigers-brake
+"@azohra/meteo.station@0.8.0":
+  dir: station
+  intents:
+    - quiet-vanes-report
