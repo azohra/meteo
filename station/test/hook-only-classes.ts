@@ -9,6 +9,7 @@ export const HOOK_ONLY_CLASSES = [
   "meteo-tick",
   "meteo-wind-gap",
   "meteo-wind-vane-calm",
+  "meteo-wind-vane-unknown",
   "meteo-wind-dial",
   "meteo-wind-dial-bezel",
   "meteo-wind-needle",

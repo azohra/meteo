@@ -21,6 +21,7 @@ import { windnerdStationUrl, type WindnerdStationConfig } from "../config.js";
 import {
   defineStationAdapter,
   type StationAdapterResult,
+  type StationAdapterUnavailable,
   type StationAdapterOptions,
 } from "../adapter.js";
 import {
@@ -67,7 +68,7 @@ export type WindnerdAdapterOptions = StationAdapterOptions & {
 export type WindnerdRecords = {
   averageSpeedMps: number[];
   vectorAverageSpeedMps: Array<number | null>;
-  windDirectionDeg: number[];
+  windDirectionDeg: Array<number | null>;
   gustSpeedMps: number[];
   lullSpeedMps: number[];
   observedAt: string[];
@@ -114,7 +115,7 @@ export const loadWindnerdStation = defineStationAdapter<
   load: async (config, { environment, historyHours, mode, options }) => {
     if (mode === "current") {
       try {
-        return await loadWindnerdLiveCurrent(config, environment, options);
+        return await loadWindnerdLiveCurrent(config, environment, historyHours, options);
       } catch (error) {
         /* Current mode falls back to a one-minute record when the live stream is unreachable. */
         logUpstreamFailure(
@@ -155,7 +156,7 @@ export const loadWindnerdStation = defineStationAdapter<
     );
     const points = windnerdHistoryPoints(records, config);
     const last = points[points.length - 1];
-    if (!last) throw new Error(`WindNerd location ${config.locationId} returned no wind`);
+    if (!last) return { unavailable: "not_reporting" };
     const lastMs = Date.parse(last.observedAt);
     const enrichment = await loadWindnerdLocationEnrichment(config, environment, options);
 
@@ -178,6 +179,17 @@ export const loadWindnerdStation = defineStationAdapter<
   },
 });
 
+/* Null is calm, or the vendor not knowing: a missing or faulty vane. */
+function wireDirection(windMps: number, directionDeg: number | null): number | null {
+  return isCalm(windMps) || directionDeg == null ? null : normalizeDegrees(directionDeg);
+}
+
+/** Nothing recorded within the history window. An OnSpot on a low battery
+ * uploads every 20 minutes, so a station between uploads still reports. */
+export function isWindnerdSilent(observedAt: string, now: Date, historyHours: number): boolean {
+  return now.getTime() - Date.parse(observedAt) > historyHours * 3_600_000;
+}
+
 export function windnerdHistoryPoints(
   records: WindnerdRecords,
   config: Pick<WindnerdStationConfig, "hasTemperature" | "hasPressure" | "elevationM">,
@@ -198,9 +210,7 @@ export function windnerdHistoryPoints(
       windAvgMps,
       windGustMps: records.gustSpeedMps[index] as number,
       windLullMps: records.lullSpeedMps[index] as number,
-      windDirectionDeg: isCalm(windAvgMps)
-        ? null
-        : normalizeDegrees(records.windDirectionDeg[index] as number),
+      windDirectionDeg: wireDirection(windAvgMps, records.windDirectionDeg[index] ?? null),
       windVectorAvgMps: records.vectorAverageSpeedMps[index] ?? null,
       temperatureC: config.hasTemperature ? (records.temperatureC[index] ?? null) : null,
       temperatureMinC: config.hasTemperature ? (records.temperatureMinC[index] ?? null) : null,
@@ -239,9 +249,11 @@ function windnerdConditions(
 
 /* Archive: window/period-parameterized history. Fetch windows align to
  * whole UTC days so zooms over one day share a cache entry; the response
- * is sliced back to the request. Fully-past windows cache long. */
+ * is sliced back to the request. */
 
-const ARCHIVE_PAST_CACHE_TTL_SECONDS = 2_592_000;
+/* Owners can delete past records, so no window is final; six hours bounds how
+ * long a deleted record keeps showing. */
+const ARCHIVE_PAST_CACHE_TTL_SECONDS = 21_600;
 const ARCHIVE_LIVE_CACHE_TTL_SECONDS = 300;
 const DAY_MS = 86_400_000;
 
@@ -308,7 +320,7 @@ export type WindnerdLiveDigest = {
   windAvgMps: number;
   gustMps: number | null;
   lullMps: number | null;
-  windDirectionDeg: number;
+  windDirectionDeg: number | null;
   temperatureC: number | null;
   stationPressureHpa: number | null;
   batteryVoltage: number | null;
@@ -317,7 +329,7 @@ export type WindnerdLiveDigest = {
 export type WindnerdLiveSampleRecord = {
   observedAt: string;
   speedMps: number;
-  directionDeg: number;
+  directionDeg: number | null;
 };
 
 /* INIT location block, parsed tolerantly; absence never fails a load. */
@@ -408,7 +420,7 @@ function summaryPoints(
     const windAvgMps =
       finiteIn(entry.wind_avg_1D, 0, MAX_WIND_MPS) ?? finiteIn(entry.wind_avg_2D, 0, MAX_WIND_MPS);
     const windDirectionDeg = finiteIn(entry.wind_dir, 0, 360);
-    if (windAvgMps == null || windDirectionDeg == null) return null;
+    if (windAvgMps == null || (windDirectionDeg == null && entry.wind_dir != null)) return null;
     points.push({
       observedAt: new Date(
         anchorMs - (entries.length - 1 - index) * stepMinutes * 60_000,
@@ -416,7 +428,7 @@ function summaryPoints(
       windAvgMps,
       windGustMps: finiteIn(entry.wind_max, 0, MAX_WIND_MPS),
       windLullMps: finiteIn(entry.wind_min, 0, MAX_WIND_MPS),
-      windDirectionDeg: isCalm(windAvgMps) ? null : normalizeDegrees(windDirectionDeg),
+      windDirectionDeg: wireDirection(windAvgMps, windDirectionDeg),
       windVectorAvgMps: finiteIn(entry.wind_avg_2D, 0, MAX_WIND_MPS),
       temperatureC: null,
     });
@@ -506,7 +518,7 @@ export function parseWindnerdLiveDigest(value: unknown, locationId: number): Win
     rangeOrNull(wind.wind_avg_1D, 0, MAX_WIND_MPS, "wind_avg_1D") ??
     rangeOrNull(wind.wind_avg_2D, 0, MAX_WIND_MPS, "wind_avg_2D") ??
     fail("wind average");
-  const windDirectionDeg = rangeOrNull(wind.wind_dir, 0, 360, "wind_dir") ?? fail("wind_dir");
+  const windDirectionDeg = rangeOrNull(wind.wind_dir, 0, 360, "wind_dir");
 
   return {
     observedAt,
@@ -545,7 +557,7 @@ export function parseWindnerdLiveSampleRecords(
       if (!isRecord(entry) || typeof entry.ts !== "string") fail("sample");
       const record = entry as Record<string, unknown>;
       const speedMps = record.sp;
-      const directionDeg = record.dir;
+      const directionDeg = record.dir ?? null;
       if (
         typeof speedMps !== "number" ||
         !Number.isFinite(speedMps) ||
@@ -555,17 +567,18 @@ export function parseWindnerdLiveSampleRecords(
         fail("sample sp");
       }
       if (
-        typeof directionDeg !== "number" ||
-        !Number.isFinite(directionDeg) ||
-        directionDeg < 0 ||
-        directionDeg > 360
+        directionDeg != null &&
+        (typeof directionDeg !== "number" ||
+          !Number.isFinite(directionDeg) ||
+          directionDeg < 0 ||
+          directionDeg > 360)
       ) {
         fail("sample dir");
       }
       return {
         observedAt: recordTimeToIso(record.ts as string, locationId),
         speedMps: speedMps as number,
-        directionDeg: directionDeg as number,
+        directionDeg: directionDeg as number | null,
       };
     });
   return records.sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
@@ -583,7 +596,7 @@ export function windnerdLiveReading(
     reading: {
       observedAt: digest.observedAt,
       windAvgMps,
-      windDirectionDeg: isCalm(windAvgMps) ? null : normalizeDegrees(digest.windDirectionDeg),
+      windDirectionDeg: wireDirection(windAvgMps, digest.windDirectionDeg),
       windGustMps: digest.gustMps,
       windLullMps: digest.lullMps,
       temperatureC: config.hasTemperature ? digest.temperatureC : null,
@@ -614,7 +627,7 @@ export function windnerdLiveSamples(records: WindnerdLiveSampleRecord[]): LiveSa
       return {
         observedAt: record.observedAt,
         windMps,
-        windDirectionDeg: isCalm(windMps) ? null : normalizeDegrees(record.directionDeg),
+        windDirectionDeg: wireDirection(windMps, record.directionDeg),
       };
     }),
   };
@@ -623,11 +636,15 @@ export function windnerdLiveSamples(records: WindnerdLiveSampleRecord[]): LiveSa
 async function loadWindnerdLiveCurrent(
   config: WindnerdStationConfig,
   environment: ResolvedEnvironment,
+  historyHours: number,
   options: WindnerdAdapterOptions,
-): Promise<StationAdapterResult> {
+): Promise<StationAdapterResult | StationAdapterUnavailable> {
   const text = await fetchWindnerdLiveInitText(config, environment, options);
   const init = parseWindnerdLiveInit(text, config.locationId);
   await cacheWindnerdLocation(config, environment, init);
+  if (isWindnerdSilent(init.digest.observedAt, environment.now(), historyHours)) {
+    return { unavailable: "not_reporting" };
+  }
   const { reading, telemetry } = windnerdLiveReading(init.digest, config);
   return {
     reading,
@@ -809,7 +826,7 @@ export function parseWindnerdRecords(
   return {
     averageSpeedMps: speeds("wind_avg_1D"),
     vectorAverageSpeedMps: optionalSeries("wind_avg_2D", 0, MAX_WIND_MPS),
-    windDirectionDeg: numberSeries(records.wind_dir, dates.length, 0, 360, "wind_dir", fail),
+    windDirectionDeg: nullableSeries(records.wind_dir, dates.length, "wind_dir", fail, 0, 360),
     gustSpeedMps: speeds("wind_max"),
     lullSpeedMps: speeds("wind_min"),
     observedAt: (dates as string[]).map((date) => recordTimeToIso(date, locationId)),

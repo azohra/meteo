@@ -77,7 +77,7 @@
               "type": "null"
             }
           ],
-          "description": "Degrees FROM; null exactly when the period was calm (below 0.5 m/s)."
+          "description": "Degrees FROM; null when the period was calm (below 0.5 m/s), or when it blew from an unknown direction."
         },
         "temperatureC": {
           "type": [

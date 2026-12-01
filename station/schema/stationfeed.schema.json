@@ -323,7 +323,8 @@
                 "timeout",
                 "rate_limited",
                 "contract_break",
-                "not_configured"
+                "not_configured",
+                "not_reporting"
               ]
             },
             "reading": {
@@ -439,7 +440,7 @@
               "type": "null"
             }
           ],
-          "description": "Bearing the wind blows FROM, degrees [0, 360). null exactly when calm (windAvgMps below the WMO 0.5 m/s threshold) — calm carries no direction; a null on a blowing reading is a dead vane."
+          "description": "Bearing the wind blows FROM, degrees [0, 360). null when calm (windAvgMps below the WMO 0.5 m/s threshold) — calm carries no direction; null on a blowing reading means the direction is unknown."
         },
         "windGustMps": {
           "anyOf": [
@@ -677,7 +678,7 @@
               "type": "null"
             }
           ],
-          "description": "Degrees FROM; null exactly when the period was calm (below 0.5 m/s)."
+          "description": "Degrees FROM; null when the period was calm (below 0.5 m/s), or when it blew from an unknown direction."
         },
         "temperatureC": {
           "type": [
@@ -812,7 +813,7 @@
               "type": "null"
             }
           ],
-          "description": "Degrees FROM; null exactly when calm (below 0.5 m/s)."
+          "description": "Degrees FROM; null when calm (below 0.5 m/s), or when blowing from an unknown direction."
         }
       },
       "required": [

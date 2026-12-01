@@ -80,10 +80,11 @@ export function foldClimatologyPoints(
       accumulator.cells.set(key, cell);
     }
     cell.sampleCount += 1;
-    if (isCalm(point.windAvgMps) || point.windDirectionDeg == null) {
+    if (isCalm(point.windAvgMps)) {
       cell.calmCount += 1;
       continue;
     }
+    if (point.windDirectionDeg == null) continue;
     const bearing = normalizeDegrees(point.windDirectionDeg);
     const sectorIndex = Math.round(bearing / sectorWidth) % sectorCount;
     let sector = cell.sectors.get(sectorIndex);
@@ -180,6 +181,7 @@ export function climatologyRose(
   const totals = new Map<number, MutableSector>();
   let sampleCount = 0;
   let calm = 0;
+  let directed = 0;
   for (const cell of cells) {
     sampleCount += cell.sampleCount;
     calm += cell.calmCount;
@@ -197,6 +199,7 @@ export function climatologyRose(
         totals.set(sector.sector, total);
       }
       total.count += sector.count;
+      directed += sector.count;
       total.uSum += sector.uSum;
       total.vSum += sector.vSum;
       total.speedSumMps += sector.speedSumMps;
@@ -211,13 +214,12 @@ export function climatologyRose(
       }
     }
   }
-  const blowing = sampleCount - calm;
   const sectors: RoseSector[] = Array.from({ length: document.sectorCount }, (_, index) => {
     const total = totals.get(index);
     return {
       bearingDeg: index * sectorWidth,
       count: total?.count ?? 0,
-      frequency: blowing === 0 || total == null ? 0 : total.count / blowing,
+      frequency: directed === 0 || total == null ? 0 : total.count / directed,
       meanSpeedMps: total == null || total.count === 0 ? null : total.speedSumMps / total.count,
       maxGustMps: total?.maxGustMps ?? null,
       bandCounts: total?.bandCounts ?? undefined,
@@ -231,8 +233,8 @@ export function climatologyRose(
 }
 
 /** The filtered cube as a typical day — geometry's DailyPatternSlot list,
- * vector-averaged per slot, calm records weighing the mean down exactly as
- * the point-level dailyPattern does. */
+ * vector-averaged per slot over the records dailyPattern averages: calm weighs
+ * the mean down, windy with no known direction stays out. */
 export function climatologyPattern(
   document: StationClimatology,
   filters?: Pick<ClimatologyFilters, "months">,
@@ -248,8 +250,9 @@ export function climatologyPattern(
   for (const cell of cells) {
     const slot = slots[cell.slot];
     if (slot == null) continue;
-    slot.sampleCount += cell.sampleCount;
+    slot.sampleCount += cell.calmCount;
     for (const sector of cell.sectors) {
+      slot.sampleCount += sector.count;
       slot.uSum += sector.uSum;
       slot.vSum += sector.vSum;
     }

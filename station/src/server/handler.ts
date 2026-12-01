@@ -24,11 +24,11 @@ import { encodeStationLiveSse, STATION_LIVE_SSE_HEADERS } from "./live.js";
 
 export type StationFeedHandlerRoute = "feed" | "current" | "live" | "climatology" | "history";
 
-/* Near-immutable history: the running year's fetch cache is 6 hours, and
- * the served document follows it. */
+/* The yearly fetches cache 6 hours, and the served document follows them. */
 const CLIMATOLOGY_CACHE_SECONDS = 21_600;
-/* A fully-past archive window is immutable; one touching now still grows. */
-const HISTORY_PAST_CACHE_SECONDS = 86_400;
+/* A fully-past archive window changes only when its records are deleted; one
+ * touching now still grows. */
+const HISTORY_PAST_CACHE_SECONDS = 21_600;
 const HISTORY_LIVE_CACHE_SECONDS = 60;
 /* The point budget bounds one response's size — a craft parameter (TRIAL);
  * a wider span belongs at a coarser period. */

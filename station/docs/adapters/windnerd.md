@@ -84,7 +84,9 @@ The live stream is used in two ways.
   as `contract_break`, an upstream hangup as `upstream_error`, and 75
   seconds of silence (three missed keepalives) as `timeout`. Unknown
   upstream frame types are ignored, so a new vendor frame does not break
-  the stream. The server does not reconnect. The client owns the backoff
+  the stream. When the station was not reporting at connect, the init frame
+  carries it unavailable, and the first fresh digest sends a second init
+  frame. The server does not reconnect. The client owns the backoff
   loop, and every reconnect gets a fresh `INIT`.
 
 ### Direct-adapter options
@@ -142,10 +144,15 @@ declares nothing and does not fail the load.
   km/h by multiplying its stored m/s by 3.6 [verified 2026-08-14: location
   240's hourly `wind_avg_1D` values times 3.6 reproduce the station page's
   km/h table exactly]. Directions are validated 0–360 and normalized. A
-  calm reading (below the WMO threshold) carries a null direction.
-- The current reading is the last history record. A response with no
-  records, or with series whose lengths disagree, throws. The station then
-  degrades instead of serving an empty document.
+  calm reading (below the WMO threshold) carries a null direction. So does a
+  blowing one whose direction the vendor sends as null, which OnSpot firmware
+  0.2.0 does for a missing or faulty vane.
+- The current reading is the last history record. Series whose lengths
+  disagree throw, and the station degrades to `contract_break`.
+- A station with nothing recorded in the history window (6 hours by default)
+  is `not_reporting`, from the records and from the live digest alike. An
+  OnSpot on a low battery uploads every 20 minutes, well inside the window.
+  An empty archive window is an ordinary empty result.
 - Temperature and pressure are nullable series. The reading takes the
   latest non-null value only when it lies within 15 minutes of the wind
   reading, and is null otherwise, so a sensor that stopped an hour ago is

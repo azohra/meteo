@@ -79,7 +79,8 @@ until something changes. The poller behaves the same way for every caller:
 
 The fold itself is `foldCurrent(feed, feedReceivedAtMs, current,
 currentReceivedAtMs)` on `@azohra/meteo.station`, for callers who compose
-their own stores.
+their own stores. When the feed says a station is `not_reporting`, a current
+document served before that feed does not bring its last reading back.
 
 ## The live store
 

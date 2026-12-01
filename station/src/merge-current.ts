@@ -15,7 +15,15 @@ function preserveOmitted(incoming: Reading, prior: Reading | null): Reading {
 export function mergeCurrent(feed: StationFeed, current: StationCurrent): MergeResult {
   const incoming = current.station;
   if (incoming.status !== "ok") return { feed, merged: false };
-  if (!feed.stations.some((station) => station.id === incoming.id)) {
+  const listed = feed.stations.find((station) => station.id === incoming.id);
+  if (listed == null) return { feed, merged: false };
+  /* A reading served before the feed found the station silent is the last one
+   * it sent; only a later serve shows it reporting again. */
+  if (
+    listed.status === "unavailable" &&
+    listed.reason === "not_reporting" &&
+    Date.parse(current.servedAt) <= Date.parse(feed.servedAt)
+  ) {
     return { feed, merged: false };
   }
   return {

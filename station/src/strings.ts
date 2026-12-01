@@ -187,6 +187,7 @@ export const defaultStrings: StationStrings = {
     contract_break: "Station sent unreadable data",
     timeout: "Station timed out",
     not_configured: "Station not configured",
+    not_reporting: "Station not reporting",
     rate_limited: "Update limit reached",
   },
   speedUnits: {

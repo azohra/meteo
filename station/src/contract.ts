@@ -4,7 +4,11 @@ import type { DirectionArc } from "@azohra/meteo.core";
 
 export const STATION_SCHEMA_VERSION = 2;
 
-export const UNAVAILABLE_REASONS = [...UPSTREAM_FAILURE_REASONS, "not_configured"] as const;
+export const UNAVAILABLE_REASONS = [
+  ...UPSTREAM_FAILURE_REASONS,
+  "not_configured",
+  "not_reporting",
+] as const;
 export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
 
 const isoTime = z
@@ -68,9 +72,9 @@ export const readingSchema = z
     windDirectionDeg: windDirectionDeg
       .nullable()
       .describe(
-        "Bearing the wind blows FROM, degrees [0, 360). null exactly when " +
-          "calm (windAvgMps below the WMO 0.5 m/s threshold) — calm carries " +
-          "no direction; a null on a blowing reading is a dead vane.",
+        "Bearing the wind blows FROM, degrees [0, 360). null when calm " +
+          "(windAvgMps below the WMO 0.5 m/s threshold) — calm carries " +
+          "no direction; null on a blowing reading means the direction is unknown.",
       ),
     windGustMps: speedMps.nullable().describe("Peak m/s within the sampling window; null ≠ zero."),
     windLullMps: speedMps
@@ -91,7 +95,10 @@ export const historyPointSchema = z
     windLullMps: speedMps.nullable(),
     windDirectionDeg: windDirectionDeg
       .nullable()
-      .describe("Degrees FROM; null exactly when the period was calm (below 0.5 m/s)."),
+      .describe(
+        "Degrees FROM; null when the period was calm (below 0.5 m/s), or when it blew from an " +
+          "unknown direction.",
+      ),
     temperatureC: z.number().finite().nullable(),
     seaLevelPressureHpa: z.number().finite().positive().nullish(),
     /* Additive per-period extremes and the vector mean; absent or null
@@ -151,7 +158,9 @@ export const liveSampleSchema = z
     ),
     windDirectionDeg: windDirectionDeg
       .nullable()
-      .describe("Degrees FROM; null exactly when calm (below 0.5 m/s)."),
+      .describe(
+        "Degrees FROM; null when calm (below 0.5 m/s), or when blowing from an unknown direction.",
+      ),
   })
   .meta({ id: "LiveSample" });
 export type LiveSample = z.infer<typeof liveSampleSchema>;

@@ -512,6 +512,37 @@ describe("loadWindnerdStation", () => {
     expect(station.reason).toBe("contract_break");
   });
 
+  it("calls a station with an empty window not_reporting, without logging a failure", async () => {
+    const { environment, logs } = stubEnvironment(() =>
+      windnerdPayload({
+        date_utc: [],
+        pressure_hpa_avg: undefined,
+        temperature_avg: undefined,
+        wind_avg_1D: [],
+        wind_avg_2D: [],
+        wind_dir: [],
+        wind_max: [],
+        wind_min: [],
+      }),
+    );
+    const station = await loadWindnerdStation(config, { environment });
+    expect(station.status === "unavailable" && station.reason).toBe("not_reporting");
+    expect(logs).toEqual([]);
+  });
+
+  it("serves wind of unknown direction with a null direction", async () => {
+    const { environment } = stubEnvironment(() => windnerdPayload({ wind_dir: [300, null, null] }));
+    const station = await loadWindnerdStation(config, { environment });
+    if (station.status !== "ok") throw new Error("expected ok");
+    expect(station.reading.windAvgMps).toBe(9);
+    expect(station.reading.windDirectionDeg).toBeNull();
+    expect(station.history?.points.map((point) => point.windDirectionDeg)).toEqual([
+      300,
+      null,
+      null,
+    ]);
+  });
+
   it("serves a second load from the cache — records and the location read alike", async () => {
     const { environment, requests } = stubEnvironment((url) =>
       url.pathname.includes("/api/live-url/")
@@ -650,6 +681,16 @@ describe("parseWindnerdRecentSummaries", () => {
     expect(summaries?.[0]?.points[0]?.windDirectionDeg).toBeNull();
     /* The one kept step sits one step before the anchor — slot two of three. */
     expect(summaries?.[0]?.points[0]?.observedAt).toBe("2026-08-05T22:11:45.000Z");
+  });
+
+  it("keeps a step of unknown direction, with its wind", () => {
+    const summaries = parseWindnerdRecentSummaries(
+      windnerdLiveDigestPayload({
+        last_10mn_by_1mn: [{ wind_avg_1D: 5, wind_min: 4, wind_max: 6, wind_dir: null }],
+        last_60mn_by_5mn: undefined,
+      }),
+    );
+    expect(summaries?.[0]?.points).toMatchObject([{ windAvgMps: 5, windDirectionDeg: null }]);
   });
 
   it("declares nothing for a malformed block or a digest without blocks", () => {
@@ -955,6 +996,33 @@ describe("loadWindnerdStation current mode", () => {
     expect(station.recommendedPollSeconds).toBe(15);
     /* The digest's step blocks ride the current document. */
     expect(station.recentSummaries?.map((block) => block.stepMinutes)).toEqual([1, 5]);
+  });
+
+  it("serves live wind of unknown direction with a null direction", async () => {
+    const minute = { wind_avg_1D: 9, wind_min: 6, wind_max: 14, wind_dir: null };
+    const { environment } = stubEnvironment(() =>
+      sseResponse({
+        data: windnerdLiveInitPayload({
+          digest: windnerdLiveDigestPayload({ last_10mn_by_1mn: [minute] }),
+          samples: [{ ts: "2026-08-05T22:12:45.000Z", sp: 8, dir: null }],
+        }),
+      }),
+    );
+    const station = await loadWindnerdStation(config, { environment, mode: "current" });
+    if (station.status !== "ok") throw new Error("expected ok");
+    expect(station.reading).toMatchObject({ windAvgMps: 9, windDirectionDeg: null });
+    expect(station.samples?.points).toMatchObject([{ windMps: 8, windDirectionDeg: null }]);
+  });
+
+  it("calls a digest older than the history window not_reporting, and a slow uploader's not", async () => {
+    const currentAt = async (nowIso: string) => {
+      const { environment } = stubEnvironment(liveRoute, nowIso);
+      return loadWindnerdStation(config, { environment, mode: "current" });
+    };
+    const slow = await currentAt("2026-08-05T22:43:00Z");
+    expect(slow.status).toBe("ok");
+    const silent = await currentAt("2026-08-06T04:13:00Z");
+    expect(silent.status === "unavailable" && silent.reason).toBe("not_reporting");
   });
 
   it("serves a second current load from the init cache", async () => {

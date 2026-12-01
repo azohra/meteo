@@ -1,7 +1,8 @@
 import type { HistoryPoint, Station } from "../contract.js";
+import { isCalm } from "../derive.js";
 import { favorableShare } from "../geometry.js";
 import type { FavorableDirection } from "../instruments.js";
-import type { StationStrings } from "../strings.js";
+import { EM_DASH, type StationStrings } from "../strings.js";
 import { el, type SceneNode } from "./node.js";
 
 export const FAVORABLE_SHARE_CLASS = "meteo-favorable-share";
@@ -15,7 +16,8 @@ export function favorableShareSource(
 
 /* Null without arcs — favorable is a judgment the consumer must supply, so
  * no arcs means no verdict surface at all, never a fabricated 0%. Calm-only
- * history has no share either; the note says so instead of inventing one. */
+ * history has no share either, nor has wind of unknown direction; the note
+ * says which instead of inventing one. */
 export function favorableShareScene(input: {
   favorableDirections: ReadonlyArray<FavorableDirection> | undefined;
   source: ReadonlyArray<HistoryPoint>;
@@ -29,7 +31,9 @@ export function favorableShareScene(input: {
   if (favorableDirections == null || favorableDirections.length === 0) return null;
   if (source.length === 0) return note(words.noHistory);
   const share = favorableShare(source, favorableDirections);
-  if (share == null) return note(words.calm);
+  if (share == null) {
+    return note(source.every((point) => isCalm(point.windAvgMps)) ? words.calm : EM_DASH);
+  }
 
   return el(
     "div",

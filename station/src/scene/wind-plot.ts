@@ -1,6 +1,6 @@
 import { inDirectionArcs, solarEventsForDate } from "@azohra/meteo.core";
 import type { HistoryPoint } from "../contract.js";
-import { compassDirection, speedToMps } from "../derive.js";
+import { compassDirection, isCalm, speedToMps } from "../derive.js";
 import type { SpeedThresholds, SpeedUnit } from "../derive.js";
 import type { FavorableDirection } from "../instruments.js";
 import {
@@ -345,7 +345,9 @@ export function vaneCells(
     mark:
       vane.windDirectionDeg == null
         ? plotText(
-            { class: "meteo-wind-vane-calm" },
+            {
+              class: isCalm(vane.windAvgMps) ? "meteo-wind-vane-calm" : "meteo-wind-vane-unknown",
+            },
             "middle",
             scales.xAtMs(vane.midMs),
             frame.vaneRow + 4,

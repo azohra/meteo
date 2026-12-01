@@ -82,6 +82,7 @@ both the source and the stylesheet.
 | `meteo-tick` | Axis tick marks in the SVG charts |
 | `meteo-wind-gap` | The dropout gap group in the wind charts |
 | `meteo-wind-vane-calm` | A calm hour's vane glyph |
+| `meteo-wind-vane-unknown` | The vane glyph of a windy hour whose direction the source does not know |
 | `meteo-wind-dial` | The dial's SVG root |
 | `meteo-wind-dial-bezel` | The dial's bezel ring |
 | `meteo-wind-needle` | The dial's direction needle |

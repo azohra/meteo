@@ -5,8 +5,8 @@ import type { PollError } from "../../client/index.js";
 import { climatologyEndpoint } from "../../index.js";
 import type { StationClimatology } from "../../index.js";
 
-/** Fetches the station's climatology document once and holds it — near-
- * immutable history needs no poller; filters re-aggregate client-side. */
+/** Fetches the station's climatology document once and holds it — slow-
+ * changing history needs no poller; filters re-aggregate client-side. */
 export function useStationClimatology(
   base: string,
   stationId: string,
