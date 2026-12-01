@@ -25,8 +25,9 @@ declared capabilities in both arms.
 - With `status: "unavailable"`, the station has a machine `reason` code, and
   `reading` and `history` are null. The codes are
   [core's four upstream-failure codes](/docs/core/failures-and-schema/#the-failure-vocabulary)
-  plus one that belongs to station, `not_configured` (`UNAVAILABLE_REASONS`
-  in `contract.ts`).
+  plus two that belong to station (`UNAVAILABLE_REASONS` in `contract.ts`):
+  `not_configured`, and `not_reporting` when the source answers but holds
+  nothing recent from the station.
 
 `StationCurrent` is `{ schemaVersion, servedAt, station }`. It holds one
 station with its reading only, and history is null. It reuses the station
@@ -37,7 +38,7 @@ carries one JSON document, discriminated on `type`.
 
 | Frame | Carries | Cadence |
 |---|---|---|
-| `init` | `{ schemaVersion, servedAt, station }`: a full ok station with its sample ring | once per connection |
+| `init` | `{ schemaVersion, servedAt, station }`: the station, with its sample ring when ok | on connect, and again when a station that was `not_reporting` reports |
 | `samples` | `{ stationId, samples }`: the newest batch of instantaneous samples | as the source batches them |
 | `reading` | `{ stationId, servedAt, reading, telemetry }`: a fresh reading | as the source digests |
 | `summaries` | `{ stationId, servedAt, summaries }`: the source's pre-digested step blocks, whole | with each digest, when the source keeps them |
@@ -91,7 +92,8 @@ typed document or null, and they never throw.
   `CALM_THRESHOLD_MPS`), `windDirectionDeg` is null, because a vane parked
   below its start-up torque, or a sonic head reading thermal drift, would
   fabricate a bearing. The measured speed is still sent. A null direction
-  on a blowing reading means a dead vane.
+  on a blowing reading means the direction is unknown, such as a missing or
+  faulty vane. It is never counted or labelled as calm.
 - A dropout is an absent record. Gaps in `history.points` carry no points,
   and no zeroed records fill them. `periodMinutes` is on the wire because
   wind run, vane thinning, and dropout detection all depend on it. A client
@@ -166,7 +168,7 @@ and exact-matched under `basePath`.
 | `GET …/feed` | `StationFeed` | Every station + history. `?hours=` narrows the window; it must be in `(0, maxHistoryHours]` (default 6), out of range is a 400; valid values snap to quarter-hour steps. |
 | `GET …/current?station=<id>` | `StationCurrent` | One station, reading only: the light poll. |
 | `GET …/live?station=<id>` | `StationLiveFrame` stream | SSE (`text/event-stream`), one frame per data event. `?hours=` is ignored; live carries no history. |
-| `GET …/history?station=<id>&from=<iso>&to=<iso>&period=<min>` | `StationHistory` | One requested archive window, used for pan and zoom. 400 on a bad window, a period the vendor cannot serve, or a window over the point budget; 404 on a vendor with no archive. A fully-past window is immutable and caches a day. |
+| `GET …/history?station=<id>&from=<iso>&to=<iso>&period=<min>` | `StationHistory` | One requested archive window, used for pan and zoom. 400 on a bad window, a period the vendor cannot serve, or a window over the point budget; 404 on a vendor with no archive. A fully-past window caches 6 hours, because records can be deleted. |
 | `GET …/climatology?station=<id>` | `StationClimatology` | The [multi-year cube](/docs/station/climatology/); 404 unless the host mounted its judgment thresholds. |
 
 Feed and current responses carry `Cache-Control` derived from upstream cache

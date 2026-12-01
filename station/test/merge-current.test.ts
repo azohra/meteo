@@ -158,6 +158,20 @@ describe("foldCurrent", () => {
     expect(folded.feed).toBe(feed);
   });
 
+  it("revives a silent station only with a current served after the feed found it silent", () => {
+    const silent = feedFixture([
+      { ...downStation(), id: "test-station", reason: "not_reporting" as const },
+    ]);
+    const servedAfter = (ms: number) => ({
+      schemaVersion: 2 as const,
+      servedAt: iso(Date.parse(silent.servedAt) + ms),
+      station: { ...okStation(), history: null },
+    });
+    expect(foldCurrent(silent, BASE_MS, servedAfter(-1_000), BASE_MS).feed).toBe(silent);
+    const revived = foldCurrent(silent, BASE_MS, servedAfter(1_000), BASE_MS + 1_000);
+    expect(revived.feed?.stations[0]?.status).toBe("ok");
+  });
+
   it("passes the feed through untouched when there is no current at all", () => {
     const feed = feedFixture();
     expect(foldCurrent(feed, BASE_MS + 1_000, null, null)).toEqual({

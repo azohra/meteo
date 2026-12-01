@@ -13,12 +13,14 @@ document tells you what the spot is like.
 ## The document
 
 `StationClimatology` is its own document family with its own
-`STATION_CLIMATOLOGY_SCHEMA_VERSION`. History is near-immutable and has a
+`STATION_CLIMATOLOGY_SCHEMA_VERSION`. History changes slowly and has a
 different lifetime and cadence than the feed, so it is versioned
 separately. The core of the document is `cells`, with one entry for each
 **(month, slot-of-day)** bucket that ever held a record. An empty bucket is
 absent and is never zero-filled. Each cell carries `calmCount`, because
-calm has no direction and so belongs to the bucket. Each cell also carries
+calm has no direction and so belongs to the bucket. A windy record whose
+direction the source does not know counts in `sampleCount` alone: the rose,
+the typical day and the favorable share leave it out. Each cell also carries
 per-sector sums: `count`, `uSum`/`vSum` (core's wind sign), `speedSumMps`,
 `bandCounts`, and `maxGustMps`. The cells store sums instead of means, so
 any filter re-aggregates losslessly.
@@ -39,8 +41,8 @@ Three declarations sit beside the cells.
 
 The WindNerd adapter builds the cube the way the vendor's own views do. It
 makes one records request per calendar year at the 180-minute period. It
-caches closed years for about 30 days and the running year for 6 hours. If
-the upstream refuses any year, the whole document fails, because a silently
+caches each year for 6 hours, because a station's owner can delete records
+from any year. If the upstream refuses any year, the whole document fails, because a silently
 missing year would read as an outage. The yearly fetches are cached as raw
 records, so one shared cache serves every consumer regardless of
 thresholds. The fold itself is cheap and runs per request.

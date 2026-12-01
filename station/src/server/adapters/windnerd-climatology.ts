@@ -34,9 +34,9 @@ export const CLIMATOLOGY_RECORD_PERIOD_MINUTES = 180;
  * (the vendor's own views reach 8 years) and how the cube is bucketed. */
 export const CLIMATOLOGY_DEFAULT_YEARS = 8;
 export const CLIMATOLOGY_DEFAULT_SECTOR_COUNT = 16;
-/* Closed years are immutable; the running year only grows. */
-const CLOSED_YEAR_CACHE_TTL_SECONDS = 2_592_000;
-const CURRENT_YEAR_CACHE_TTL_SECONDS = 21_600;
+/* Owners can delete records in any year, so a closed year is no more final than
+ * the running one. */
+const YEAR_CACHE_TTL_SECONDS = 21_600;
 
 export type WindnerdClimatologyOptions = {
   /** The consumer's speed-band bounds — a judgment parameter with no
@@ -54,8 +54,7 @@ export type WindnerdClimatologyOptions = {
 };
 
 /** Builds the climatology cube from the vendor's yearly archive: one
- * records request per calendar year (closed years cached ~30 days, the
- * running year 6 hours), folded into (month, slot, sector) sums in the
+ * records request per calendar year (cached 6 hours), folded into (month, slot, sector) sums in the
  * station's STANDARD time. Any refused year fails the whole document —
  * a silently missing year would read as an outage. */
 export async function loadWindnerdClimatology(
@@ -99,8 +98,7 @@ export async function loadWindnerdClimatology(
       await fetchUpstreamText(environment, {
         url,
         cacheKey: `windnerd/climo/${config.locationId}/${year}/${CLIMATOLOGY_RECORD_PERIOD_MINUTES}`,
-        cacheTtlSeconds:
-          year < currentYear ? CLOSED_YEAR_CACHE_TTL_SECONDS : CURRENT_YEAR_CACHE_TTL_SECONDS,
+        cacheTtlSeconds: YEAR_CACHE_TTL_SECONDS,
         subject: `WindNerd location ${config.locationId} climatology ${year}`,
       }),
       config.locationId,

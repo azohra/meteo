@@ -231,8 +231,8 @@ describe("createStationFeedHandler /history", () => {
     const document = parseStationHistory(await response.json());
     expect(document?.stationId).toBe("bluff");
     expect(document?.history.periodMinutes).toBe(60);
-    /* A fully-past window is immutable and caches long. */
-    expect(response.headers.get("Cache-Control")).toBe("public, max-age=86400");
+    /* A past window can still lose deleted records, so it caches hours, not days. */
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=21600");
     expect(requests[0]?.searchParams.get("period")).toBe("60");
 
     const etag = response.headers.get("ETag");

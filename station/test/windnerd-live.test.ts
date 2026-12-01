@@ -145,6 +145,30 @@ describe("openWindnerdLive", () => {
     expect(terminal.reason).toBe("upstream_error");
   });
 
+  it("holds a silent station unavailable, drops repeated digests, and re-inits when it reports", async () => {
+    const silentDigest = windnerdLiveDigestPayload({}, { date_utc: "2026-08-01T00:00:00Z" });
+    const { environment } = stubEnvironment(() =>
+      sseResponse(
+        { data: windnerdLiveInitPayload({ digest: silentDigest, samples: [] }) },
+        { data: JSON.stringify({ type: "LAST_DIGEST", ...silentDigest }) },
+        { data: lastDigestFrame() },
+        { data: lastDigestFrame() },
+      ),
+    );
+    const frames = await collectFrames(await openWindnerdLive(config, { environment }));
+    expect(frames.map((frame) => frame.type)).toEqual([
+      "init",
+      "init",
+      "reading",
+      "summaries",
+      "unavailable",
+    ]);
+    const [silent, awake] = frames;
+    if (silent?.type !== "init" || awake?.type !== "init") throw new Error("expected inits");
+    expect(silent.station.status === "unavailable" && silent.station.reason).toBe("not_reporting");
+    expect(awake.station.status === "ok" && awake.station.reading.windAvgMps).toBe(9);
+  });
+
   it("rejects the connect phase with the mapped upstream failure", async () => {
     const down = stubEnvironment(() => new Response("down", { status: 502 }));
     await expect(openWindnerdLive(config, { environment: down.environment })).rejects.toThrow(

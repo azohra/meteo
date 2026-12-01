@@ -1,8 +1,7 @@
 import { z } from "zod";
 
-/* Its own document family: climatology has a different lifetime (near-
- * immutable history), size, and cadence than the live feed, so it versions
- * apart from STATION_SCHEMA_VERSION. */
+/* Its own document family: climatology has a different lifetime, size, and cadence than the live feed, so it
+ * versions apart from STATION_SCHEMA_VERSION. */
 export const STATION_CLIMATOLOGY_SCHEMA_VERSION = 1;
 
 const count = z.number().int().min(0);
@@ -33,7 +32,8 @@ export const climatologySectorSchema = z
 export type ClimatologySector = z.infer<typeof climatologySectorSchema>;
 
 /* One (month, slot-of-day) bucket. Calm belongs to the bucket, not to any
- * sector — calm has no direction. A bucket nothing ever fell into is
+ * sector — calm has no direction. A windy record of unknown
+ * direction is in sampleCount alone. A bucket nothing ever fell into is
  * ABSENT, never zero-filled. */
 export const climatologyCellSchema = z
   .object({
@@ -43,7 +43,9 @@ export const climatologyCellSchema = z
       .int()
       .min(0)
       .describe("Slot of day: floor(standard-time minute / slotMinutes)."),
-    sampleCount: count.describe("All records in the bucket, calm included."),
+    sampleCount: count.describe(
+      "All records in the bucket: calm, in a sector, and windy with no known direction.",
+    ),
     calmCount: count,
     sectors: z.array(climatologySectorSchema),
   })

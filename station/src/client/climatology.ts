@@ -20,7 +20,7 @@ export type StationClimatologyStore = {
 };
 
 /**
- * Fetch-once store for the climatology document: near-immutable history
+ * Fetch-once store for the climatology document: slow-changing history
  * needs no poller. Every filter interaction re-aggregates the held cube
  * client-side; only load()/refresh() touch the network.
  */

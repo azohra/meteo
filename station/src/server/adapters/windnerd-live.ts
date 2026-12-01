@@ -1,10 +1,12 @@
 import {
   STATION_SCHEMA_VERSION,
+  unavailableStation,
   type Station,
   type StationLiveFrame,
   type UnavailableReason,
 } from "../../contract.js";
 import { sseEvents, type SseEvent } from "../../sse.js";
+import { DEFAULT_HISTORY_HOURS } from "../feed.js";
 import type { WindnerdStationConfig } from "../config.js";
 import {
   fetchUpstreamStream,
@@ -16,6 +18,7 @@ import {
   type ServerEnvironment,
 } from "../environment.js";
 import {
+  isWindnerdSilent,
   parseWindnerdLiveDigest,
   parseWindnerdLiveInit,
   parseWindnerdLiveSampleRecords,
@@ -27,6 +30,7 @@ import {
   windnerdLiveSamples,
   windnerdLiveStreamUrl,
   windnerdStationMeta,
+  type WindnerdLiveInit,
 } from "./windnerd.js";
 
 /* Three missed 20-second upstream pings before the stream is declared quiet. */
@@ -40,7 +44,8 @@ export type WindnerdLiveOptions = {
 };
 
 /** Opens the station's live stream: one init frame, then
- * samples/reading/ping as served. The connect phase (headers plus the
+ * samples/reading/ping as served. A station that was not reporting at connect
+ * gets a second init frame when it reports again. The connect phase (headers plus the
  * upstream init frame) rejects on failure; after that, failures degrade
  * to a terminal unavailable frame. One call is one upstream connection;
  * reconnect and fan-out belong to the caller. */
@@ -57,7 +62,7 @@ export async function openWindnerdLive(
   const releaseCaller = () => options.signal?.removeEventListener("abort", abortFromCaller);
 
   let events: AsyncGenerator<SseEvent>;
-  let initFrame: StationLiveFrame;
+  let init: WindnerdLiveInit;
   try {
     const response = await fetchUpstreamStream(environment, {
       url: windnerdLiveStreamUrl(config, options.liveUrl),
@@ -67,7 +72,7 @@ export async function openWindnerdLive(
     events = sseEvents(response.body as ReadableStream<Uint8Array>, {
       signal: upstream.signal,
     });
-    initFrame = await readInitFrame(events, config, environment, upstream, options, subject);
+    init = await readInit(events, config, upstream, options, subject);
   } catch (error) {
     upstream.abort();
     releaseCaller();
@@ -107,13 +112,18 @@ export async function openWindnerdLive(
         }, options.idleTimeoutMs ?? LIVE_IDLE_TIMEOUT_MS);
       };
 
-      enqueue(initFrame);
+      const first = liveInitFrame(init, config, environment);
+      let silent = first.station.status !== "ok";
+      enqueue(first);
       void (async () => {
         resetIdle();
         try {
           for await (const event of events) {
             resetIdle();
-            for (const frame of mapLiveEvent(event, config, environment)) enqueue(frame);
+            for (const frame of mapLiveEvent(event, config, environment, silent ? init : null)) {
+              if (frame.type === "init") silent = false;
+              enqueue(frame);
+            }
           }
           /* The upstream hung up mid-stream; the client reconnects for a
            * fresh init frame. */
@@ -146,14 +156,42 @@ export async function openWindnerdLive(
   });
 }
 
-async function readInitFrame(
-  events: AsyncGenerator<SseEvent>,
+function liveInitFrame(
+  init: WindnerdLiveInit,
   config: WindnerdStationConfig,
   environment: ResolvedEnvironment,
+) {
+  const now = environment.now();
+  const meta = {
+    ...windnerdStationMeta(config),
+    ...windnerdEnrichedMeta(config, init.location, init.broadcastDelaySeconds),
+    recommendedPollSeconds: WINDNERD_LIVE_RECOMMENDED_POLL_SECONDS,
+  };
+  const station: Station = isWindnerdSilent(init.digest.observedAt, now, DEFAULT_HISTORY_HOURS)
+    ? unavailableStation(meta, "not_reporting")
+    : {
+        ...meta,
+        status: "ok",
+        ...windnerdLiveReading(init.digest, config),
+        history: null,
+        samples: windnerdLiveSamples(init.samples),
+        recentSummaries: init.recentSummaries,
+      };
+  return {
+    type: "init",
+    schemaVersion: STATION_SCHEMA_VERSION,
+    servedAt: now.toISOString(),
+    station,
+  } as const;
+}
+
+async function readInit(
+  events: AsyncGenerator<SseEvent>,
+  config: WindnerdStationConfig,
   upstream: AbortController,
   options: WindnerdLiveOptions,
   subject: string,
-): Promise<StationLiveFrame> {
+): Promise<WindnerdLiveInit> {
   const timer = setTimeout(() => upstream.abort(), WINDNERD_LIVE_INIT_TIMEOUT_MS);
   try {
     /* Manual iteration: a `for await` early exit would call the generator's
@@ -173,25 +211,7 @@ async function readInitFrame(
         continue; /* pre-init noise is upstream's business; the init frame is ours */
       }
       if (type !== "INIT") continue;
-      const init = parseWindnerdLiveInit(event.data, config.locationId);
-      const { reading, telemetry } = windnerdLiveReading(init.digest, config);
-      const station: Station = {
-        ...windnerdStationMeta(config),
-        ...windnerdEnrichedMeta(config, init.location, init.broadcastDelaySeconds),
-        recommendedPollSeconds: WINDNERD_LIVE_RECOMMENDED_POLL_SECONDS,
-        status: "ok",
-        reading,
-        history: null,
-        telemetry,
-        samples: windnerdLiveSamples(init.samples),
-        recentSummaries: init.recentSummaries,
-      };
-      return {
-        type: "init",
-        schemaVersion: STATION_SCHEMA_VERSION,
-        servedAt: environment.now().toISOString(),
-        station,
-      };
+      return parseWindnerdLiveInit(event.data, config.locationId);
     }
   } catch (error) {
     if (
@@ -211,6 +231,7 @@ function mapLiveEvent(
   event: SseEvent,
   config: WindnerdStationConfig,
   environment: ResolvedEnvironment,
+  silentInit: WindnerdLiveInit | null,
 ): StationLiveFrame[] {
   if (event.event === "ping") {
     return [{ type: "ping", servedAt: environment.now().toISOString() }];
@@ -237,10 +258,20 @@ function mapLiveEvent(
         },
       ];
     case "LAST_DIGEST": {
-      const { reading, telemetry } = windnerdLiveReading(
-        parseWindnerdLiveDigest(frame, config.locationId),
-        config,
-      );
+      const digest = parseWindnerdLiveDigest(frame, config.locationId);
+      /* A digest repeated after the station went silent is not a new reading. */
+      if (isWindnerdSilent(digest.observedAt, environment.now(), DEFAULT_HISTORY_HOURS)) return [];
+      if (silentInit != null) {
+        const recentSummaries = parseWindnerdRecentSummaries(frame);
+        return [
+          liveInitFrame(
+            { ...silentInit, digest, samples: [], recentSummaries },
+            config,
+            environment,
+          ),
+        ];
+      }
+      const { reading, telemetry } = windnerdLiveReading(digest, config);
       const servedAt = environment.now().toISOString();
       const summaries = parseWindnerdRecentSummaries(frame);
       return [

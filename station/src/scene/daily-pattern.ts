@@ -148,7 +148,8 @@ export function dailyPatternSlotsScene(input: {
   const frame = stretchedChartFrame(width, plotHeight);
   const scales = displaySpeedScales(synthetic, frame, unit);
   const vanes = thinVanes(synthetic);
-  const calm = synthetic.every((point) => isCalm(point.windAvgMps));
+  const measured = slots.filter((slot) => slot.sampleCount > 0);
+  const calm = measured.length > 0 && measured.every((slot) => isCalm(slot.speedMps));
 
   const boundsMps = thresholds == null ? null : thresholdsToMps(thresholds);
 

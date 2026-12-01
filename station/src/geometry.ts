@@ -176,8 +176,8 @@ export function averagePoints(points: ReadonlyArray<HistoryPoint>, scales: Chart
   return tracePointsOf(points, scales, (point) => point.windAvgMps);
 }
 
-/* The circular mean over the points that were blowing; an all-calm window
- * stays null. */
+/* The circular mean over the points blowing from a known direction; null
+ * when there are none. */
 export function meanDirectionDegOf<P>(
   points: ReadonlyArray<P>,
   speedOf: (point: P) => number,
@@ -197,7 +197,13 @@ export function meanDirectionDeg(points: ReadonlyArray<HistoryPoint>): number | 
 
 export type WindVector = { windDirectionDeg: number | null; speedMps: number };
 
-export function vectorMeanWind(points: ReadonlyArray<HistoryPoint>): WindVector {
+/* Calm is a near-zero vector; windy with no known direction is none at all. */
+function hasWindVector(point: HistoryPoint): boolean {
+  return isCalm(point.windAvgMps) || point.windDirectionDeg != null;
+}
+
+export function vectorMeanWind(history: ReadonlyArray<HistoryPoint>): WindVector {
+  const points = history.filter(hasWindVector);
   if (points.length === 0) return { windDirectionDeg: null, speedMps: 0 };
   let u = 0;
   let v = 0;
@@ -224,7 +230,7 @@ export type Vane = {
 
 /* Thins to on-chart vanes, one per bucket of points. The vane's speed is
  * the bucket's mean; its bearing is the circular mean of the blowing ones,
- * null when the bucket was calm. */
+ * null when none of them has a known direction. */
 export function thinVanesOf<P extends { observedAt: string }>(
   points: ReadonlyArray<P>,
   speedOf: (point: P) => number,
@@ -365,13 +371,16 @@ export function windRose(
     bandCounts: bounds == null ? null : Array.from({ length: bounds.length + 1 }, () => 0),
   }));
   let calm = 0;
+  let directed = 0;
   let counted = 0;
   for (const point of points) {
     counted += 1;
-    if (isCalm(point.windAvgMps) || point.windDirectionDeg == null) {
+    if (isCalm(point.windAvgMps)) {
       calm += 1;
       continue;
     }
+    if (point.windDirectionDeg == null) continue;
+    directed += 1;
     const index = Math.round(normalizeDegrees(point.windDirectionDeg) / sectorWidth) % sectorCount;
     const sector = sectors[index] as (typeof sectors)[number];
     sector.speeds.push(point.windAvgMps);
@@ -381,14 +390,13 @@ export function windRose(
       sector.bandCounts[band] = (sector.bandCounts[band] ?? 0) + 1;
     }
   }
-  const blowing = counted - calm;
   return {
     sampleCount: counted,
     calmFraction: counted === 0 ? 0 : calm / counted,
     sectors: sectors.map((sector) => ({
       bearingDeg: sector.bearingDeg,
       count: sector.speeds.length,
-      frequency: blowing === 0 ? 0 : sector.speeds.length / blowing,
+      frequency: directed === 0 ? 0 : sector.speeds.length / directed,
       meanSpeedMps:
         sector.speeds.length === 0
           ? null
@@ -420,6 +428,7 @@ export function dailyPattern(
   const slotCount = 1440 / slotMinutes;
   const buckets: HistoryPoint[][] = Array.from({ length: slotCount }, () => []);
   for (const point of points) {
+    if (!hasWindVector(point)) continue;
     const minuteOfDay = floorMod(
       Math.floor(Date.parse(point.observedAt) / 60_000) + utcOffsetMinutes,
       1440,
@@ -478,8 +487,8 @@ export function filterByTimeOfDay(
   });
 }
 
-/** The share of non-calm history blowing from inside the consumer's arcs;
- * null when nothing non-calm was measured. */
+/** The share of non-calm history with a known direction blowing from inside
+ * the consumer's arcs; null when there is none. */
 export function favorableShare(
   points: ReadonlyArray<HistoryPoint>,
   arcs: ReadonlyArray<DirectionArc>,

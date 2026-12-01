@@ -7,6 +7,7 @@ import {
   type Station,
   type StationMeta,
   type StationTelemetry,
+  type UnavailableReason,
 } from "../contract.js";
 import {
   logUpstreamFailure,
@@ -41,9 +42,15 @@ export type StationAdapterResult = {
   readonly meta?: Partial<StationMeta>;
 };
 
+/** A verdict the source itself supports, as opposed to a load that failed. */
+export type StationAdapterUnavailable = { readonly unavailable: UnavailableReason };
+
 export type StationAdapterDefinition<C, O extends StationAdapterOptions = StationAdapterOptions> = {
   readonly meta: (config: C) => StationMeta;
-  readonly load: (config: C, context: StationAdapterContext<O>) => Promise<StationAdapterResult>;
+  readonly load: (
+    config: C,
+    context: StationAdapterContext<O>,
+  ) => Promise<StationAdapterResult | StationAdapterUnavailable>;
 };
 
 export type StationAdapter<C, O extends StationAdapterOptions = StationAdapterOptions> = (
@@ -66,6 +73,7 @@ export function defineStationAdapter<C, O extends StationAdapterOptions = Statio
         mode,
         options: resolved,
       });
+      if ("unavailable" in result) return unavailableStation(meta, result.unavailable);
       return {
         ...meta,
         ...result.meta,

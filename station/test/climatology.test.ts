@@ -121,6 +121,28 @@ describe("cube honesty", () => {
     }
   });
 
+  it("keeps wind of unknown direction out of calm, the sectors, and every mean", () => {
+    const at = (minute: number, windAvgMps: number, windDirectionDeg: number | null) => ({
+      observedAt: iso(Date.parse("2026-08-05T12:00:00Z") + minute * 60_000),
+      windAvgMps,
+      windGustMps: null,
+      windLullMps: null,
+      windDirectionDeg,
+      temperatureC: null,
+    });
+    const points = [at(0, 5, 270), at(1, 5, null), at(2, 0, null)];
+    const document = buildDocument(points);
+    expect(document.cells[0]).toMatchObject({ sampleCount: 3, calmCount: 1 });
+    expect(climatologyRose(document).calmFraction).toBe(windRose(points).calmFraction);
+    const rose = climatologyRose(document);
+    expect(rose.calmFraction).toBeCloseTo(1 / 3);
+    expect(Math.max(...rose.sectors.map((sector) => sector.frequency))).toBe(1);
+    const slot = climatologyPattern(document)[4];
+    expect(slot).toMatchObject({ sampleCount: 2 });
+    expect(slot?.speedMps).toBeCloseTo(2.5);
+    expect(dailyPattern(points, { slotMinutes: 180 })[4]?.speedMps).toBeCloseTo(2.5);
+  });
+
   it("keeps a bucket nothing fell into absent, and a filter to it empty", () => {
     const document = buildDocument(seasonPoints());
     expect(document.cells.some((cell) => cell.month === 12)).toBe(false);
