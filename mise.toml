@@ -18,8 +18,8 @@
 min_version = { soft = "2026.8.12" }
 monorepo_root = true
 
-# Secret-shaped env never appears in task output.
-redactions = ["*_TOKEN", "*_API_KEY", "*_SECRET*"]
+# Repository secrets never appear in task output.
+redactions = ["CLOUDFLARE_API_TOKEN", "GH_TOKEN", "BOSUN_PRIVATE_KEY"]
 
 [monorepo]
 config_roots = ["core", "briefing", "station", "forecast", "grib", "j2k", "site"]
@@ -346,6 +346,7 @@ sources = [
   "internal/emit-schemas.ts",
   "capabilities.ts",
   "*/schema/**",
+  "scenarios/index.schema.json",
   "package.json",
   "pnpm-lock.yaml",
   "dist/**",
@@ -406,6 +407,8 @@ depends = [
   "figures:check",
   "station-assets:check",
   "doc-fences:check",
+  "schemas:check",
+  "scenarios:check",
   "typecheck",
   "test",
   { task = "//...:check" },
