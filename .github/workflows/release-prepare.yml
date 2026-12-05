@@ -43,7 +43,7 @@ jobs:
           minimum_release_age: 24h
       - name: Prepare package versions
         run: |
-          releases=$(mise run --quiet release:prepare)
+          releases=$(mise run --quiet --output interleave release:prepare)
           if [ "$(jq length <<< "$releases")" -eq 0 ]; then
             git restore --worktree .
           fi
