@@ -6,6 +6,10 @@
   dir: briefing
   intents:
     - trusted-publishing
+"@azohra/meteo.briefing@0.7.2":
+  dir: briefing
+  intents:
+    - briefing-runtime-copy
 "@azohra/meteo.core@0.3.1":
   dir: core
   intents:
@@ -50,3 +54,7 @@
   dir: station
   intents:
     - quiet-vanes-report
+"@azohra/meteo.station@0.8.1":
+  dir: station
+  intents:
+    - station-runtime-copy
