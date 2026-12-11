@@ -48,8 +48,8 @@ const classLabels: Record<string, string> = {
   title="Read stability as a vertical sequence through time"
   lesson="Similar surface heating can erode an inversion, remain trapped below one, or build a deep mixed layer."
   description="Three profiles compare an eroding morning inversion, a persistent inversion, and a complete convective cycle using the reference stability field and default package tokens."
-  caption="The package derives field geometry from each validated scenario and classifies every lapse interval with STABILITY_CLASSES. Colour identifies a layer; w* identifies the surface forcing active at that hour."
-  units="lapse °C per 1,000 ft · altitude m and ft · w* m/s"
+  caption="Each lapse interval is classified with STABILITY_CLASSES. Background colour shows atmospheric stability; the bottom w* strip shows surface thermal forcing."
+  units="lapse °C per 1,000 ft · altitude m MSL and ft · w* m/s"
 >
   <div class="stability-panels">
     {panels.map(({ scenario, svg }) => (

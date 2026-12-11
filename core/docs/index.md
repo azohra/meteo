@@ -1,14 +1,14 @@
 ---
 title: "meteo: the shared foundation"
-description: "The @azohra/meteo.core package: units, angle and wind-vector math, zod primitives, the upstream-failure vocabulary, and schema-artifact tooling shared by the station and briefing packages."
+description: "The @azohra/meteo.core package: units, angle, direction-arc, solar-event, and wind-vector math, zod primitives, the upstream-failure vocabulary, and schema-artifact tooling shared by the station and briefing packages."
 ---
 
-**`@azohra/meteo.core`** holds the types and helpers the other packages
-share. It covers units and conversions, angle and wind-vector math with one
-sign convention, zod schema primitives, the upstream-failure vocabulary, and
-the code each capability uses to emit its JSON Schema artifacts. The station
-and briefing packages depend on it because their documents carry these
-quantities. The grib, j2k, and forecast packages don't depend on it.
+**`@azohra/meteo.core`** provides the types and helpers shared by the station
+and briefing packages: unit conversions, angle and direction-arc math,
+sunrise and sunset calculations, wind-vector conversions under one sign
+convention, zod schema primitives, the upstream-failure vocabulary, and the
+JSON Schema artifact emitter. The grib, j2k, and forecast packages do not
+depend on it.
 
 Most readers want one of the other packages. The
 [responsibility table](/docs/#the-responsibility-boundary) on the project
@@ -20,24 +20,29 @@ Install it on its own with:
 pnpm add @azohra/meteo.core
 ```
 
-## What lives here
+## Modules
 
-Every export here is a deliberate part of the API. Code doesn't move into
-`core` only to shorten an import. The package contains:
+Every export is a deliberate part of the public API; code does not move into
+`core` merely to shorten an import. The package contains:
 
-- Units: the platform's unit names and conversions
+- Units: unit constants, conversions, and wind-speed plausibility checks
   ([`units.ts`](https://github.com/azohra/meteo/blob/main/core/src/units.ts))
-- Angles: angle math and compass conventions
+- Angles: radian conversions and degree normalization
   ([`angles.ts`](https://github.com/azohra/meteo/blob/main/core/src/angles.ts))
-- Wind: the platform's one wind sign convention
+- Direction arcs: inclusive compass-bearing sectors that wrap through north
+  ([`arcs.ts`](https://github.com/azohra/meteo/blob/main/core/src/arcs.ts))
+- Solar events: NOAA/Meeus sunrise and sunset calculations for a calendar
+  date and site
+  ([`solar.ts`](https://github.com/azohra/meteo/blob/main/core/src/solar.ts))
+- Wind: speed/direction and u/v vector conversions under one sign convention,
+  plus circular mean direction
   ([`wind.ts`](https://github.com/azohra/meteo/blob/main/core/src/wind.ts))
-- Schema primitives: the shared zod building blocks `ianaTimeZone`,
-  `httpUrl`, and the `positionFields` position claims
+- Schema primitives: shared zod validators `ianaTimeZone`, `httpUrl`, and
+  `positionFields`
   ([`schema.ts`](https://github.com/azohra/meteo/blob/main/core/src/schema.ts))
-- Failures: the upstream-failure vocabulary
+- Failures: the closed upstream-failure vocabulary and error mapper
   ([`failures.ts`](https://github.com/azohra/meteo/blob/main/core/src/failures.ts))
-- Schema artifacts: the code that renders each capability's JSON Schema
-  artifacts
+- Schema artifacts: JSON Schema draft 2020-12 and example-document rendering
   ([`schema-artifacts.ts`](https://github.com/azohra/meteo/blob/main/core/src/schema-artifacts.ts))
 
 Everything is exported from the package root. There are no subpaths:
@@ -48,9 +53,9 @@ import { KMH_PER_MPS } from "@azohra/meteo.core";
 
 Its only dependency is [zod](https://zod.dev).
 
-## The documentation
+## Documentation
 
 | Page | Covers |
 |---|---|
-| [Units, angles, one wind sign](/docs/core/conventions/) | The unit vocabulary, angle helpers, and the wind sign convention the platform's wire documents share |
-| [Failures and schema artifacts](/docs/core/failures-and-schema/) | The upstream-failure vocabulary, the shared zod schema primitives, and how capabilities render their JSON Schema artifacts |
+| [Units, angles, one wind sign](/docs/core/conventions/) | Units, angles, direction arcs, solar events, and the shared wind sign convention |
+| [Failures and schema artifacts](/docs/core/failures-and-schema/) | The upstream-failure vocabulary, shared zod primitives, and JSON Schema artifact generation |

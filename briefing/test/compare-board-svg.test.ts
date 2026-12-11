@@ -50,6 +50,9 @@ describe("renderCompareBoardSvg structure", () => {
     expect(svg).toContain("surface wind at or above 3 m/s");
     expect(svg).toContain("rain from 11:00");
     expect(svg).toContain("cap breaks 09:00");
+    expect(svg).not.toContain("capTiming verdict");
+    expect(svg).not.toContain("reporting class");
+    expect(svg).not.toContain("the caller");
   });
 
   it("never converts units: winds stay m/s and the gust cell carries its class", () => {

@@ -3,66 +3,66 @@ title: Provider transports
 description: How the builders read providers. ECCC files are sampled whole, NOAA records are fetched by indexed byte range, GOES granules are read whole, and all three share one publication boundary.
 ---
 
-The forecast builders read provider GRIB with two broad transport strategies,
-and the GOES observation builders add a third for NetCDF granules. All three
-share download accounting, site sampling guards, builder invariants, and the
-published contract, and each keeps its provider's storage semantics.
+Forecast builders use two GRIB2 transport strategies, and GOES observation
+builders add a third for NetCDF-4 granules. All three share download
+accounting, domain sampling guards, builder invariants, and the published
+document contract while respecting each provider's storage format.
 
-ECCC is read from Datamart files because the GeoMet point-extraction APIs do
-not carry the full field set the derivations need. Reading and decoding the
-published files is the only complete path to ECCC's models.
+ECCC models are read from Datamart GRIB2 files rather than GeoMet
+point-extraction APIs because GeoMet does not expose the full surface and
+pressure-level field set required by the derivations.
 
 ![NOAA indexed byte ranges compared with ECCC whole-domain streaming. Four HRRR records sit at byte offsets read from the repository index fixture, while ECCC builders stream one whole-domain file at a time, sample configured sites in memory, and discard the file.](figures/two-transports.svg)
 
-| Strategy | Current home | Data movement | Important boundary |
+| Strategy | Modules | Data movement | Model-specific boundary |
 | --- | --- | --- | --- |
-| ECCC Datamart GRIB | `providers/datamart.ts`, ECCC builders, `@azohra/meteo.grib` decoding | Fetch one whole-domain field file, sample all sites, and release the bytes. A JPEG 2000 field is sampled once through the pool's region decode, which entropy-decodes only the codeblocks the site gridpoints touch | Paths, field tokens, accumulations, sentinels, and schedules are model declarations |
-| NOAA Open Data indexed GRIB | `providers/noaa.ts`, NOAA builders, `@azohra/meteo.grib` `.idx` helpers | Read `.idx`, fetch only the byte ranges for needed records, and sample sites | Record names, level strings, grid rotation, and accumulation windows are model-specific |
-| NOAA object-store NetCDF (GOES observations) | `builders/granule.ts`, `builders/goes.ts` | Download the whole 9–41 MB granule and read it through h5wasm with netCDF4's mask-and-scale semantics | Fixed-grid projection attributes are read per granule. Cadence and validity are per product |
+| ECCC Datamart GRIB | `providers/datamart.ts`, ECCC builders, `@azohra/meteo.grib` | Fetch one whole-domain field file, sample all sites, and release the bytes. JPEG 2000 fields (DRT 5.40) use the worker pool's region decode, entropy-decoding only the codeblocks touched by site gridpoints | Paths, field tokens, accumulations, sentinels, and schedules |
+| NOAA Open Data indexed GRIB | `providers/noaa.ts`, NOAA builders, `@azohra/meteo.grib` `.idx` helpers | Read `.idx`, fetch byte ranges for required records only, and sample sites | Record names, level strings, grid rotation, and accumulation windows |
+| NOAA object-store NetCDF (GOES) | `builders/granule.ts`, `builders/goes.ts` | Download the whole 9–41 MB granule and read pixels through `h5wasm` with netCDF4 mask-and-scale semantics | Fixed-grid projection attributes per granule; cadence and validity per product |
 
-A GOES granule is read as one whole-file download, and its handful of probe
-pixels are extracted in memory. It takes one fetch and has no fallback
-machinery. Every ranged fetch shares `@azohra/meteo.grib`'s guard, which
-treats a 200 answer to a Range request as an error and does not read it as a
-body ([What it decodes](/docs/grib/coverage/#the-idx-byte-range-helpers)).
+GOES granules are intentionally downloaded whole in a single request and
+opened locally through `h5wasm` (whose Node build reads via `NODERAWFS`) to
+sample the configured pixels. Although the granules' gzip+shuffle row chunks
+can be byte-ranged in principle, whole-file reads avoid maintaining a custom
+HTTP range-backed HDF5 chunk reader and fallback path. Every ranged GRIB2
+fetch enforces `@azohra/meteo.grib`'s strict guard: a `200` response to a
+`Range` request fails immediately rather than buffering the full file
+([What it decodes](/docs/grib/coverage/#the-idx-byte-range-helpers)).
 
-## Preserve provider semantics
+## Preserving provider semantics
 
-Two fields with the same output unit can describe different windows. A
-precipitation rate can be an instantaneous diagnostic or a mean over the
-publishing step. A gust can be an instantaneous diagnostic or an hour maximum.
-Transport code recovers the provider quantity, and the builder's verified
-semantics declaration keeps its meaning attached to the profile.
+Two fields with identical units can represent different windows: precipitation
+may be an instantaneous rate or an accumulation mean, and wind gust may be a
+valid-time diagnostic or an hourly maximum. Transport code extracts the raw
+quantity, and each builder attaches its verified semantics declaration to the
+published profile.
 
 ## Sampling and domains
 
-Grid readers sample the nearest model point for every configured site and
-check the distance. A distant result usually means an out-of-domain coordinate
-was clamped to the grid edge. `@azohra/meteo.grib`'s `nearestGridpoint` does
-not throw. It clamps and reports the true great-circle distance, and the
-builder is responsible for rejecting that sample. Model terrain elevation is a
-sampled model fact (`site.modelElevationM`). It is distinct from the launch
-elevation, which the forecast engine measures into `site-context.json` and
-which no builder writes into a document.
+Grid readers locate the nearest gridpoint for each configured site and check
+its distance. `@azohra/meteo.grib`'s `nearestGridpoint` clamps out-of-domain
+coordinates to the grid edge and returns the true great-circle distance
+without throwing; each builder enforces its own maximum-distance guard and
+fails the build when exceeded. Sampled model terrain is published as
+`site.modelElevationM`, separate from the measured launch elevation in
+`site-context.json`.
 
-Projected grids may publish winds relative to grid north. Where provider
-metadata requires it, builders rotate components to true north before
-computing speed and meteorological FROM-direction. Regular latitude/longitude
-earth-relative grids need no such correction. These are verified per-feed
-facts.
+On projected grids with grid-relative wind metadata, builders rotate U/V
+components to true north before computing wind speed and meteorological
+FROM-direction. Regular earth-relative latitude/longitude grids require no
+rotation.
 
-## Failure and accounting
+## Retries and accounting
 
-The shared manifest core records downloads, bytes, retries, and duration.
-Transports may add their own numeric counters, but these extension keys are
-unstable and consumers cannot build logic on them. Datamart, NOAA and dataset
-fetches, and the HEAD that probes for a complete run, make up to three attempts
-on a dropped connection, throttling, or a 5xx, backing off exponentially from
-15 s. A probe that still fails after the third attempt throws instead of
-reporting the file as absent. GOES granule reads keep their own shorter
-cadence. Missing required records
-fail a build. Optional declared-capability records may stay absent only when
-the catalogue and builder behaviour agree.
+Manifests record request counts, transferred bytes, retries, and wall time;
+transport-specific extension counters are unstable and should not be relied on
+by consumers. Datamart, NOAA, and dataset requests — including the HEAD probe
+for run completeness — attempt up to three tries on connection resets, HTTP
+429, or 5xx responses with exponential backoff starting at 15 s. An exhausted
+probe throws instead of treating the run as absent. GOES granule fetches use a
+shorter retry backoff (1 s, then 2 s). Missing required records fail the
+build; optional capability records may be absent only where `models.json` and
+the builder agree.
 
-Live-provider evidence belongs in the dated
-[forecast feed reference](/docs/forecast/forecast-model-feeds/).
+Dated measurements and provider quirks are in
+[Forecast model feeds](/docs/forecast/forecast-model-feeds/).

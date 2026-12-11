@@ -21,7 +21,6 @@ interface WitnessDefinition {
   caption: string;
   units: string;
   stages: WitnessStage[];
-  conclusion: string;
 }
 
 const definitions: Record<Mode, WitnessDefinition> = {
@@ -30,7 +29,7 @@ const definitions: Record<Mode, WitnessDefinition> = {
     title: "A plausible speed can still point the wrong way",
     lesson: "Vector components become meteorological direction only after their grid convention and projection are resolved.",
     description: "Four-stage validation chain: decode plausible U and V components; read the grid-relative convention from projection metadata; rotate into true east and north; compare the resulting bearing with independent geolocation and sibling-model witnesses. In the recorded REPS check, 261 degrees grid-relative became 236.6 degrees true.",
-    caption: "REPS and HRRR checks as recorded during model-feed verification, through 2026-08-08, a dated record. Rotation preserves magnitude, so speed alone cannot witness direction.",
+    caption: "REPS and HRRR verification recorded through 2026-08-08. Because rotation preserves vector length, a correct wind speed can still point in the wrong direction.",
     units: "direction degrees true · geolocation comparison degrees",
     stages: [
       { eyebrow: "Parsed payload", title: "U and V decode", detail: "The component magnitudes produce a realistic wind speed." },
@@ -38,14 +37,13 @@ const definitions: Record<Mode, WitnessDefinition> = {
       { eyebrow: "Required transform", title: "Rotate before direction", detail: "Resolve the vector into true east and north, then derive bearing." },
       { eyebrow: "Independent witness", title: "261° → 236.6°", detail: "ecCodes geolocation and sibling forecasts bracket the corrected REPS direction." },
     ],
-    conclusion: "A correct wind magnitude is compatible with an incorrect bearing because rotation changes direction without changing speed.",
   },
   time: {
     id: "time-semantics-witness",
     title: "One unit can describe three different clocks",
     lesson: "A field name and W/m² unit do not say whether a heat-flux value is instantaneous, averaged, or accumulated.",
     description: "A comparison of heat-flux semantics observed in provider products: HRRR and REPS publish instantaneous values; GFS publishes averages over growing windows that reset every six hours; GEPS publishes accumulations that require differencing. Product-definition and time-range metadata, checked as a sequence across resets, identify the semantics.",
-    caption: "The builders preserve each provider's declared time semantics before the shared derivation consumes heat flux. Semantics as observed in provider products through 2026-08-08, a dated record.",
+    caption: "Provider heat-flux semantics observed through 2026-08-08. Matching units without matching time-window semantics can shift afternoon heating into the morning while producing plausible numbers.",
     units: "heat flux W/m² · time windows h",
     stages: [
       { eyebrow: "HRRR · REPS", title: "Instantaneous", detail: "The value describes the product's stated instant." },
@@ -53,7 +51,6 @@ const definitions: Record<Mode, WitnessDefinition> = {
       { eyebrow: "GEPS", title: "Accumulation", detail: "Successive products must be differenced over their declared intervals." },
       { eyebrow: "Independent witness", title: "Inspect the sequence", detail: "Read product-definition and time-range metadata across a window reset." },
     ],
-    conclusion: "Normalizing units without normalizing the provider's clock can move afternoon heating into the morning while leaving believable numbers.",
   },
 };
 
@@ -81,7 +78,6 @@ if (!figure) throw new Error(`Unknown validation witness mode: ${mode}`);
       </li>
     ))}
   </ol>
-  <p class="witness-conclusion"><strong>What the second witness changes:</strong> {figure.conclusion}</p>
 </Figure>
 
 <style>
@@ -148,18 +144,6 @@ if (!figure) throw new Error(`Unknown validation witness mode: ${mode}`);
   .witness-chain--time li:nth-child(2) { border-block-start: 4px solid var(--chart-boundary); }
   .witness-chain--time li:nth-child(3) { border-block-start: 4px solid var(--chart-wind); }
   .witness-chain--time li:nth-child(4) { border-block-start: 4px solid var(--accent); }
-
-  .witness-conclusion {
-    margin: 0;
-    padding: 0.9rem 1.15rem;
-    color: var(--ink-soft);
-    background: var(--surface-accent);
-    border-block-start: 1px solid var(--rule);
-    font-size: 0.87rem;
-    line-height: 1.55;
-  }
-
-  .witness-conclusion strong { color: var(--ink); }
 
   @media (max-width: 52rem) {
     .witness-chain { grid-template-columns: 1fr; }

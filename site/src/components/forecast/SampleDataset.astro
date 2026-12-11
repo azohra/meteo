@@ -137,9 +137,10 @@ const stats = manifest.stats;
   <div class="section-inner">
     <h2 id="dataset-title">The published dataset</h2>
     <p class="fc-section-lede">
-      Give the engine a site catalogue and an output directory, and it writes this tree there.
+      Given a site catalogue and an output directory, the engine writes this directory tree.
       This sample is an HRDPS continental run over three test sites, served
-      at <code>meteo.azohra.com/data-sample/</code>. You can curl any path in it.
+      at <code>meteo.azohra.com/data-sample/</code>. Every file below links directly to its
+      published output, and you can fetch any path with <code>curl</code>.
     </p>
 
     <div class="fc-dataset-grid">
@@ -152,7 +153,11 @@ const stats = manifest.stats;
               data-path={row.path}
               style={`--indent: ${row.indent}`}
             >
-              <span class="fc-tree-name">{row.name}</span>
+              {row.path ? (
+                <a class="fc-tree-name fc-tree-link" href={`/data-sample/${row.path}`}>{row.name}</a>
+              ) : (
+                <span class="fc-tree-name">{row.name}</span>
+              )}
               <span class="fc-tree-size">{row.path ? formatBytes(sizeOf(row.path)) : ""}</span>
               {row.note && <span class="fc-tree-note">{row.note}</span>}
             </li>
@@ -250,6 +255,17 @@ const stats = manifest.stats;
     font: 0.8rem/1.5 var(--mono);
     color: var(--ink);
     white-space: nowrap;
+  }
+
+  .fc-tree-link {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--ink-mute) 45%, transparent);
+    text-underline-offset: 2px;
+  }
+
+  .fc-tree-link:hover {
+    color: var(--accent);
+    text-decoration-color: var(--accent);
   }
 
   .fc-tree-size {

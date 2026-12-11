@@ -50,8 +50,8 @@ const samples = sampleIndexes.map((index) => selectedColumn[index]).filter(Boole
   title="Read wind from launch through usable lift"
   lesson={scenario.lesson}
   description={scenario.accessibilityDescription}
-  caption="The shaft points toward the direction the air comes from. The serializer draws every shaft, feather, pennant, placement, and rotation; the table samples its selected-hour scene graph."
-  units="wind speed km/h · direction degrees from true north · altitude m ASL"
+  caption="Each barb shaft points toward the direction the wind blows from. The table lists three altitudes sampled from the highlighted hour."
+  units="wind speed km/h · direction degrees from true north · altitude m MSL"
   {scenario}
 >
   <MeteogramAnnotations {scenario} {scene} mode="wind" />

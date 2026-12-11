@@ -32,16 +32,16 @@ export interface EnsembleMembershipFinding {
     medianBandWidth: number;
     evidence: { hours: string[]; p50: number[]; bandWidth: number[] };
   }>;
-  /** The per-local-day band-width series: both derived series' p10-p90 width read at each day's peak-p50-w* hour, so day-over-day spread is compared at like instants; no trend verdict rides the series. */
+  /** Per-day p10–p90 spread for both derived series, sampled at each day's peak-p50 w* hour. */
   dayBands: Array<{
     day: LocalDayKey;
-    /** The day's peak-p50-w* hour — where both widths are read. */
+    /** Local day's peak-p50 w* hour where both band widths are sampled. */
     peakHour: CitedInstant;
-    /** Hours from run.referenceTime to the peak hour. */
+    /** Hours from `run.referenceTime` to `peakHour`. */
     leadHours: number;
     wstarBandWidthMps: number | null;
     liftTopBandWidthM: number | null;
-    /** The document's own hour range clips this local day — a stub day's width is a horizon artifact and must not read as a day the series states. */
+    /** True when the forecast range only partially covers this local day; partial-day spreads reflect the horizon boundary rather than a full day. */
     truncated: boolean;
   }>;
 }

@@ -5,10 +5,9 @@ import type { ThermalWindowFinding } from "./thermal-window.js";
 import { round1, round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
 
 /**
- * Strongest surface gust (with declared semantics) and strongest
- * climb-band wind per local day, with altitude and persistence. Whole-day
- * maxima cover every published hour; duringWindow covers airborne hours.
- * No hazard verdicts — safety judgment is downstream's.
+ * Daily maximum surface gust (with declared semantics) and maximum climb-band
+ * wind, including altitude and persistence. Whole-day maxima span all
+ * published hours; `duringWindow` spans thermal-window hours only.
  */
 export interface WindSummaryFinding {
   kind: "windSummary";
@@ -17,7 +16,7 @@ export interface WindSummaryFinding {
     gustMps: number;
     meanWindMps: number | null;
     at: CitedInstant;
-    /** The document's own semantics.gust echo — never pool the classes. */
+    /** Echo of `semantics.gust`; do not pool `hourMax` and `instant` gusts across models. */
     semantics?: "hourMax" | "instant";
   };
   maxWindInBand?: {
@@ -29,7 +28,7 @@ export interface WindSummaryFinding {
     at: CitedInstant;
     persistenceHours: number;
   };
-  /** Window-scoped wind — present only when the day has at least one thermalWindow; `windowHours` is the scope for every number in the block, and a clipped window's scope is a data boundary, not a forecast of calm outside it. */
+  /** Wind maxima scoped to `windowHours`; present only on days with at least one `thermalWindow`. A clipped window reflects a data boundary rather than calm outside it. */
   duringWindow?: {
     windowHours: string[];
     maxGust?: {
@@ -55,10 +54,9 @@ export interface WindSummaryFinding {
 }
 
 /**
- * The strongest wind at any level inside the climb band — launch to lift
- * top, padded by `bandMarginM` — for one hour; null when the hour has no
- * published lift top or no level in the band. The one construction every
- * band-wind consumer reads through.
+ * Returns the strongest wind among published levels inside the climb band
+ * (launch to usable-lift top, padded by `bandMarginM`) for one hour, or null
+ * when usable-lift top or in-band levels are absent.
  */
 export function climbBandMaxWind(
   hour: ForecastHour,

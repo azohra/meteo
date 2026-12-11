@@ -3,36 +3,35 @@ title: "A T.800 decoder in TypeScript"
 description: "A pure-TypeScript JPEG 2000 (ITU-T T.800) decoder for exactly the codestreams ECCC's GRIB2 feeds ship, with region decoding for sampled points and every step traceable to its clause of the spec."
 ---
 
-**`@azohra/meteo.j2k`** is a JPEG 2000 (ITU-T T.800) decoder in pure
-TypeScript. It decodes exactly the subset of the codestream format that
-ECCC's GRIB2 feeds use, and rejects everything else.
+**`@azohra/meteo.j2k`** is a pure-TypeScript JPEG 2000 (ITU-T T.800)
+decoder covering the exact codestream subset used by ECCC's GRIB2 feeds and
+rejecting everything else.
 
-The forecast engine's busiest loop used to run through a WASM build of
-OpenJPEG without SIMD, and 20-bit fields went through OpenJPEG.js, a
-library from the asm.js era. Neither was explainable or patchable in this
-repository. This decoder is. It has ten small modules, and each marker, MQ
-context, and lifting step names the clause of T.800 it implements.
+Keeping the decoder in-workspace provides a readable, inspectable
+implementation across ten small modules — where each marker, MQ context,
+and lifting step cites its T.800 clause — and enables two capabilities
+whole-image codecs cannot provide:
 
-Owning the decoder also made two optimizations possible. JPEG 2000 codes
-each EBCOT codeblock independently, so a field's hundreds of codeblocks can
-decode in parallel across workers
-([`src/parallel.ts`](https://github.com/azohra/meteo/blob/main/j2k/src/parallel.ts)
-builds that plan). The same independence lets `decodeJ2kRegion`
-([`src/region.ts`](https://github.com/azohra/meteo/blob/main/j2k/src/region.ts))
-decode only the codeblocks that a few requested gridpoints touch. The values
-at those points are bit-identical to a full decode, and on the largest ECCC
-field it is about 16× faster per core. A forecast engine that samples a list
-of sites needs exactly that.
+- **Region decoding:** `decodeJ2kRegion`
+  ([`src/region.ts`](https://github.com/azohra/meteo/blob/main/j2k/src/region.ts))
+  entropy-decodes only the EBCOT codeblocks touched by a requested list of
+  gridpoints. The returned integers match a full decode exactly and run
+  about 16× faster per core on the largest ECCC field, which matches how
+  forecast builders sample sites.
+- **Within-field parallelism:** because JPEG 2000 codes each EBCOT
+  codeblock independently,
+  [`src/parallel.ts`](https://github.com/azohra/meteo/blob/main/j2k/src/parallel.ts)
+  partitions a full decode across worker threads.
 
-This is the production decoder. `@azohra/meteo.grib/j2k-node` uses it by
-default at every bit depth, its sampled decode is this package's region
-decode, and its worker pool spreads a full decode's codeblocks across
-threads. The WASM build of OpenJPEG remains available for whole-image
-decodes. OpenJPEG.js has been removed.
+`@azohra/meteo.grib/j2k-node` uses this package by default at every bit
+depth (including 20- and 24-bit fields that exceed 16-bit WASM OpenJPEG
+builds), uses `decodeJ2kRegion` for sampled decodes, and uses the parallel
+plan for codeblock-level worker pools. The WASM OpenJPEG build remains
+selectable for single-thread whole-image workloads.
 
-The package needs Node 22 or later and is ESM-only. It has no dependencies
-and does not depend on the [forecast engine](/docs/forecast/) or the GRIB
-package.
+The package requires Node 22 or later, is ESM-only, has no runtime
+dependencies, and does not depend on the [forecast engine](/docs/forecast/)
+or `@azohra/meteo.grib`.
 
 ```sh
 pnpm add @azohra/meteo.j2k
@@ -44,7 +43,7 @@ inside the repository, so they import the built output by path.
 
 ## Decode a real field
 
-The workspace's golden corpus holds real ECCC messages. In a GRIB2 field
+The workspace's golden corpus contains real ECCC messages. In a GRIB2 field
 packed with data representation template 5.40, the JPEG 2000 codestream is
 the payload of section 7. This example decodes one and prints a few samples.
 
@@ -69,14 +68,13 @@ console.log(`first samples: ${Array.from(values.slice(0, 4)).join(", ")}`);
 first samples: 1166, 1166, 1166, 1166
 ```
 
-## Decode four points, not three million
+## Region decoding
 
-When you need only a few gridpoints, as a forecast engine sampling sites
-does, pass their full-grid raster indexes to `decodeJ2kRegion`. It
-entropy-decodes only the codeblocks those points touch, then runs the
-inverse wavelet lifts over a bounded window. The values are bit-identical to
-what `decodeJ2k` returns at those indexes. It accepts the same subset as
-`decodeJ2k` and throws the same errors outside it.
+When you only need a few gridpoints, pass their full-grid raster indexes to
+`decodeJ2kRegion`. It entropy-decodes only the codeblocks those points
+touch and runs inverse wavelet lifts over a bounded window, returning
+values identical to `decodeJ2k` at those indexes under the same subset
+rules.
 
 <!-- meteo-doc-fence: run -->
 ```js
@@ -93,9 +91,9 @@ Int32Array(2) [ 56, 54 ]
 ```
 
 On the largest ECCC field, a 4-point region decode touches 49 of 911
-codeblocks. [Performance](/docs/j2k/performance/) has the measurements, and
-[Two-ring correctness](/docs/j2k/correctness/#region-decode-is-exact-by-contract)
-describes the test that holds region decode to exact equality.
+codeblocks. [Performance](/docs/j2k/performance/) reports the timings, and
+[Two-ring correctness](/docs/j2k/correctness/#exact-region-decoding)
+describes the exactness proof and tests.
 
 ## Use it with `@azohra/meteo.grib`
 
@@ -130,8 +128,8 @@ The decoder was written against these references. No code is vendored.
 - OpenJPEG (BSD-2, © Université catholique de Louvain), the reference for
   behaviour: pass gating and midpoint arithmetic (t1.c),
   lifting order and edge cases (dwt.c), tag trees (tgt.c), header
-  reading order (t2.c). It is also the test oracle, through the two codec
-  packages `@azohra/meteo.grib/j2k-node` wraps.
+  reading order (t2.c). It is also the ≤16-bit test oracle via
+  `@cornerstonejs/codec-openjpeg` in `@azohra/meteo.grib/j2k-node`.
 - pdf.js's jpx.js and ArithmeticDecoder (Apache-2.0, Mozilla), the
   pure-JavaScript cross-reference for MQ register conventions and Tier-1
   neighbourhood bookkeeping. grib2class, which descends from this code, has

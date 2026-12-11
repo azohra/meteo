@@ -31,7 +31,7 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
   "model-succession": "Two retiring NAM feed legs converge on one dated RRFS successor.",
   "cloud-base-delta": "A small cloud-base correction reveals a usable-lift crossing 480 metres lower.",
   "terrain-shear": "A valley surface wind and flow aloft belong to different circulations.",
-  "terrain-smoothing": "A smoothed model terrain line runs beneath the ridge-top launch its grid cell cannot see.",
+  "terrain-smoothing": "A smoothed model terrain line runs beneath the ridge-top launch smoothed away by the model grid.",
   "smoke-derate": "A τ = 2 plume removes about a quarter of the sun's power but only a tenth of thermal strength.",
   "wire-report":
     "Two Datamart hosts at the same five-connection gate: 73 MiB/s clean against 16 MiB/s with one request in ten failing.",
@@ -49,7 +49,7 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
   <svg viewBox="0 0 320 164" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
     {entry.thumbnail === "lift-limits" && (
       <g class="lift-visual">
-        <text x="18" y="22" class="visual-title">ONE COLUMN · THREE LIMITS</text>
+        <text x="18" y="22" class="visual-title">Three height limits</text>
         <line x1="22" y1="124" x2="300" y2="124" class="axis" />
         <line x1="22" y1="36" x2="22" y2="124" class="axis" />
         <path d="M28 108 C66 104 82 58 126 62 S198 82 222 48 S274 47 296 62" class="line parcel" />
@@ -63,8 +63,8 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
 
     {entry.thumbnail === "validation-witnesses" && (
       <g class="validation-visual">
-        <text x="18" y="22" class="visual-title">PARSED PAYLOAD</text>
-        <text x="302" y="22" class="visual-title end">INDEPENDENT WITNESS</text>
+        <text x="18" y="22" class="visual-title">Parsed payload</text>
+        <text x="302" y="22" class="visual-title end">Independent check</text>
         {Array.from({ length: 7 }, (_, index) => {
           const y = 38 + index * 14;
           return (
@@ -76,13 +76,13 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
             </g>
           );
         })}
-        <text x="18" y="145" class="visual-note">HTTP 200 IS NOT IDENTITY, PLACE, DIRECTION, OR TIME</text>
+        <text x="18" y="145" class="visual-note">Seven verification checks on valid payloads</text>
       </g>
     )}
 
     {entry.thumbnail === "ensemble-ceiling" && (
       <g class="ensemble-visual">
-        <text x="18" y="22" class="visual-title">SAME MEMBERS · MORE HEADROOM</text>
+        <text x="18" y="22" class="visual-title">Column ceiling: 700 vs 500 hPa</text>
         <rect x="18" y="34" width="132" height="98" class="panel" />
         <rect x="170" y="34" width="132" height="98" class="panel" />
         <text x="30" y="49" class="panel-title">700 hPa ceiling</text>
@@ -93,19 +93,19 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
         <path d="M184 115 C221 107 246 87 288 77" class="median" />
         <text x="84" y="101" class="metric">16 m</text>
         <text x="236" y="101" class="metric">205 m</text>
-        <text x="84" y="116" class="visual-note center">PINNED</text>
-        <text x="236" y="116" class="visual-note center">RESOLVED</text>
+        <text x="84" y="116" class="visual-note center">Pinned</text>
+        <text x="236" y="116" class="visual-note center">Resolved</text>
       </g>
     )}
 
     {entry.thumbnail === "stability-contrast" && (
       <g class="stability-visual">
-        <text x="18" y="22" class="visual-title">EIGHT CLASSES · MEASURED BOUNDARIES</text>
+        <text x="18" y="22" class="visual-title">Eight stability classes</text>
         {ramp.map((color, index) => (
           <rect x={18 + index * 35.5} y="36" width="35.5" height="46" fill={color} />
         ))}
         <line x1="18" y1="94" x2="302" y2="94" class="floor" />
-        <text x="18" y="108" class="visual-note">DEUTERANOPIA · ADJACENT ΔE</text>
+        <text x="18" y="108" class="visual-note">Deuteranopia adjacent ΔE</text>
         <rect x="18" y="118" width="92" height="12" class="old-bar" />
         <text x="116" y="128" class="metric small">1.8 · ancestor</text>
         <rect x="202" y="118" width="72" height="12" class="new-bar" />
@@ -115,7 +115,7 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
 
     {entry.thumbnail === "model-succession" && (
       <g class="lifecycle-visual">
-        <text x="18" y="22" class="visual-title">TWO FEED LEGS · ONE SUCCESSOR</text>
+        <text x="18" y="22" class="visual-title">NAM retirement to RRFS</text>
         <rect x="18" y="38" width="82" height="32" class="model-box" />
         <rect x="18" y="84" width="82" height="32" class="model-box" />
         <text x="59" y="58" class="model-name">NAM 12K</text>
@@ -127,13 +127,13 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
         <path d="M172 77 H206" class="flow" />
         <rect x="206" y="55" width="96" height="44" class="successor-box" />
         <text x="254" y="75" class="model-name successor-name">RRFS</text>
-        <text x="254" y="89" class="visual-note center">SUCCESSOR</text>
+        <text x="254" y="89" class="visual-note center">Successor</text>
       </g>
     )}
 
     {entry.thumbnail === "cloud-base-delta" && (
       <g class="cloud-delta-visual">
-        <text x="18" y="22" class="visual-title">A SMALL BASE SHIFT REVEALS A LOWER CROSSING</text>
+        <text x="18" y="22" class="visual-title">Bolton LCL vs 121 m/°C</text>
         <line x1="24" y1="121" x2="298" y2="121" class="axis" />
         <path d="M28 61 C74 54 114 57 158 55 S246 57 294 50" class="line old-cloud" />
         <path d="M28 49 C74 42 114 45 158 43 S246 45 294 38" class="line new-cloud" />
@@ -143,14 +143,14 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
         <line x1="191" y1="72" x2="203" y2="72" class="delta-brace" />
         <line x1="191" y1="108" x2="203" y2="108" class="delta-brace" />
         <text x="207" y="93" class="metric delta-label">−480 m</text>
-        <text x="32" y="39" class="visual-note">BOLTON LCL</text>
-        <text x="32" y="72" class="visual-note">RETIRED 121 m/°C</text>
+        <text x="32" y="39" class="visual-note">Bolton LCL</text>
+        <text x="32" y="72" class="visual-note">Retired 121 m/°C</text>
       </g>
     )}
 
     {entry.thumbnail === "terrain-shear" && (
       <g class="terrain-visual">
-        <text x="18" y="22" class="visual-title">TWO WINDS · TWO CIRCULATIONS</text>
+        <text x="18" y="22" class="visual-title">Valley wind vs flow aloft</text>
         <path d="M10 132 L10 91 L62 56 L116 110 L159 126 L205 102 L260 54 L310 87 L310 132 Z" class="terrain" />
         <path d="M91 111 C110 106 128 107 146 115" class="wind surface-wind" />
         <path d="M139 115 l-12 -7 M139 115 l-13 4" class="wind surface-wind" />
@@ -159,67 +159,67 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
         <line x1="224" y1="45" x2="224" y2="112" class="separation" />
         <circle cx="224" cy="49" r="4" class="flow-dot aloft-dot" />
         <circle cx="224" cy="108" r="4" class="flow-dot surface-dot" />
-        <text x="78" y="42" class="visual-note">FLOW ALOFT</text>
-        <text x="71" y="126" class="visual-note on-terrain">VALLEY WIND</text>
-        <text x="234" y="82" class="visual-note">NOT ONE</text>
-        <text x="234" y="94" class="visual-note">AIR MASS</text>
+        <text x="78" y="42" class="visual-note">Flow aloft</text>
+        <text x="71" y="126" class="visual-note on-terrain">Valley wind</text>
+        <text x="234" y="82" class="visual-note">Decoupled</text>
+        <text x="234" y="94" class="visual-note">layers</text>
       </g>
     )}
 
     {entry.thumbnail === "terrain-smoothing" && (
       <g class="smoothing-visual">
-        <text x="18" y="22" class="visual-title">ONE PLACE · TWO ELEVATIONS</text>
+        <text x="18" y="22" class="visual-title">Launch vs model terrain</text>
         <path d="M10 132 L10 98 L48 80 L86 44 L120 72 L152 60 L188 94 L228 76 L266 102 L310 90 L310 132 Z" class="terrain" />
         <path d="M10 108 C56 96 84 88 130 88 S240 98 310 102" class="line model-terrain" />
         <path d="M86 36 l7 8 -7 8 -7 -8 Z" class="launch-diamond" />
         <line x1="86" y1="55" x2="86" y2="85" class="delta-brace" />
         <line x1="80" y1="85" x2="92" y2="85" class="delta-brace" />
-        <text x="96" y="74" class="metric gap-label">THE GAP</text>
-        <text x="100" y="40" class="visual-note">MEASURED LAUNCH</text>
-        <text x="176" y="116" class="visual-note on-terrain">MODEL GROUND</text>
+        <text x="96" y="74" class="metric gap-label">Δz gap</text>
+        <text x="100" y="40" class="visual-note">Measured launch</text>
+        <text x="176" y="116" class="visual-note on-terrain">Model ground</text>
       </g>
     )}
 
     {entry.thumbnail === "wire-report" && (
       <g class="wire-report-visual">
-        <text x="18" y="22" class="visual-title">ONE CYCLE · TWO HOSTS · ONE GATE</text>
+        <text x="18" y="22" class="visual-title">Datamart host throughput</text>
         <text x="18" y="44" class="bar-label">HPFX</text>
         <rect x="60" y="34" width="196" height="13" class="bar-frame" />
         <rect x="60" y="34" width="196" height="13" class="fast-bar" />
         <text x="264" y="45" class="metric small">73 MiB/s</text>
-        <text x="60" y="60" class="visual-note">4,352 REQUESTS · 0 FAILED</text>
+        <text x="60" y="60" class="visual-note">4,352 requests · 0 failed</text>
         <text x="18" y="86" class="bar-label">DD</text>
         <rect x="60" y="76" width="196" height="13" class="bar-frame" />
         <rect x="60" y="76" width="43" height="13" class="slow-bar" />
         <text x="264" y="87" class="metric small">16 MiB/s</text>
-        <text x="60" y="102" class="visual-note">1 REQUEST IN 10 FAILED</text>
+        <text x="60" y="102" class="visual-note">1 in 10 failed</text>
         <line x1="18" y1="114" x2="302" y2="114" class="floor" />
-        <text x="18" y="130" class="visual-note">[wire] BALANCE LANES BY MEASURED TIME, NOT BYTES</text>
+        <text x="18" y="130" class="visual-note">Balance lanes by measured time</text>
       </g>
     )}
 
     {entry.thumbnail === "smoke-derate" && (
       <g class="smoke-derate-visual">
-        <text x="18" y="22" class="visual-title">τ = 2 · SCATTERED, NOT BLOCKED</text>
+        <text x="18" y="22" class="visual-title">Optical depth τ = 2</text>
         <rect x="18" y="32" width="284" height="22" class="haze" />
-        <text x="30" y="47" class="visual-note">PLUME · MOST LIGHT STILL ARRIVES DIFFUSE</text>
-        <text x="18" y="80" class="bar-label">SUN</text>
+        <text x="30" y="47" class="visual-note">Diffuse light still reaches ground</text>
+        <text x="18" y="80" class="bar-label">Sun</text>
         <rect x="60" y="70" width="196" height="13" class="bar-frame" />
         <rect x="60" y="70" width="145" height="13" class="sun-bar" />
         <text x="264" y="81" class="metric small">−26%</text>
-        <text x="18" y="108" class="bar-label">W*</text>
+        <text x="18" y="108" class="bar-label">w*</text>
         <rect x="60" y="98" width="196" height="13" class="bar-frame" />
         <rect x="60" y="98" width="176" height="13" class="wstar-bar" />
         <text x="264" y="109" class="metric small">−10%</text>
-        <text x="18" y="130" class="visual-note">ADJUSTED W* = W* × ∛f</text>
+        <text x="18" y="130" class="visual-note">Adjusted w* = w* × ∛f</text>
       </g>
     )}
 
     {entry.thumbnail === "observed-sky" && (
       <g class="observed-sky-visual">
-        <text x="18" y="22" class="visual-title">GOES-18 · FIRST LIVE DAY</text>
+        <text x="18" y="22" class="visual-title">GOES-18 smoke observations</text>
         <rect x="18" y="32" width="284" height="20" class="haze" />
-        <text x="30" y="45" class="visual-note">BC PLUME · THINNING</text>
+        <text x="30" y="45" class="visual-note">BC plume thinning</text>
         <path d="M40 68 C90 70 150 80 200 90 S262 97 288 99" class="aot-line" />
         <circle cx="40" cy="68" r="3.5" class="aot-dot" />
         <circle cx="288" cy="99" r="3.5" class="aot-dot" />
@@ -229,7 +229,7 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
         <rect x="60" y="110" width="160" height="13" class="bar-frame" />
         <rect x="60" y="110" width="123" height="13" class="dsr-bar" />
         <text x="228" y="121" class="metric small">554–623 W/m²</text>
-        <text x="18" y="142" class="visual-note">FOUR SITES · OBSERVED, NOT FORECAST</text>
+        <text x="18" y="142" class="visual-note">Four sites · satellite observations</text>
       </g>
     )}
   </svg>
@@ -243,9 +243,9 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
   /* .accent-* → --doc-accent is the one accent translation, in theme.css. */
   .logbook-thumbnail { position: relative; min-height: 148px; overflow: hidden; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--doc-accent); }
   svg { display: block; width: 100%; height: auto; font-family: var(--mono); }
-  .visual-title { fill: var(--ink-soft); font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+  .visual-title { fill: var(--ink-soft); font-size: 9.5px; font-weight: 700; letter-spacing: .02em; }
   .visual-title.end { text-anchor: end; }
-  .visual-note { fill: var(--ink-mute); font-size: 8px; font-weight: 600; letter-spacing: .04em; }
+  .visual-note { fill: var(--ink-mute); font-size: 8.5px; font-weight: 600; letter-spacing: .01em; }
   .visual-note.center { text-anchor: middle; }
   .axis, .panel, .floor { fill: none; stroke: var(--rule); stroke-width: 1; }
   .line { fill: none; stroke-width: 2.6; }

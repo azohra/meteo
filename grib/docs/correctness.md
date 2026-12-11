@@ -4,8 +4,7 @@ description: "How @azohra/meteo.grib is accepted: bit-for-bit equality against e
 ---
 
 The decoder is accepted only when its output agrees bit for bit with
-ecCodes, ECMWF's reference implementation. The values must be identical,
-with no tolerance.
+ecCodes (ECMWF's reference implementation), with zero tolerance.
 
 ## Why exact equality is possible
 
@@ -26,7 +25,7 @@ The golden corpus in
 is twenty real messages harvested from every live feed the forecast engine
 reads: GFS, HRRR, NAM, HRDPS (continental and West 1 km), RDPS, GDPS,
 REPS, GEPS, RAQDPS. Each message is paired with an expectation sidecar
-derived from ecCodes (2.48.0). A sidecar holds:
+derived from ecCodes (2.48.0). Each sidecar records:
 
 - a sha256 of the decoded Float64Array (serialized as little-endian
   float64),
@@ -44,29 +43,23 @@ decametres although its metadata says metres.
 
 ## Why the corpus is frozen
 
-The fixtures README,
-[`grib/test/fixtures/README.md`](https://github.com/azohra/meteo/blob/main/grib/test/fixtures/README.md),
-records the provenance URLs, the harvest process, and why the corpus
-cannot be regenerated. ECCC's Datamart keeps roughly one day of files, so
-every ECCC source URL expired within ~24 h of harvest, and no harvester
-ships in this repository. The site coordinates in the sidecars are a
-frozen copy of the catalogue as it stood at harvest (2026-08-11). They are
-part of the golden data and do not track the live catalogue. The committed
-bytes are the ground truth, and the URLs record provenance only.
+The committed messages and expectation sidecars are immutable ground truth
+rather than a regenerable output: ECCC Datamart URLs expire quickly, the
+original harvester was retired, and the frozen site coordinates in the
+sidecars are decoupled from live operator catalogues. Full provenance and
+harvest details are documented in
+[`grib/test/fixtures/README.md`](https://github.com/azohra/meteo/blob/main/grib/test/fixtures/README.md).
 
-`rdps-cape-sfc-jasper` is kept beside the corpus and is not part of it.
-It is a JasPer-encoded RDPS field that a live smoke surfaced after the
-corpus froze. It answers to a different oracle (OpenJPEG.js, verified
-out-of-tree before that codec's retirement). The golden suite's
-enumeration therefore stays the twenty ecCodes messages, and the suites
-that gate this fixture name it directly.
-[The j2k subset page](/docs/j2k/subset/) explains its role on the JPEG
-2000 side.
+One additional fixture, `rdps-cape-sfc-jasper`, is stored beside the corpus
+rather than inside `manifest.json`. It was verified against an independent
+OpenJPEG reference rather than ecCodes, so the twenty-message ecCodes
+enumeration excludes it and dedicated suites name it directly. See
+[JasPer codestreams](/docs/j2k/subset/#jasper-codestreams) for its
+codestream structure.
 
 ## Where the gate runs
 
-The golden suite lives in the package's `test/` directory alongside the
-module suites. The JPEG 2000 codec configurations sit behind the same
-gate. Every codec and strategy combination must reproduce the golden
-answers, in both full and sampled decodes
+The golden suite runs in `grib/test/` alongside the unit tests, and every
+JPEG 2000 codec and strategy combination is verified against the same
+golden expectations in both full and sampled decodes
 ([`test/j2k-configs.test.ts`](https://github.com/azohra/meteo/blob/main/grib/test/j2k-configs.test.ts)).

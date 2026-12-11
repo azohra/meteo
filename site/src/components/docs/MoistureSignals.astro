@@ -34,18 +34,18 @@ const moistureSvg = renderMeteogramSvg(
 
 <Figure
   id="moisture-signals"
-  title="Coverage, cloud base, and sampled saturation answer different questions"
+  title="Cloud cover, cloud base, and near-saturated levels"
   lesson="A horizontal coverage fraction cannot locate cloud vertically, and one cloud-base height cannot describe every moist layer aloft."
   description={`At the selected hour, total cloud coverage is ${coverage} percent, published cloud base is ${hour.derived.cloudBaseM.toFixed(1)} metres, and ${nearSaturated.length} pressure ${nearSaturated.length === 1 ? "level is" : "levels are"} within 0.5 degrees Celsius of saturation.`}
-  caption="The values come from one controlled cloud-capped profile. Dew-point depression and relative humidity are computed with @azohra/meteo.briefing/derive."
-  units="cloud % · altitude m ASL · temperature and dew-point depression °C"
+  caption="Values from a single hour of a cloud-capped profile, with dew-point depression and relative humidity derived from temperature and dew point."
+  units="cloud % · altitude m MSL · temperature and dew-point depression °C"
   {scenario}
 >
   <div class="signal-sequence">
     <section>
       <span class="signal-index">01</span>
       <h4>Total cloud</h4>
-      <p>What fraction of the model grid cell is covered?</p>
+      <p>Fraction of the model grid cell covered by cloud.</p>
       <div class="coverage" role="img" aria-label={`Total cloud coverage ${coverage} percent`}>
         <div aria-hidden="true">{coverageCells.map((filled) => <i class:list={{ filled }}></i>)}</div>
         <strong>{coverage.toFixed(0)}%</strong>
@@ -56,8 +56,8 @@ const moistureSvg = renderMeteogramSvg(
     <section>
       <span class="signal-index">02</span>
       <h4>Published cloud base</h4>
-      <p>Where does the lower parcel-or-column moisture limit sit?</p>
-      <div class="base-readout" role="img" aria-label={`Cloud base ${hour.derived.cloudBaseM.toFixed(1)} metres above sea level`}>
+      <p>Lower condensation height from surface parcel or saturated layer.</p>
+      <div class="base-readout" role="img" aria-label={`Cloud base ${hour.derived.cloudBaseM.toFixed(1)} metres MSL`}>
         <span aria-hidden="true">surface parcel ↑</span>
         <i aria-hidden="true"></i>
         <strong>{hour.derived.cloudBaseM.toLocaleString("en-CA", { maximumFractionDigits: 1 })} m</strong>
@@ -68,7 +68,7 @@ const moistureSvg = renderMeteogramSvg(
     <section>
       <span class="signal-index">03</span>
       <h4>Near-saturated samples</h4>
-      <p>Which published pressure levels put temperature within 0.5 °C of dew point?</p>
+      <p>Published pressure levels with temperature within 0.5 °C of dew point.</p>
       <div
         class="column-chart"
         role="region"
@@ -84,7 +84,7 @@ const moistureSvg = renderMeteogramSvg(
           </li>
         ))}
       </ul>
-      <small>Package geometry locates the sampled layers; sparse levels still do not imply full vertical resolution.</small>
+      <small>Only published pressure levels are sampled; thin cloud layers between levels can be missed.</small>
     </section>
   </div>
 </Figure>

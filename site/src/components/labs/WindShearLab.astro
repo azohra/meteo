@@ -23,10 +23,10 @@ const initial = windShearFrame(source, initialHourIndex);
 
 <Figure
   id="wind-shear-lab"
-  title="Follow the wind through the lift band"
-  lesson="Move through the day's hours while the package samples the same wind field at launch and usable-lift top."
+  title="Wind shear through the lift band"
+  lesson="Step through the day to compare wind at launch altitude with wind at the top of usable lift."
   description="An interactive vertical wind profile showing changing wind speed and direction between launch altitude and the derived usable-lift top."
-  caption="Wind components are interpolated from the package scene; vector shear is calculated by @azohra/meteo.briefing/derive."
+  caption="Samples the interpolated wind field at launch and usable-lift top to compute vector shear across the climb band, showing how speed and direction change with height."
   units="wind m/s and degrees from · shear m/s · height m MSL"
   {scenario}
 >
@@ -75,10 +75,6 @@ const initial = windShearFrame(source, initialHourIndex);
         set:html={initial.svg}
       />
     </div>
-    <p class="meteo-gram-lab__conclusion">
-      <strong>Conclusion.</strong> A single surface wind cannot describe this column: wind strengthens
-      and turns between launch and the top of the usable-lift band.
-    </p>
   </div>
 
   <Legend

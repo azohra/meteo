@@ -1,6 +1,6 @@
 ---
 title: "Smoke and thermals"
-summary: "How smoke enters the documents, and why the w* correction is gentler than intuition says"
+summary: "How smoke enters the documents, why the w* correction is gentler than intuition says, and why HRRR skips it"
 section: "Smoke and radiation"
 kind: "case-study"
 published: 2026-08-10
@@ -18,139 +18,51 @@ import SmokeTransmittanceFigure from "../../components/docs/SmokeTransmittanceFi
 
 # Smoke and thermals
 
-Wildfire smoke is the biggest unmodelled factor in a British Columbia
-summer forecast: from July to September it routinely caps thermal
-strength and visibility while the wind-profile models I fly on carry on
-as if the sun were clean. meteo treats smoke the way it treats everything else:
-published raw with its provenance, derived openly, and never silently
-blended into another model's numbers.
+Wildfire smoke is the largest unmodelled factor in a British Columbia summer forecast. From July to September it routinely caps thermal strength and visibility while the weather models pilots fly on run as if the sky were clear. meteo keeps smoke data separate and inspectable: published raw with provenance, derived openly, and never blended silently into another model's numbers.
 
 ## Where smoke comes from
 
-Two independent models supply it, and they disagree in useful ways:
+Two independent models supply smoke fields, and they cover different parts of the catalogue:
 
-- **HRRR carries its own smoke.** The operational HRRRv4 runs a
-  prognostic smoke tracer, and its profiles publish a per-hour
-  [`smoke` block](/docs/briefing/profile-document/) (near-surface
-  concentration, column mass, and optical thickness) from the same run
-  as every other value.
-- **The ECCC models are smoke-blind.** HRDPS, RDPS, and GDPS see no
-  smoke at all. For their sites, smoke arrives as a separate
-  [smoke document](/docs/briefing/smoke-document/) from ECCC's RAQDPS
-  air-quality model, joined to a profile hour by hour at read time,
-  never folded into the profile itself, because one document carries one
-  model's values.
+- **HRRR publishes its own smoke.** Operational HRRRv4 includes a prognostic smoke tracer, so its profiles include a per-hour [`smoke` block](/docs/briefing/profile-document/) with near-surface concentration, column mass, and optical thickness from the same run.
+- **ECCC weather models omit smoke.** HRDPS, RDPS, and GDPS do not simulate smoke. For those sites, smoke arrives as a separate [smoke document](/docs/briefing/smoke-document/) from ECCC's RAQDPS air-quality model and joins to the profile hour by hour at read time, keeping each document tied to one model.
 
-On a rendered Meteogram, smoke is a strip: the line is near-surface
-concentration (the breathe-it number), and the haze tint behind it
-deepens with optical depth (the sun-dimming number). The tint appears
-only when the model publishes its own optical depth (HRRR); a joined
-smoke document draws the line without a tint, because the only optical
-depth it could offer would derive from the
-[quarantined RAQDPS column](/docs/briefing/smoke-document/), and a
-too-faint haze under heavy smoke is the worst direction to be wrong
-in. A joined strip is labelled with the smoke model and run it came
-from, so borrowed smoke never passes as the profile's own.
+On a Meteogram, the smoke strip plots near-surface concentration as a line and optical depth as a background haze tint. Only models that publish their own optical depth (currently HRRR) draw the tint. A joined RAQDPS strip shows its source model and run label without a tint because RAQDPS's column-mass field has a [verified provider defect](/docs/briefing/smoke-document/#column-field-provider-defect): it samples a thin near-surface slab instead of the full atmospheric column, underestimating optical depth in heavy smoke. Drawing a faint haze under thick smoke would mislead readers, so RAQDPS optical depth stays quarantined while its unaffected surface concentration still renders.
 
-## The physics of the correction, in one chain
+## The physics of the correction
 
-Thermals run on surface heating. Smoke of optical depth τ cuts the
-irradiance reaching the ground by a factor *f*, the heat fluxes scale
-with the irradiance, and Deardorff's w* (the thermal-strength scale the
-Meteogram draws) is the **cube root** of the heat flux. So the whole
-correction collapses to one line:
+Thermals are driven by surface heating. Smoke of optical depth τ cuts surface irradiance by a transmittance factor *f*. Surface heat fluxes scale roughly with irradiance, and Deardorff's w* (the convective velocity scale on the Meteogram) scales with the **cube root** of heat flux:
 
 > adjusted w* = published w* × ∛f
 
-Two facts make this correction far gentler than my intuition said, and
-both are worth internalizing before a smoky-day flight decision:
+Two physical factors make this derating gentler than intuition suggests.
 
 <SmokeTransmittanceFigure />
 
-First, smoke scatters far more than it absorbs (single-scattering albedo
-around 0.95), so most of the "blocked" light still arrives as diffuse
-sky: measured dimming follows exp(−0.16·τ), not the Beer–Lambert
-exp(−τ). Second, the cube root compresses whatever remains. A severe
-plume at τ = 2 removes about a quarter of the sun's power but only about
-a tenth of w*. If a smoked-out day feels far worse than that, the
-missing effects are real but different: a shallower boundary layer,
-visibility, and air quality. That is why the correction is labelled a
-partial one, and why the raw smoke numbers are always published beside
-it.
+First, wildfire smoke scatters far more sunlight than it absorbs (single-scattering albedo around 0.95), so most scattered light still reaches the ground as diffuse sky radiation. Measured dimming therefore follows exp(−0.16·τ) rather than Beer–Lambert exp(−τ). Second, the cube root compresses the remaining drop. A severe plume at τ = 2 cuts solar power by about a quarter, but lowers w* by only about a tenth. When a smoked-out day feels much worse than a 10% drop in climb rate, the main culprits are a shallower boundary layer, poor visibility, and air quality. That is why the adjustment is labelled partial and raw smoke numbers stay beside it.
 
-The constants in that chain are versioned physics claims with citations,
-not tuning knobs: the 4.7 m²/g mass-extinction efficiency converting a
-smoke column to optical depth is Reid et al. 2005's aged temperate/boreal
-value, and the transmittance coefficient comes from three independent
-datasets: California 2020 solar-generation data (Donaldson et al. 2021),
-pyranometers under extreme Russian smoke (Chubarova et al. 2012), and the
-July 2015 British Columbia episode itself (McKendry et al. 2019). They
-live in [`@azohra/meteo.briefing/derive`](/docs/briefing/derive/) next to the
-functions that use them.
-
-One asterisk on the RAQDPS side of that chain: the column-mass
-field the conversion starts from currently carries a
-[verified provider defect](/docs/briefing/smoke-document/#the-column-field-carries-a-provider-defect):
-it measures a thin near-surface slab rather than the whole atmosphere
-it declares, so RAQDPS-derived optical depth runs low in exactly the
-heavy-smoke situations where it matters most. Read it with that note in
-hand; the surface concentration does not share the problem.
+The constants come from published measurements rather than tuning. The 4.7 m²/g mass-extinction efficiency for converting column mass to optical depth is Reid et al. (2005)'s aged temperate/boreal value, and the transmittance exponent fits three datasets: California 2020 solar generation (Donaldson et al. 2021), pyranometers under extreme Russian smoke (Chubarova et al. 2012), and the July 2015 British Columbia smoke episode (McKendry et al. 2019). Both constants and functions are defined in [`@azohra/meteo.briefing/derive`](/docs/briefing/derive/).
 
 ## The adjusted view
 
-Because every input is published, the correction never has to happen in
-the forecast engine: the stored document keeps the model's own derivation, and
-the **smoke-adjusted view** is re-derived in the renderer, hour by hour:
-w* derated by the slant-path transmittance for that hour's actual sun
-angle, and the usable-lift envelope recomputed from the derated value.
+Because the raw fields are published, the forecast engine leaves stored documents untouched. Instead, the **smoke-adjusted view** re-derives w* in the renderer hour by hour using slant-path transmittance for each hour's solar angle, then recomputes the usable-lift envelope from the derated w*.
 
 <SmokeAdjustedFigure />
 
-The adjusted view always declares itself: the scene graph carries the
-smoke model and run that derated it, and the reference key renders that
-label. An adjusted Meteogram that looks like a base forecast is the
-failure mode the declaration exists to prevent.
+The scene graph records the smoke model and run used for the adjustment, and the reference key displays that label so an adjusted chart cannot be mistaken for an unadjusted forecast.
 
-No catalogued pairing reaches this view on live data today. The only
-model that publishes its own optical depth is
-HRRR, which refuses the derate (next section), and a joined smoke
-document withholds optical depth because of the quarantined column. The
-figures on this page exercise the adjusted view through synthetic
-scenarios; nothing live can run through it until the catalogue gains a
-smoke-carrying model whose radiation is not already smoke-aware.
+No live model pairing reaches this view today. HRRR is already radiatively coupled (see below), and joined RAQDPS documents withhold optical depth because of the column defect. The figures and lab on this page use synthetic scenarios until the catalogue includes a model that publishes optical depth without radiative smoke coupling.
 
-Drag a plume of any thickness over the same afternoon to watch the
-relationship:
+Drag a plume over the afternoon below to see how optical depth shifts the curves:
 
 <SmokeLab />
 
-## When the correction must NOT apply
+## When the correction does not apply
 
-HRRR's smoke is radiatively coupled: its forecast smoke attenuates its
-own shortwave radiation, so its published heat fluxes, and the w*
-derived from them, are **already smoke-aware**. Derating an HRRR
-Meteogram again would double-count the smoke. The catalogue declares this
-per model (`capabilities.smoke: "radiativelyCoupled"`), every HRRR
-document echoes it (`semantics.smoke`), and the adjusted view quietly
-refuses on such profiles. The declaration cuts the other way too: on an
-HRRR Meteogram, weak afternoon thermals under a thick haze strip are not
-a contradiction; the model already did the arithmetic this page
-describes.
+HRRR's smoke is radiatively coupled. Its forecast smoke attenuates its own shortwave radiation inside the model, so its published heat fluxes and derived w* already include the dimming. Derating an HRRR Meteogram in the renderer would double-count the smoke. The catalogue flags this with `capabilities.smoke: "radiativelyCoupled"`, every HRRR document echoes it in `semantics.smoke`, and the adjusted view skips those profiles. On an HRRR Meteogram, weak afternoon thermals under a heavy haze strip reflect that built-in attenuation.
 
-A caveat from the 2023 season evaluation: HRRR underpredicts optical
-depth for aged, long-range smoke, so even a
-smoke-aware base picture can run optimistic in dense imported-smoke
-events.
+One caveat from the 2023 season evaluation: HRRR underpredicts optical depth for aged, long-range smoke, so even its smoke-aware base forecast can run optimistic during dense imported plumes.
 
 ## Two models, one sky
 
-When both sources cover a site, their disagreement is signal, not noise.
-On the first live day of this feature, I watched HRRR put five times
-more smoke over a Fraser Valley site than RAQDPS did — two independent
-emission and transport models reading the same fires differently. A
-reader who can
-see both, each labelled with its model and run, knows more than a reader
-shown one blended number. The same event brought a third opinion (the sky itself,
-measured by GOES-18), as
-[Measured against the sky](/logbook/measured-against-the-sky/)
-describes.
+Where both models cover a site, their disagreement is useful information. On the first live day of this feature, HRRR put five times more smoke over a Fraser Valley site than RAQDPS did — two emission and transport models reading the same fires differently. Showing both labelled by model and run gives a clearer picture than a blended average. The same event added a third source — satellite measurements from GOES-18 — documented in [Measured against the sky](/logbook/measured-against-the-sky/).

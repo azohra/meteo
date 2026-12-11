@@ -4,22 +4,21 @@
 ---
 
 <section class="station-section" id="charts" aria-labelledby="charts-title">
-  <h2 id="charts-title">History, graded and plain</h2>
+  <h2 id="charts-title">Wind history charts</h2>
   <p class="station-note">
-    The first two panels show the same six hours. One bands the trace
-    by your thresholds, and the other sets <code>thresholds="none"</code> to draw it in the neutral accent. The third panel holds four days of
-    history. <code>window-hours</code> re-slices it to 6, 12, or 24 h,
-    and <code>compare-offset-days</code> overlays an earlier day&rsquo;s trace
-    on today&rsquo;s x-axis. Both re-slice the same fetched points in the
-    browser.
+    The first two panels plot the same six hours: one colours the trace by your wind
+    thresholds, and the other sets <code>thresholds="none"</code> for a single neutral colour.
+    The third panel loads four days of samples; <code>window-hours</code> slices the range to
+    6, 12, or 24 hours, and <code>compare-offset-days</code> overlays an earlier day's trace
+    on today's time axis without refetching.
   </p>
   <div class="station-grid station-grid-charts">
     <div class="station-panel">
-      <h3>With thresholds: 12 · 20 · 28 km/h</h3>
+      <h3>Threshold-banded (12, 20, and 28 km/h)</h3>
       <meteo-wind-history-chart station-id="summit-logger"></meteo-wind-history-chart>
     </div>
     <div class="station-panel">
-      <h3>Without thresholds</h3>
+      <h3>Single-colour (<code>thresholds="none"</code>)</h3>
       <meteo-wind-history-chart
         station-id="summit-logger"
         thresholds="none"
@@ -41,7 +40,7 @@
   </div>
   <div class="station-grid station-grid-charts">
     <div class="station-panel">
-      <h3>History lab: four days fetched, with window-hours and compare-offset-days</h3>
+      <h3>Interactive window and prior-day overlay</h3>
       <meteo-wind-history-chart
         id="history-lab"
         window-hours="6"

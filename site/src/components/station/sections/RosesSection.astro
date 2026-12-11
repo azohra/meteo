@@ -1,21 +1,20 @@
 <section class="station-section" id="roses" aria-labelledby="roses-title">
   <h2 id="roses-title">Wind roses</h2>
   <p class="station-note">
-    Launch Ridge's 260°–340° launch window is drawn as a ring around the
-    rose. The petals still show the full distribution, and the
-    favorable-share stat reports how much of the wind comes from inside
-    the window as one number.
+    Launch Ridge's 260°–340° launch window appears as a highlighted arc around the rose.
+    The petals show the full directional distribution, and the favourable-share readout
+    reports the percentage of samples falling within that window.
   </p>
   <div class="station-grid station-grid-roses">
     <div class="station-panel">
-      <h3>Launch Ridge: graded, with the launch window ring</h3>
+      <h3>Launch Ridge (threshold-banded with launch window)</h3>
       <meteo-wind-rose id="roses-ridge" station-id="launch-ridge"></meteo-wind-rose>
       <meteo-favorable-share
         favorable-directions='[{"fromDeg":260,"toDeg":340}]'
         station-id="launch-ridge"></meteo-favorable-share>
     </div>
     <div class="station-panel">
-      <h3>Summit Logger: plain</h3>
+      <h3>Summit Logger (single-colour)</h3>
       <meteo-wind-rose station-id="summit-logger" thresholds="none"></meteo-wind-rose>
     </div>
   </div>

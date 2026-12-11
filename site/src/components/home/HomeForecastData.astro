@@ -21,7 +21,7 @@ const references = [
   },
   {
     title: "Forecast history",
-    detail: "Append-only monthly archives sit beside every current run, so you can compare a forecast with what was published earlier.",
+    detail: "Append-only monthly archives are stored beside every current run so you can compare a forecast with earlier runs.",
     href: "/docs/briefing/history-archives/",
   },
 ];
@@ -33,7 +33,7 @@ const references = [
       eyebrow="@azohra/meteo.forecast"
       title="Publish forecasts anyone can read"
       titleId="home-data-title"
-      intro="meteo forecast build fetches each model's newest run, derives the soaring values, and writes static JSON to stable paths. Every document carries a schemaVersion, and any HTTP client can read it, curl included. You run the pipeline around it, with your own schedule, storage bucket, and credentials."
+      intro="meteo forecast build fetches each model's newest run, derives soaring quantities, and writes static JSON to stable paths. Every document declares a schemaVersion and can be read by any HTTP client. Run it on your own schedule and publish to any static storage bucket."
     />
 
     <div class="home-data__layout">
@@ -41,14 +41,14 @@ const references = [
         class="home-data__terminal"
         aria-label="A complete session: publish forecasts, then read the published JSON"
       >
-        <p class="home-data__terminal-title">publish, then read it back · meteo.azohra.com/data-sample</p>
-        <pre><code><span class="t-comment"># your sites.json in, derived forecasts out, on your schedule</span>
+        <p class="home-data__terminal-title">build and inspect · meteo.azohra.com/data-sample</p>
+        <pre><code><span class="t-comment"># fetch latest runs and write static JSON for sites.json</span>
 <span class="t-prompt">$</span> meteo forecast build</code></pre>
-        <pre><code><span class="t-comment"># one site, one model, every forecast hour + derived quantities</span>
+        <pre><code><span class="t-comment"># inspect derived values for one site</span>
 <span class="t-prompt">$</span> curl -sS \
     https://meteo.azohra.com/data-sample/hrdps-continental/sites/test-hill.json \
     | jq '.hours[] | {"{"}validAt{"}"} + .derived'</code></pre>
-        <pre><code><span class="t-comment"># the stable paths, under any operator's root</span>
+        <pre><code><span class="t-comment"># output layout under any hosting root</span>
 &lt;root&gt;/models.json
 &lt;root&gt;/&lt;model&gt;/manifest.json
 &lt;root&gt;/&lt;model&gt;/sites/&lt;slug&gt;.json</code></pre>

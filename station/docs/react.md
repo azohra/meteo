@@ -3,193 +3,185 @@ title: React
 description: "Hooks that poll a mounted feed and components that render it, with the provider, thresholds, card composition, primitives, and SSR seeding."
 ---
 
-`@azohra/meteo.station/react` has hooks that poll a mounted feed
-([getting started](/docs/station/getting-started/)) and components that
-render it. The components are themed with the tokens in
-[Theming](/docs/station/theming/).
+`@azohra/meteo.station/react` provides hooks that poll a mounted feed
+([Getting started](/docs/station/getting-started/)) and React components
+styled with [Theming](/docs/station/theming/) tokens.
 
 <!-- meteo-doc-fence: ignore — a CSS side-effect import; there are no type declarations to check -->
 ```ts
-import "@azohra/meteo.station/styles.css"; // the default skin (an intentional side effect)
+import "@azohra/meteo.station/styles.css"; // loads the default stylesheet
 ```
 
 ## Hooks
 
-The hooks are thin React wrappers over the shared
-[client data layer](/docs/station/client-data/)
-(`@azohra/meteo.station/client`). That page documents the polling
-semantics, cadence rules, merge clock rule, and structured errors once, and
-every binding follows them the same way. Every hook takes the **mount base**
-(for example `"/api/wind"`) and builds its own route, so you never pass a
-full endpoint.
+The data hooks wrap `@azohra/meteo.station/client`
+([Client data](/docs/station/client-data/) documents polling cadence, merge
+clock rules, backoff, and structured errors). Each hook accepts the handler's
+**mount base** (e.g. `"/api/wind"`) rather than a full endpoint URL.
 
-- `useStation(url, stationId, options)` returns `{ feed, station, receivedAtMs, error, refresh }`.
-  It composes the two hooks below with the `foldCurrent` merge-and-clock rule.
-- `useStationFeed(url, options)` returns `{ feed, error, receivedAtMs, refresh }`. It polls
-  `${url}/feed` at the fleet's advised cadence.
-- `useStationCurrent(url, stationId, options)` polls `${url}/current?station=<id>`. Fold
-  the result into the full feed with `mergeCurrent(feed, current)`, or use `useStation` instead.
-- `useStationLive(url, stationId, { enabled, fetchInit, windowSeconds })` returns
-  `{ station, samples, status, servedAt, receivedAtMs, error }`. It subscribes to the
-  `${url}/live` stream. Status, backoff, and the rolling sample window come from
-  [the live store](/docs/station/client-data/#the-live-store).
-- The options are `pollSeconds`, `currentPollSeconds` (useStation), `enabled`, `fetchInit`,
-  and `initialData`. The latest `fetchInit` value is sent with every poll, and the loop's
-  own abort signal always takes precedence over one in `fetchInit`. `useStation` also takes
-  `live?: boolean`. With `live: true` it replaces its current poll with the `/live` stream;
-  the feed poll and the fold stay the same.
+- **`useStation(base, stationId, options)`** → `{ feed, station, receivedAtMs, error, refresh }`.
+  Polls `/feed` and `/current` (or `/live` when `live: true`) and merges them
+  via `foldCurrent`.
+- **`useStationFeed(base, options)`** → `{ feed, error, receivedAtMs, refresh }`.
+  Polls `${base}/feed`.
+- **`useStationCurrent(base, stationId, options)`** → polls
+  `${base}/current?station=<id>`. Combine with `mergeCurrent`, or use
+  `useStation`.
+- **`useStationLive(base, stationId, { enabled, fetchInit, windowSeconds })`** →
+  `{ station, samples, status, servedAt, receivedAtMs, error }`. Subscribes to
+  `${base}/live` via
+  [the live store](/docs/station/client-data/#the-live-store). Use only for
+  stations declaring `live` (today WindNerd); unsupported stations return 404
+  and remain in `backoff`.
+- **`useStationClimatology(base, stationId)`** → fetches and caches the
+  [climatology cube](/docs/station/climatology/).
 
-Live is a per-station capability, and today only WindNerd declares it
-([What your hardware shows](/docs/station/what-your-hardware-shows/)). For
-a station without `live`, `/live?station=` answers 404 and the live store
-stays in `backoff`. Use `useStationLive` and `live: true` only for stations
-that declare it. The custom-elements binding has no live surface and only
-polls.
+Polling hooks accept `pollSeconds`, `currentPollSeconds` (`useStation`),
+`enabled`, `fetchInit`, and `initialData`.
 
-`useFreshness(observedAt, servedAt, receivedAtMs, thresholds?)` grades an
-observation for display. It follows the wire contract's
-[freshness model](/docs/station/wire-contract/#freshness-the-servedat-anchor)
-and re-grades on the shared 30 s cadence.
-
-`useMeasuredChartWidth(ref)` measures a chart container before first
-paint and measures it again on resize. The width stays null until a real
-one exists. A hidden container measures zero, so the hook stays null until
-the container is shown. The fallback width (`CHART_FALLBACK_WIDTH` on the root)
-applies only where ResizeObserver is missing. Size a custom SVG to this measured pixel
-width. If CSS stretches a fixed viewBox, every label and stroke scales up
-with it.
+- **`useFreshness(observedAt, servedAt, receivedAtMs, thresholds?)`** grades
+  an observation using the
+  [freshness model](/docs/station/wire-contract/#freshness-the-servedat-anchor)
+  and re-evaluates every 30 s.
+- **`useMeasuredChartWidth(ref)`** measures a chart container before first
+  paint and on resize, staying `null` while hidden (`CHART_FALLBACK_WIDTH`
+  applies only without `ResizeObserver`). Size custom SVGs to this pixel width
+  so CSS does not stretch a fixed `viewBox` and distort labels and strokes.
 
 ## The provider
 
-`StationFeedProvider` supplies package-wide defaults to every component
-inside it. It carries `{ feed, receivedAtMs }` (servedAt is read from the
-feed) and the display defaults `strings`, `unit`, `formatTime`, and
-`thresholds`. An optional `locale` fixes the default time format so the SSR
-and hydration passes agree. Inside a provider, every data and display prop
-on a component becomes an optional override, and an explicit prop always
-wins. Components still work fully from explicit props with no provider
-anywhere.
+`StationFeedProvider` supplies `{ feed, receivedAtMs }` (`servedAt` comes from
+`feed`) plus display defaults (`strings`, `unit`, `formatTime`, `thresholds`,
+and optional `locale` for SSR/client time agreement). Any component prop
+overrides the provider, and every component also works standalone without a
+provider.
 
-Per-station components inside a provider find their station with the
-shared [`resolveStation`
-rule](/docs/station/client-data/#display-resolution--shared-across-bindings).
-A component that resolves no station throws a wiring error instead of
-rendering blank.
+Per-station components resolve their station using the shared
+[`resolveStation` rule](/docs/station/client-data/#display-resolution--shared-across-bindings)
+and throw a wiring error if none resolves.
 
 ## Thresholds
 
-Thresholds state their unit. `thresholds: { unit, values }` uses the
-consumer's units (`{ unit: "kmh", values: [12, 20, 28] }`), and the package
-converts them to the m/s wire unit once, internally, with `thresholdsToMps`
-(exported from `@azohra/meteo.station` with the other unit conversions).
-Chart guide labels print the numbers you declared. They do not print values
-converted to m/s and back.
-Inside a provider, `thresholds={null}` opts one component out of the provider's
-grading (the shared
-[trichotomy](/docs/station/client-data/#display-resolution--shared-across-bindings)).
-Bands map to `meteo-band-0..n` classes, and
-[you choose their colours](/docs/station/theming/#speed-bands-and-your-palette).
+Pass speed cutoffs in your own display unit (`{ unit: "kmh", values: [12, 20, 28] }`);
+the library converts them to m/s internally via `thresholdsToMps` while
+printing your exact declared numbers on chart guides. Grading follows the
+shared
+[three-way resolution rule](/docs/station/client-data/#display-resolution--shared-across-bindings)
+(`thresholds={null}` opts a component out) and emits `meteo-band-0..n` classes
+themed in [Speed bands and your palette](/docs/station/theming/#speed-bands-and-your-palette).
 
 ## Components
 
-Wind-speed components convert to a display unit (`unit?: "kmh" | "knots" | "mph" | "mps"`,
-default `"kmh"`). All components take `strings` for word overrides and i18n, and
-components that print a timestamp also take `formatTime`.
-Per-station components take `station` (or `stationId`); fleet components take `stations`.
-Components render what the station's declared capabilities allow.
-[What your hardware shows](/docs/station/what-your-hardware-shows/) maps
-each capability to the parts it enables.
+Wind components convert speeds to `unit` (`"kmh" | "knots" | "mph" | "mps"`,
+default `"kmh"`). All components accept `strings` for label overrides and
+i18n; timestamped components also accept `formatTime`. Per-station components
+take `station` or `stationId`; fleet components take `stations`. Every
+component respects the station's declared capabilities
+([What your hardware shows](/docs/station/what-your-hardware-shows/)).
+`receivedAtMs` is `number | null` everywhere (`null` hides the freshness
+badge while loading).
 
-| Component | Props that matter |
-|---|---|
-| `StationCard` | The station card, a compound component (see below). `station`/`stationId`, `servedAt`, `receivedAtMs`, `thresholds`, `unit` |
-| `CurrentConditions` | The instrument dial. Same props. Calm hides the needle, and outages grey the dial |
-| `WindHistoryChart` | The lull–gust band and graded mean, with a persistent compass-letter row and Avg row above/below every vane. `thresholds` (guide labels show your declared numbers), `plotHeight`, `windowHours` (shows only the trailing N hours of the SAME points, with no new fetch), `compareOffsetDays` (`1 \| 2 \| 3`; overlays a prior day's trace shifted onto today's x-axis, absent when history doesn't reach back far enough), `nightShading` (grey sunset-to-sunrise columns from the station's own coordinates, absent without them). The full inspector: the pointer previews, a click pins by timestamp, and touch never previews. With `history` but fewer than two points, it shows the no-history words |
-| `WindSampleStrip` | The live counterpart of the history chart. It draws the rolling sample window with the same frame, grid, compass-letter and avg rows, and edge-anchored ticks. It takes samples only: pass `samples` (from `useStationLive`) and `stationName`. Instants stay ungraded, a dropout breaks the trace, and a one-sample run draws as a dot. `plotHeight` |
-| `TrendChart` | Temperature (°C) or sea-level pressure (hPa) over history. `series: "temperature" \| "pressure"`. Null gaps break the trace and are never interpolated. A series with fewer than two measured points says "not measured". No `unit`, because each series has its own unit |
-| `WindRose` | Direction shares. `station`/`stationId` or raw `points`, `sectorCount`, `thresholds`, `favorableDirections`. No `unit`, because the rose shows percentages. With neither `points` nor history, it shows the no-history words |
-| `DailyPattern` | A typical day. Every point is bucketed by time of day and vector-averaged. It shows a persistent compass-letter row, an Avg row (dashed for a slot no point fell into), and a coverage caption. `station`/`stationId` or raw `points`, `slotMinutes` (default 180), `utcOffsetMinutes`, `thresholds`, `favorableDirections` |
-| `FavorableShare` | One stat, the share of non-calm history from a favorable direction. `station`/`stationId` or raw `points`, `favorableDirections`. It renders nothing without arcs. A calm-only history shows a calm note instead of 0% |
-| `ClimatologyRose` | The [climatology cube](/docs/station/climatology/) as a stacked rose. Each wedge is split by the document's own thresholds, with coverage captions beneath (the favorable share when arcs are set, coverage only when unfiltered). `document` (from `useStationClimatology`), `months`, `slots`, `favorableDirections`, `stationName`. Without a document, it shows the no-climatology words |
-| `ClimatologyDailyPattern` | The cube's typical day, drawn as a daily pattern and filtered by month on the client. `document`, `months`, `thresholds`, `favorableDirections`, `unit`, `plotHeight`, `stationName` |
-| `StationTable` | One row per `stations` entry. Unavailable rows keep their geometry. `servedAt`, `receivedAtMs`, `stationMeta` (the sub-label under each name; the default is the source attribution, and you can render the sampling window, a distance, or anything else the station can report) |
-| `StationStrip` | One station on one line: name, wind, lull/gust, FROM, temp, and updated time with freshness. `station`/`stationId`, `servedAt`, `receivedAtMs`. Absent values show a dash in place, a capability the station lacks omits its cell, and an unavailable station keeps the line with the reason in words |
-| `AirMatrix` | Humidity through lightning behind a live disclosure. It shows columns only for conditions-capable `stations` |
-| `FreshnessBadge` | A dot and a word, from `useFreshness` |
-| `CompassFan` | The live compass. The newest sample is the solid needle, and every sample in the rolling window is a faint arrow in a fan, aged by tenth. A tight fan means a steady direction. `samples` (from `useStationLive`) or `station`/`stationId`, `favorableDirections` (verdict ring). Hidden without the `live` capability. An empty ring shows the no-samples words |
-| `RecentSummaries` | The source's own step digests as panels. Each window shows average, gust, and lull, with one small arrow per step. `summaries` or `station`/`stationId`, `favorableDirections` (arrow verdicts), `unit`. Hidden without the `recentSummaries` capability. A declared block with no data shows a note about the absence |
-| `AirExtremes` | Atmospheric tiles derived from served history: the last completed night's low (computed from real astronomy, so a station without coordinates gets no tile) and the pressure change over the trailing 3 h. `station`/`stationId`. It renders nothing when nothing can be derived |
+| Component | Summary | Key props |
+|---|---|---|
+| `StationCard` | Compound station card (header, instrument, chart, summary) | `station`/`stationId`, `servedAt`, `receivedAtMs`, `thresholds`, `unit` |
+| `CurrentConditions` | Instrument dial with flanks and current readouts; calm hides needle, outages grey the dial | `station`/`stationId`, `servedAt`, `receivedAtMs`, `thresholds`, `unit` |
+| `WindHistoryChart` | Lull–gust band, graded mean trace, direction vane rows, interactive inspector | `thresholds`, `plotHeight`, `windowHours`, `compareOffsetDays`, `nightShading` |
+| `WindSampleStrip` | Live rolling sample chart matching the history chart's frame and vane rows | `samples`, `stationName`, `plotHeight` |
+| `TrendChart` | Temperature (°C) or sea-level pressure (hPa) line chart; fixed series unit | `series: "temperature" \| "pressure"` |
+| `WindRose` | Direction percentage rose (no `unit`) | `station`/`stationId` or `points`, `sectorCount`, `thresholds`, `favorableDirections` |
+| `DailyPattern` | Vector-averaged typical day with compass row, Avg row, and coverage caption | `station`/`stationId` or `points`, `slotMinutes` (default 180), `utcOffsetMinutes`, `thresholds`, `favorableDirections` |
+| `FavorableShare` | Percentage of non-calm history from a favourable direction | `station`/`stationId` or `points`, `favorableDirections` |
+| `ClimatologyRose` | Stacked rose from a [climatology cube](/docs/station/climatology/) with coverage caption | `document`, `months`, `slots`, `favorableDirections`, `stationName` |
+| `ClimatologyDailyPattern` | Typical day from a climatology cube, filtered by month client-side | `document`, `months`, `thresholds`, `favorableDirections`, `unit`, `plotHeight`, `stationName` |
+| `StationTable` | One row per station; unavailable rows preserve geometry | `stations`, `servedAt`, `receivedAtMs`, `stationMeta` |
+| `StationStrip` | Single-line summary (name, wind, lull/gust, FROM, temp, updated/freshness) | `station`/`stationId`, `servedAt`, `receivedAtMs` |
+| `AirMatrix` | Disclosure panel of extended air conditions for `conditions`-capable stations | `stations` |
+| `FreshnessBadge` | Status dot and freshness label from `useFreshness` | `status` |
+| `CompassFan` | Live compass showing newest sample needle plus aged fan of window samples | `samples` or `station`/`stationId`, `favorableDirections` |
+| `RecentSummaries` | Source-maintained rolling step panels with per-step direction arrows | `summaries` or `station`/`stationId`, `favorableDirections`, `unit` |
+| `AirExtremes` | Overnight low (requires coordinates) and trailing 3 h pressure change tiles | `station`/`stationId` |
 
-`receivedAtMs` is `number | null` everywhere. Null means the feed is still
-loading, and the freshness badge is not shown.
+### Chart and live component notes
+
+- **`WindHistoryChart`:** `windowHours` slices the trailing hours of the
+  loaded points without refetching. `compareOffsetDays` (`1 | 2 | 3`) overlays
+  a prior day shifted onto today's x-axis when history reaches far enough.
+  `nightShading` shades sunset-to-sunrise spans from the station's coordinates.
+  Pointer hover previews values, click pins by timestamp, and touch pins
+  without hover preview. Shows the empty-history message when fewer than two
+  points exist.
+- **`WindSampleStrip`:** Accepts `samples` (from `useStationLive`) only.
+  Instantaneous samples stay ungraded, dropouts break the trace, and isolated
+  samples render as dots.
+- **`TrendChart`:** Null gaps break the trace without interpolation; fewer
+  than two measured points show "not measured".
+- **`WindRose` & `ClimatologyRose`:** Show the empty-history or no-climatology
+  message when data is missing. `ClimatologyRose` stacks wedges by the
+  document's own thresholds and adds favourable share when arcs are set.
+- **`FavorableShare`:** Renders nothing without `favorableDirections`, and
+  shows a calm note instead of `0%` for calm-only history.
+- **`StationTable` & `StationStrip`:** `stationMeta` customizes the sub-label
+  under each table row's station name (defaults to source attribution).
+  `StationStrip` shows an em dash for missing values, omits unsupported
+  capability columns, and prints the readable reason label when unavailable.
+- **`CompassFan`, `RecentSummaries`, `AirExtremes`:** `CompassFan` hides
+  without `live` and shows an empty-samples message on an empty ring.
+  `RecentSummaries` hides without `recentSummaries` and shows a note if the
+  block has no entries. `AirExtremes` renders nothing when neither tile can be
+  derived.
 
 ### Composing the station card
 
-`StationCard` is a context provider. With no children it renders the full
-card (header, instrument, chart, summary). With children, you choose which
-pieces appear and in what order, without passing props to each one. The
-trigger is `children === undefined`. Authored children that evaluate to `false` or
-`null` (a `{cond && <X/>}` expression) still mean composition mode, so a
-condition that becomes false never renders the whole default card by
-surprise. Each piece also accepts explicit props that override the card's
-context, so one chart can use its own thresholds. The pieces are available
-as properties on the root and as flat named exports (`StationCardChart` and
-the others), for toolchains that handle dot access across an RSC client
-boundary badly. Rendering a piece outside `<StationCard>` throws.
+`StationCard` provides card context to its sub-components. Omitting `children`
+renders the default four-part layout (header, instrument, chart, summary);
+passing any `children` (even a conditional expression evaluating to `false` or
+`null`) enables composition mode so your chosen parts render in your order.
+Parts are available both as properties (`StationCard.Chart`) and flat named
+exports (`StationCardChart`, etc.) for RSC boundaries. Each part accepts
+override props and throws if rendered outside `<StationCard>`.
 
 ```tsx
 <StationCard stationId="launch" unit="knots">
   <StationCard.Header />
   <StationCard.Chart thresholds={{ unit: "knots", values: [6, 11, 15] }} />
   <StationCard.Summary />
-</StationCard> {/* no instrument: the station table above already states the reading */}
+</StationCard> {/* omits instrument when a table already shows current readings */}
 ```
 
-### Favorable directions
+### Favourable directions
 
-`favorableDirections={[{ fromDeg: 260, toDeg: 340 }]}` takes degrees FROM.
-Sectors may wrap through north: `fromDeg > toDeg` spans the north crossing.
-It resolves like `thresholds`
-([client data](/docs/station/client-data/#display-resolution--shared-across-bindings)).
-Set it once on `StationFeedProvider` and every surface that shows direction
-inherits it. Pass it on one component to override it there, or pass `null`
-to opt one component out.
+`favorableDirections={[{ fromDeg: 260, toDeg: 340 }]}` uses degrees FROM
+(`fromDeg > toDeg` wraps through north) and resolves like `thresholds`
+([Client data](/docs/station/client-data/#display-resolution--shared-across-bindings)):
+set it on `StationFeedProvider`, override per component, or pass `null` to opt
+out.
 
-The rose and the dial draw a thin verdict ring, with favourable arcs in
-`--meteo-wind-favorable` and the rest in `--meteo-wind-unfavorable`. The
-history chart, daily pattern, and sample strip tint each vane by its own
-direction. The `Direction` fragment tints its text and states the verdict,
-and `FavorableShare` states the share as a number.
-The verdict ring and the distribution petals are independent layers, and
-neither changes the other. Calm samples get neither the favorable nor the
-unfavorable class, since a calm reading has no direction.
+Roses and dials draw an independent verdict ring (`--meteo-wind-favorable` vs
+`--meteo-wind-unfavorable`); history charts, daily patterns, and sample strips
+tint each vane; `Direction` tints its label and states the verdict; and
+`FavorableShare` reports the percentage. Calm samples receive neither class
+because calm has no direction.
 
 ## Primitives
 
-Primitives are the smallest reading fragments, rendered as standalone inline
-elements, for building your own layouts from pieces that match the package.
-They follow the same display rules as the components. A value the station
-cannot report is an em dash in place. A missing capability and an
-unavailable station both show the same dash, and the layout never reflows
-around missing data. Calm is shown as the calm word; a dash on a direction
-is reserved for a dead vane on a windy reading. Displayed speeds are
-converted to the display unit, and the wire value is kept, unrounded, in
-m/s in the `value` attribute of the `<data>` element.
+Primitives render inline reading fragments for custom layouts. Missing values,
+missing capabilities, and unavailable stations all render an em dash without
+layout reflow. Calm renders the calm label (an em dash on direction is
+reserved for a missing vane on a non-calm reading). Speeds render in the
+display unit while keeping the unrounded m/s value in `<data value="…">`.
 
 | Primitive | Renders |
 |---|---|
-| `Speed` / `Gust` / `Lull` | The converted integer and unit word in a `<data>`. Gust and lull show a dash without the `gustLull` capability |
-| `Temperature` | One decimal with the degree word |
-| `Pressure` | Sea-level pressure, one decimal hPa (needs the `conditions` capability) |
-| `Direction` | Arrow glyph, compass point, and rounded degrees. Calm shows as a word, and a dead vane shows a dash. The aria sentence spells the point out (`compassSpoken` and `aria.direction` strings) |
-| `UpdatedAt` | A relative age that updates as time passes ("just now", "3 min ago"; the `updated` strings group). Past about 6 hours it falls back to the absolute `formatTime` words. It is anchored to server time when `servedAt`/`receivedAtMs` exist |
-| `BandChip` | The reading graded against `thresholds`, shown as a chip with `data-band`. Your `labels` (values.length + 1 words) name the bands. Without labels the chip shows the converted speed. Calm shows the calm word and is not graded |
-| `Dial` | The instrument's gauge alone, `CurrentConditions` without flanks or rows. `size` scales the rendered box, never the drawing |
-| `WindArrow` | The direction arrow glyph alone, pointing downwind for `deg` (degrees FROM). `size` (default 12). It is `aria-hidden`, so pair it with text |
-| `Sparkline` | The served history window at word size: the lull–gust band and average trace, the big chart's dropout and null-pair rules, and `thresholds` grading per segment. A quiet station keeps the same fixed box |
-| `Readout` | The charts' inspection line, an `<output>` with a bold lead (`strong`) and a `parts` tail of text and wind-arrow pieces. Pass `ariaLive` as polite at rest and off while a pointer previews, so a pin is announced and a sweep never floods a screen reader |
-
-They fit inline in a sentence, a table cell, or a board row.
+| `Speed` / `Gust` / `Lull` | Rounded integer and unit label inside `<data>` (`Gust` and `Lull` show an em dash without `gustLull`) |
+| `Temperature` | One decimal place with °C |
+| `Pressure` | One decimal place in hPa (requires `conditions`) |
+| `Direction` | Arrow glyph, compass point, and rounded degrees (calm shows the calm label; unknown direction shows an em dash; aria uses `compassSpoken` and `aria.direction`) |
+| `UpdatedAt` | Relative age ("just now", "3 min ago"; `updated` strings), falling back to the absolute formatted timestamp past ~6 hours; anchored to `servedAt`/`receivedAtMs` |
+| `BandChip` | Speed graded against `thresholds` with `data-band` and optional `labels` (`values.length + 1` band labels; defaults to converted speed; calm shows the calm label ungraded) |
+| `Dial` | Standalone gauge from `CurrentConditions`; `size` scales the rendered box |
+| `WindArrow` | Downwind arrow for `deg` (degrees FROM), `size` default 12; `aria-hidden`, so pair with text |
+| `Sparkline` | Inline lull–gust band and graded mean trace with full gap handling and fixed box dimensions |
+| `Readout` | Chart inspection `<output>` with bold `strong` lead and `parts` tail; set `ariaLive` to `"polite"` at rest and `"off"` while previewing |
 
 ```tsx
 <StationFeedProvider feed={feed} receivedAtMs={receivedAtMs} unit="knots">
@@ -199,31 +191,27 @@ They fit inline in a sentence, a table cell, or a board row.
 </StationFeedProvider>
 ```
 
-Primitives resolve from the provider and throw the wiring error by the rules
-in [the provider](#the-provider). Every primitive still works without a
-provider through explicit props.
+Primitives resolve from [the provider](#the-provider) or accept explicit props
+standalone.
 
 ## SSR and App Router
 
-Every React module includes `"use client"`, so you can import them directly into an App Router
-tree without wrapper files. Components render fully under `renderToString`, and the chart draws
-after its first client-side measurement. Freshness is computed from `receivedAtMs`
-instead of the wall clock, so server and client markup agree. The default time format reads
-the runtime's locale lazily. Pass `locale` on `StationFeedProvider` (or your own
-`formatTime`) when server and client locales may differ. To avoid a blank first paint
-on the client, fetch the feed in a server component and seed the hook:
+Every React module includes `"use client"`, so components import directly into
+App Router trees. Components render under `renderToString`, measuring chart
+widths on mount. Freshness evaluates against `receivedAtMs` on first pass so
+SSR and client markup agree; pass `locale` on `StationFeedProvider` (or a
+custom `formatTime`) if server and browser locales can differ. To avoid a
+blank first paint, fetch the feed on the server and pass it as `initialData`:
 
 ```tsx
 const body = await fetch(FEED_URL).then((r) => r.text());
 const feed = parseStationFeedJson(body); // from @azohra/meteo.station
-// pass { feed, receivedAtMs: Date.now() } to useStation's / useStationFeed's initialData
+// pass { feed, receivedAtMs: Date.now() } to useStation or useStationFeed initialData
 ```
 
 ## Board cells
 
-For a compact per-station line on an overview board, use `StationStrip`. It
-resolves its station like every other per-station component and includes
-the dashes, capability gating, and freshness badge.
+Use `StationStrip` for compact single-line rows on an overview board:
 
 ```tsx
 import { StationFeedProvider, StationStrip, useStationFeed } from "@azohra/meteo.station/react";
@@ -242,15 +230,14 @@ function BoardRow({ url }: { url: string }) {
 }
 ```
 
-For a fully custom cell with your own markup and the library's data, combine
-the root exports (`speedFromMps`, `speedUnitLabel`,
-`stationFreshnessThresholds`) with `useStationFeed`, `useFreshness`, and
-`FreshnessBadge`.
-[The client data layer](/docs/station/client-data/#words-and-formatting)
-lists every exported piece.
+For fully custom cells, combine root formatters (`speedFromMps`,
+`speedUnitLabel`, `stationFreshnessThresholds`) with `useStationFeed`,
+`useFreshness`, and `FreshnessBadge`. See
+[Strings and formatting](/docs/station/client-data/#strings-and-formatting) for
+every exported helper.
 
 ## Stability
 
-The package is pre-1.0. The wire contract and environment helpers are
-stable, and handler internals are not. Pin a minor version if you rely on
-anything beyond them.
+The package is pre-1.0. The hook signatures, provider context, component
+props, and emitted class vocabulary are stable. Pin a minor version if you
+rely on anything beyond them.

@@ -5,11 +5,10 @@ import { dayCoverage } from "./quiet-day.js";
 import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
 
 /**
- * CAPE magnitude/timing plus precipitation timing per local day, verdict-
- * free; emitted only where the document publishes CAPE and no CIN, on
- * deterministic hourly days. capIsJudgeable is always false (absent CIN
- * never reads "no cap"). CAPE magnitudes are model-specific; never compare
- * peakCapeJkg across documents.
+ * Daily peak CAPE and precipitation timing for deterministic hourly forecasts
+ * that publish CAPE without CIN. `capIsJudgeable` is always false because
+ * missing CIN does not mean the atmosphere is uncapped. Do not compare
+ * `peakCapeJkg` across different models.
  */
 export interface ConvectiveDayFinding {
   kind: "convectiveDay";
@@ -17,21 +16,21 @@ export interface ConvectiveDayFinding {
   peakCapeJkg: number;
   /** Null when the day's published CAPE is zero throughout. */
   peakCapeAt: CitedInstant | null;
-  /** Always false — the kind exists only where the model publishes no CIN; it cannot say whether the instability is capped. */
+  /** Always false because this finding is only emitted when the model omits CIN and cap strength cannot be determined. */
   capIsJudgeable: false;
   capNotJudgeableReason: "modelPublishesNoCin";
-  /** First covered hour precipitation exceeds thresholds.precipMinMmHr. */
+  /** First covered hour in which precipitation exceeds `thresholds.precipMinMmHr`. */
   precipStartsAt?: CitedInstant;
   peakPrecipMmHr?: number;
-  /** The honest positive: every covered hour's published rate sits at or under the floor — a 0.00 series is a forecast, not absence. */
+  /** True when every covered hour with a published precipitation rate is at or below `thresholds.precipMinMmHr` (distinguishes a dry forecast from missing precipitation data). */
   noPrecipAboveThreshold?: true;
-  /** The document's semantics.precipitation echo, when declared. */
+  /** Echo of the document's `semantics.precipitation`, when declared. */
   precipSemantics?: "instantRate" | "windowMeanRate";
-  /** Widest gap between the day's cited rows, hours. */
+  /** Maximum gap in hours between consecutive cited rows on this day. */
   stepHours: number;
-  /** The same-day thermalWindow's end; present when that finding exists for this day. */
+  /** End time of the same-day `thermalWindow`, when present. */
   thermalWindowEndsAt?: CitedInstant;
-  /** quietDay's coverage block verbatim; a truncated day's statement reads "of the covered hours" and must not vote in comparisons. */
+  /** Day coverage summary (same shape as `QuietDayFinding.coverage`). When `truncated` is true, values cover only a partial day and are excluded from comparisons. */
   coverage: {
     hours: number;
     first: CitedInstant;

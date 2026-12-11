@@ -16,7 +16,7 @@ import type { WindDirectionFinding } from "./kinds/wind-direction.js";
 import type { WindExceedanceFinding } from "./kinds/wind-exceedance.js";
 import type { WindSummaryFinding } from "./kinds/wind-summary.js";
 
-/** The version of the finding-kind set this module emits; consumers switch on `kind`, and changing the set is a contract event. */
+/** Version of the finding schema emitted by this module. Incremented on breaking changes to finding kinds or fields. */
 export const ANALYZE_VOCABULARY_VERSION = 5;
 
 export type { CitedInstant, LocalDayKey } from "./kinds/shared.js";
@@ -59,9 +59,9 @@ export type ForecastFinding =
 export type FindingKind = ForecastFinding["kind"];
 
 /**
- * Resolved thresholds — an output/echo type (`resolveAnalyzeThresholds`'s
- * return and every finding's `thresholds` echo). Never construct one:
- * pass `AnalyzeThresholdOverrides` and let the defaults fill.
+ * Resolved analysis thresholds returned by `resolveAnalyzeThresholds` and
+ * recorded on each finding. Pass `AnalyzeThresholdOverrides` to customize
+ * specific fields instead of constructing this object directly.
  */
 export interface AnalyzeThresholds {
   thermalWindow: { wstarMinMps: number; depthMinM: number; maxGapHours: number };
@@ -79,7 +79,7 @@ export interface AnalyzeThresholds {
   bandShear: { minLayerThicknessM: number; endpointFloorMps: number };
 }
 
-/** The default thresholds, embedded in every finding they shaped — conventions, not physics, and caller-movable per call. */
+/** Default analysis thresholds recorded on each finding. These are configurable conventions that can be overridden per call. */
 export const DEFAULT_ANALYZE_THRESHOLDS: AnalyzeThresholds = {
   thermalWindow: { wstarMinMps: 0.9, depthMinM: 300, maxGapHours: 0 },
   liftCeiling: { cloudCapMarginM: 50 },
@@ -96,54 +96,54 @@ export const DEFAULT_ANALYZE_THRESHOLDS: AnalyzeThresholds = {
   bandShear: { minLayerThicknessM: 30, endpointFloorMps: 2 },
 };
 
-/** Per-kind threshold overrides: each kind's block merges over its default, so a caller may move one number without restating the rest. */
+/** Per-kind threshold overrides merged over `DEFAULT_ANALYZE_THRESHOLDS`. */
 export type AnalyzeThresholdOverrides = {
   [K in keyof AnalyzeThresholds]?: Partial<AnalyzeThresholds[K]>;
 };
 
 export interface AnalyzeOptions {
-  /** IANA timezone for every local field; defaults to the document's own `site.timeZone`, else UTC with a `timesAreUtc` caveat. */
+  /** IANA timezone for local timestamps and day keys. Defaults to `site.timeZone`, or UTC (with a `timesAreUtc` caveat) if absent. */
   timeZone?: string;
-  /** The launch the analysis reads launch-relative statements against — an analysis input, since documents are launch-agnostic; absent, launch-relative arithmetic falls back to the model's own ground and `terrainMismatch` is never emitted. */
+  /** Launch elevation for launch-relative calculations. When omitted, calculations fall back to `site.modelElevationM` and `terrainMismatch` is not emitted. */
   launch?: { elevationM: number } | null;
-  /** Per-kind threshold overrides, merged over the defaults per kind. */
+  /** Per-kind threshold overrides merged over defaults. */
   thresholds?: AnalyzeThresholdOverrides;
-  /** A same-site smoke document to join by validAt for smoke-blind profiles; ignored when the profile carries its own `hours[].smoke`. */
+  /** Same-site smoke document joined by `validAt` when the profile omits `hours[].smoke`. Ignored if the profile already includes smoke data. */
   smoke?: SmokeDocument | null;
-  /** Caller-owned wind ceilings for `windExceedance` — deliberately not in `thresholds`, because no defaults exist: the package never owns a "safe wind" number, and without a ceiling the kind emits nothing. */
+  /** User-supplied wind limits for `windExceedance`. No defaults are built in; if omitted, no `windExceedance` findings are emitted. */
   windCeilings?: WindCeilings;
-  /** Caller extractors run over the public `AnalysisFrame` after the built-in findings; their statements land on the envelope's `extensions` array, never in `findings`. Duplicate names in one call throw. */
+  /** Custom extractors run after the built-in extractors. Their outputs are recorded under `extensions` rather than `findings`. Duplicate names throw. */
   extensions?: ReadonlyArray<AnalysisExtension>;
 }
 
-/** See `AnalyzeOptions.windCeilings` — caller conventions, no defaults. */
+/** Wind speed limits for `windExceedance` (no built-in defaults). */
 export interface WindCeilings {
   surfaceMps?: number;
-  /** Per gust-semantics class; a document only reads the ceiling matching its own declared `semantics.gust`. */
+  /** Limits keyed by gust type; only the limit matching the document's declared `semantics.gust` is applied. */
   gust?: { hourMaxMps?: number; instantMps?: number };
   bandMps?: number;
 }
 
 export interface ForecastAnalysis {
-  /** The vocabulary version that produced this envelope — typed `number` under the tolerant-reader convention: readers ignore kinds and fields they do not know and check the version at runtime. */
+  /** Vocabulary version that produced this envelope. Typed as `number` so readers can check it at runtime and ignore unknown kinds or fields. */
   vocabularyVersion: number;
   model: string;
-  /** Whether the document is deterministic or an ensemble read at p50 — precomputed so envelope consumers never re-open the profile. */
+  /** True for deterministic forecasts; false for ensembles (evaluated at p50). */
   deterministic: boolean;
-  /** The document's sample identity plus the launch the analysis ran against; `launchAltitudeM` is null when none was supplied. */
+  /** Site identity and elevations; `launchAltitudeM` is null when no launch was supplied. */
   site: { id: string; launchAltitudeM: number | null; modelElevationM: number };
   run: { referenceTime: string };
-  /** The timezone every local field below reads in. */
+  /** IANA timezone used for all local timestamps and day keys in this analysis. */
   timeZone: string;
   timeZoneSource: "document" | "override" | "utcFallback";
-  /** The document's leading cadence (its first two hours' gap) — a display fact, not a document-wide constant: live documents widen mid-horizon. */
+  /** Leading cadence in hours (gap between the first two forecast hours) for display. Forecast documents can change cadence mid-horizon. */
   stepHours: number;
   hours: number;
-  /** The local calendar days the document's hours actually touch (sorted, computed in this envelope's own `timeZone` from `hours[].validAt`, never cadence arithmetic). */
+  /** Sorted local calendar dates covered by `hours[].validAt` in `timeZone`. */
   coveredDays: LocalDayKey[];
-  /** The resolved thresholds this analysis ran under, echoed at the top level so a comparison can validate coherence. */
+  /** Resolved thresholds applied to this analysis, echoed for comparison validation. */
   thresholds: AnalyzeThresholds;
   findings: ForecastFinding[];
-  /** Named third-party statements (`AnalyzeOptions.extensions`), kept out of `findings`; absent (not empty) when no extensions were passed. */
+  /** Outputs from `AnalyzeOptions.extensions`; omitted when no extensions were passed. */
   extensions?: ReadonlyArray<{ extension: string; statements: unknown[] }>;
 }

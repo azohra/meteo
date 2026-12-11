@@ -5,10 +5,10 @@
 ---
 
 <section class="station-section" id="explicit" aria-labelledby="explicit-title">
-  <h2 id="explicit-title">No provider, explicit props</h2>
+  <h2 id="explicit-title">Explicit properties without a feed provider</h2>
   <p class="station-note">
-    This instrument renders outside the provider: station, clocks,
-    thresholds, and unit all arrive as props.
+    This element mounts outside <code>&lt;meteo-station-feed&gt;</code> and receives its
+    station reading, timestamps, thresholds, and display unit as direct properties.
   </p>
   <div class="station-grid station-grid-instruments">
     <meteo-current-conditions id="explicit-conditions"></meteo-current-conditions>

@@ -19,15 +19,15 @@ export interface PercentileCrossingFinding {
   day: LocalDayKey;
   /** Forecast lead: hours from `run.referenceTime` to the day's peak-lift hour at the minimal passing percentile. */
   leadHours: number;
-  /** The lowest percentile whose day verdict passes — the headline token; an emitted finding always carries one, and never "p10". */
+  /** Lowest percentile that meets the thermal-window thresholds on this day (never "p10" because emitted findings require disagreement with p50). */
   minimalPassingPercentile: PercentileToken | null;
-  /** The same test's evidence at every published percentile, p50 included (its zeros are load-bearing on upside days). */
+  /** Threshold test results at every published percentile, including p50. */
   perPercentile: Record<
     PercentileToken,
     {
-      /** Passing steps, not hours. */
+      /** Number of passing forecast steps (not hours when step cadence exceeds 1 h). */
       passingSteps: number;
-      /** The cited passing instants (document validAt) — instants only, never start/end pairs. */
+      /** Passing instants (`validAt`), listed individually rather than as start/end spans to avoid implying member continuity. */
       hours: string[];
       /** Fewest contributing members across the cited hours' two quantities; null when nothing passes. */
       membersMin: number | null;

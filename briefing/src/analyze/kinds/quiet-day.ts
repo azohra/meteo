@@ -29,38 +29,38 @@ export interface QuietDayFinding {
   peakLiftDepthM: number | null;
   peakLiftDepthAt: CitedInstant | null;
   failed: Array<"wstar" | "depth" | "coincidence">;
-  /** The upstream atmospheric restatements beside the quiet arithmetic; an empty context reads honestly — no atmospheric suppressor is stated. */
+  /** Accompanying atmospheric context for the day; an empty object indicates no precipitation, gusts, cloud cover, or heat-flux data were available to report. */
   context: {
-    /** Present when some covered hour's published rate exceeds `minMmHr`; peak rates and timings are only comparable within one (semantics, step) class. */
+    /** Present when any covered hour exceeds `minMmHr`. Peak rates and timings are comparable only across models with the same precipitation semantics and step cadence. */
     precipitation?: {
       peakMmHr: number;
       peakAt: CitedInstant;
-      /** First covered hour whose rate exceeds the floor. */
+      /** First covered hour whose rate exceeds `minMmHr`. */
       firstWetAt: CitedInstant;
       /** Covered-span hours (HourSteps convention) of the wet samples. */
       wetHours: number;
-      /** The floor the block is read against — thresholds.capTiming.precipMinMmHr. */
+      /** Precipitation threshold applied (`thresholds.capTiming.precipMinMmHr`). */
       minMmHr: number;
-      /** The document's semantics.precipitation echo, when declared. */
+      /** Echo of the document's `semantics.precipitation`, when declared. */
       semantics?: "instantRate" | "windowMeanRate";
       /** Widest step among the day's covered samples. */
       stepHours: number;
     };
-    /** Total cloud cover at the peak-W* hour; null when no W* hour exists or the hour publishes no cloud cover. Never read alone — see the daytime aggregate beside it. */
+    /** Total cloud cover at the peak-w* hour, or null if unavailable. Read alongside `daytimeCloudCoverPercent`. */
     cloudCoverAtPeakWstarPercent: number | null;
-    /** Mean total cloud cover over the day's covered samples falling in local 10:00–16:00 inclusive; null when no such sample publishes the series. */
+    /** Mean total cloud cover over covered samples in local 10:00–16:00 inclusive, or null if unavailable. */
     daytimeCloudCoverPercent: number | null;
-    /** The day's strongest published gust; absent where the model publishes none — never zero, never calm. */
+    /** Strongest published gust on this day; omitted when the model does not publish gusts (distinct from calm wind). */
     maxGust?: {
       gustMps: number;
       at: CitedInstant;
-      /** The document's semantics.gust echo. */
+      /** Echo of the document's `semantics.gust`, when declared. */
       semantics?: "hourMax" | "instant";
     };
-    /** The day's peak published surface sensible heat flux; absent where unpublished. */
+    /** Peak published surface sensible heat flux on this day; omitted when unpublished. */
     peakSensibleHeatFluxWm2?: { valueWm2: number; at: CitedInstant };
   };
-  /** The hours the claim is built from; a `truncated` quiet day is a data boundary, not a forecast, and must not vote in cross-model comparisons. */
+  /** Forecast hours covering this day. When `truncated` is true, coverage ends at a data boundary and the day is excluded from cross-model comparison votes. */
   coverage: {
     hours: number;
     first: CitedInstant;
@@ -71,10 +71,9 @@ export interface QuietDayFinding {
 }
 
 /**
- * Coverage block shared by quietDay and convectiveDay: covered span and
- * horizon-truncation verdict, judged at the local cadence of the day's own
- * edge hours — never a document-wide constant; cadence can widen
- * mid-horizon.
+ * Computes covered span and truncation status for `quietDay` and
+ * `convectiveDay`, evaluating truncation against the local step cadence at
+ * the day's first and last covered hours.
  */
 export function dayCoverage(context: Context, hours: ForecastHour[]): QuietDayFinding["coverage"] {
   const { steps } = context;

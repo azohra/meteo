@@ -549,7 +549,7 @@ export function buildSoundingScene(
   const columnTopM = levels.length > 0 ? levels[levels.length - 1].heightM : floorM;
   const capNote =
     levels.length > 0
-      ? `${levelCount} published levels · top of column ${Math.round(columnTopM)} m`
+      ? `${levelCount} published ${levelCount === 1 ? "level" : "levels"} · top of column ${Math.round(columnTopM)} m`
       : "no published levels this hour — surface only";
 
   const surfaceWind = windToComponents(hour.surface.windSpeedMps, hour.surface.windDirectionDeg);
@@ -563,8 +563,8 @@ export function buildSoundingScene(
     ariaLabel:
       `Sounding for ${profile.site.name}, model ${profile.model}, ${shortInstant(hour.validAt)}: ` +
       "temperature, dew point, and a lifted parcel over the flyable band, with a wind-barb ladder " +
-      "and derived-height marks. Dots are the model's published levels; the profile ends at the " +
-      "published column top — this is not a full skew-T.",
+      "and derived-height marks. Dots mark the model's published levels, ending at the model's " +
+      "highest published level rather than a full skew-T.",
     validAt: hour.validAt,
     scales: {
       plotLeft,

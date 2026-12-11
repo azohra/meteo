@@ -11,7 +11,7 @@ GRIB2 files located through their `.idx` indexes, and NetCDF files from NOAA's
 object store. GRIB2 decoding goes through `@azohra/meteo.grib`.
 
 This package is the engine only. The project runs no production instance. An
-operator runs their own from a repository that holds the build schedule, the
+operator runs their own from a repository with the build schedule, the
 site catalogue, and the storage bucket with its credentials.
 
 ## The CLI

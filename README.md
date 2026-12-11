@@ -20,16 +20,15 @@
 </p>
 
 meteo is an open platform for soaring forecasts and live launch wind, built
-for free-flight pilots. You run the forecast engine for the launches your club flies, host
-the output yourself, and use the TypeScript packages to read it and draw the
-charts.
+for free-flight pilots. Run the forecast engine for your club's launches, host
+the static output yourself, and use the TypeScript packages to read the data
+and render charts.
 
 ## The platform
 
-The workspace holds six packages under the `@azohra` scope. Each one has its
-own version and changelog, and each can be used without the others. You can
-read published forecasts without running the engine, put the typed data in
-your own interface, or run the whole pipeline yourself.
+The workspace ships six independently versioned packages under the `@azohra`
+scope. Use them together as a full pipeline or pick only the read-side packages
+for an existing dataset or frontend.
 
 | Package | Home | What it does |
 | --- | --- | --- |
@@ -67,7 +66,7 @@ curl -sS https://meteo.azohra.com/data-sample/hrdps-continental/sites/test-hill.
 The sample is one real HRDPS run over the synthetic sites, cut to its first
 eight hourly steps.
 
-A forecast carries surface conditions, winds and temperatures aloft, thermal
+A forecast includes surface conditions, winds and temperatures aloft, thermal
 velocity, boundary-layer top, cloud base, and usable-lift top.
 [`forecast/models.json`](forecast/models.json) declares what each model can
 publish and what its values mean. The
@@ -192,7 +191,7 @@ To set one up, start at
 and follow the pages in order: choosing models, the first build,
 scheduling, static output, and access for readers.
 
-## Lineage
+## Credits
 
 meteo by Azohra grew out of
 [canadarasp](https://github.com/ajberkley/canadarasp): the first derivations

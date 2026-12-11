@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 560" role="img" aria-label="Sounding for Ensemble Column, model reps, 2026-08-09 20:00 UTC: temperature, dew point, and a lifted parcel over the flyable band, with a wind-barb ladder and derived-height marks. Dots are the model's published levels; the profile ends at the published column top — this is not a full skew-T." class="meteo-sounding">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 560" role="img" aria-label="Sounding for Ensemble Column, model reps, 2026-08-09 20:00 UTC: temperature, dew point, and a lifted parcel over the flyable band, with a wind-barb ladder and derived-height marks. Dots mark the model's published levels, ending at the model's highest published level rather than a full skew-T." class="meteo-sounding">
 <style>
 .meteo-sounding text { font-family: var(--meteo-sounding-font, "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif); }
 .meteo-sounding .meteo-sounding-mono { font-family: var(--meteo-sounding-font-mono, "IBM Plex Mono", ui-monospace, monospace); }

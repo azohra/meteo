@@ -26,6 +26,13 @@ const boundaryLayerM = p50(hour.derived.boundaryLayerTopM);
 const cloudBaseM = p50(hour.derived.cloudBaseM);
 const windMs = p50(hour.surface.windSpeedMps);
 const windKmh = windMs === null ? null : msToKmh(windMs);
+const thermalVelocityMps = p50(hour.derived.thermalVelocityMps);
+const hourLabel =
+  (mode === "summary" || mode === "lines") &&
+  thermalVelocityMps !== null &&
+  thermalVelocityMps > 0
+    ? "peak thermal-velocity hour"
+    : "selected hour";
 const formatHeight = (value: number | null) =>
   value == null ? "not defined" : `${Math.round(value).toLocaleString("en-CA")} m`;
 const formatNumber = (value: number | null, digits: number, unit = "") =>
@@ -35,7 +42,7 @@ const formatNumber = (value: number | null, digits: number, unit = "") =>
 <aside class:list={["meteogram-annotations", `meteogram-annotations--${mode}`]} aria-label="Selected-hour annotations">
   <p class="meteogram-annotations__time">
     <strong>{time}</strong>
-    <span>peak thermal-velocity hour</span>
+    <span>{hourLabel}</span>
   </p>
   <dl>
     {(mode === "summary" || mode === "lines") && (

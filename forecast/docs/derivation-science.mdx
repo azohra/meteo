@@ -7,89 +7,93 @@ import ParcelLab from "../../site/src/components/labs/ParcelLab.astro";
 import UsableLiftLab from "../../site/src/components/labs/UsableLiftLab.astro";
 import DerivationFlow from "../../site/src/components/docs/DerivationFlow.astro";
 
-Each weather model publishes atmospheric fields. One shared derivation turns an hourly vertical
-column into cloud base, thermal velocity, boundary-layer top, and usable lift, and every published
-profile carries the results. The renderer classifies stability from the same published column. The
-constants and fallback rules define the product.
+One shared derivation turns each model's hourly vertical column into cloud
+base, thermal velocity (`w*`), boundary-layer top, and usable lift. Every
+published profile includes those results, while the renderer computes
+stability classes from the same published column.
 
 <DerivationFlow />
 
 ## Required surface and pressure-level fields
 
-Every deterministic builder must supply the same source fields for each site and forecast hour.
+Every deterministic builder supplies the same source fields for each site and
+forecast hour:
 
 | Part of the column | Fields |
 | --- | --- |
-| Surface | temperature, 10 m wind, cloud cover, dew point depression, sensible and latent heat flux, sea-level pressure, precipitation |
-| Pressure levels | geopotential height, temperature, dew point depression, wind speed and direction |
+| Surface | temperature, 10 m wind, cloud cover, dew-point depression, sensible and latent heat flux, sea-level pressure, precipitation |
+| Pressure levels | geopotential height, temperature, dew-point depression, wind speed and direction |
 | Terrain | model elevation at the launch grid cell |
 
-The model catalogue (`models.json`) declares a curated set of pressure levels for each model. The
-ECCC 2.5–15 km deterministic feeds publish a 14-level band from 1015 to 600 hPa, and the 1 km feed
-and the ensembles carry fewer. The NOAA feeds publish the eight or nine levels their files carry.
-The derivation does not depend on the transport, and it tolerates an absent level.
+`models.json` declares each model's curated pressure levels. ECCC's 2.5–15 km
+deterministic feeds sample a 14-level band from 1015 to 600 hPa; HRDPS 1 km
+and the ensembles publish fewer levels; NOAA feeds publish the eight or nine
+levels available in their files. The derivation is transport-independent and
+tolerates absent levels.
 
 ## 1. Discard levels below model terrain
 
-Pressure levels are sorted by height. A level is kept only if it is finite and more than 20 m
-above model terrain. In mountains, 925 hPa (and sometimes higher levels) can be underground. Plotting them
-would invent an atmosphere beneath model terrain and corrupt every interpolation above it.
+Pressure levels are sorted by height, keeping only finite levels more than
+20 m above `modelElevationM`. In mountains, 925 hPa (and sometimes higher
+levels) can lie underground; keeping them would invent an atmosphere below
+model terrain and distort interpolation above it.
 
-Because of this filter, model terrain elevation is an input to the derivation. Change it, and the
-boundary-layer depth, surface parcel temperature, cloud-base elevation, and set of valid pressure
-levels all change.
+Because this filter depends on `modelElevationM`, changing model terrain
+changes boundary-layer depth, surface parcel height, cloud base, and the
+retained level set.
 
-## 2. Build the stability and cloud fields
+## 2. Build stability and cloud fields
 
-Between adjacent retained levels, the local lapse rate is:
+Between adjacent retained levels, local lapse rate is:
 
 ```
 lapse = (T_next − T) / (z_next − z) × 304.8    # °C per 1000 ft
 ```
 
-A negative value means temperature decreases with height. The renderer classifies the result into
-eight fixed stability bands. It hatches a level as model cloud when the level's dew point depression,
-derived from the published dew point, falls below 0.5 °C. The forecast engine publishes the moisture
-and leaves the cloud flag to the renderer.
+Negative values indicate temperature decreasing with height. The renderer maps
+lapse rate into eight stability bands and hatches a level as model cloud when
+its dew-point depression (computed from published temperature and dew point)
+falls below 0.5 °C.
 
 ## 3. Estimate cloud base
 
-The surface parcel's condensation level uses Bolton (1980, eq. 15). It gives the LCL temperature
-explicitly from surface temperature and dew point, with no iteration and no lookup.
+The surface parcel's lifting condensation level uses Bolton (1980, eq. 15),
+giving LCL temperature directly without iteration or lookup:
 
 ```
 T_LCL = 1 / (1/(T_d − 56) + ln(T/T_d)/800) + 56    # kelvin
 parcelLclM = modelElevationM + (T − T_LCL) / 0.0098    # dry-adiabatic climb (intermediate — not a published field)
 ```
 
-Bolton's fit is accurate to 0.1 K across the meteorological range. Against the exact closed form of
-Romps (2017), the height stays within about 1%, and most of that difference comes from the shared
-dry-lapse constant. The inherited 121 m/°C linear rule that Bolton replaced sat 35-58 m low (the
-calibrated mean is nearer 124 m/°C).
-[The logbook records its retirement](/logbook/retiring-121-metres-per-degree/).
+Bolton's fit is accurate to 0.1 K across the meteorological range. Against the
+exact closed form of Romps (2017), height stays within ~1%, with most of that
+difference coming from the shared dry-lapse constant. The legacy 121 m/°C
+linear rule it replaced read 35–58 m low (the calibrated mean is nearer
+124 m/°C); see
+[Retiring 121 metres per degree](/logbook/retiring-121-metres-per-degree/).
 
-The derivation also checks the published column. When the column itself saturates below the parcel
-LCL, the model has already put cloud beneath the parcel estimate, and `cloudBaseM` publishes that
-lower height instead. Saturation here means dew point depression down at the same 0.5 °C the
-renderer hatches as dense cloud, with the crossing interpolated between samples. A drier column
-publishes the parcel LCL alone. A saturated or supersaturated surface puts cloud base at model
-terrain. The value is always at or above terrain.
+The derivation also checks the column itself: if any retained level saturates
+(dew-point depression ≤ 0.5 °C, interpolated between samples) below
+`parcelLclM`, `cloudBaseM` publishes that lower height instead. A drier column
+publishes `parcelLclM`; a saturated surface places cloud base at
+`modelElevationM`.
 
 ## 4. Lift the surface parcel
 
-The surface parcel cools at 0.0098 °C/m as it rises dry adiabatically. The code walks upward until the
-parcel is no longer warmer than the model environment, then intersects the parcel and environmental
-temperature lines inside that layer. The crossing is `boundaryLayerTopM`.
+The surface parcel cools dry adiabatically at 0.0098 °C/m. Walking upward
+until the parcel is no longer warmer than the model environment, the code
+interpolates the crossing inside that layer as `boundaryLayerTopM`.
 
-If the parcel stays warmer than the entire available sounding, the code returns the top level. That
-value is a column ceiling and is no evidence that mixing stops there. The ensemble work records this
-kind of censoring explicitly.
+If the parcel remains warmer than the entire sounding, `boundaryLayerTopM`
+returns the top level — a column ceiling, not proof that mixing stops there.
+Ensemble profiles record this censoring explicitly via `ceiledMembers`.
 
 <ParcelLab />
 
 ## 5. Turn surface heating into w\*
 
-Deardorff's thermal velocity scale combines virtual heat flux and boundary-layer depth:
+Deardorff's thermal velocity scale combines virtual heat flux and
+boundary-layer depth `D` (metres):
 
 ```
 Q_v = SHTFL + 0.000245268 × T_K × LHTFL
@@ -97,64 +101,69 @@ Q_v = SHTFL + 0.000245268 × T_K × LHTFL
 w*  = ((0.0075516 / θ) × Q_v × D)⅓
 ```
 
-`D` is boundary-layer depth in metres. The latent term accounts for the buoyancy that moisture adds.
-The 0.0075516 factor folds gravity, air density, and heat capacity into compatible units. If virtual
-heat flux or depth is zero or negative, `w*` is zero. Night, rain, and heavily suppressed heating
-therefore produce no thermal forecast by construction.
+The latent term accounts for moisture buoyancy, and `0.0075516` folds gravity,
+air density, and heat capacity into compatible units. When `Q_v ≤ 0` or
+`D ≤ 0`, `w*` is 0, so night, rain, and suppressed heating yield zero thermal
+velocity by construction.
 
 ## 6. Find usable lift
 
-canadarasp's Hcrit logic evaluates the strongest-core profile described in
+canadarasp's Hcrit algorithm evaluates the strongest-core profile described in
 [Why usable lift can sit above the boundary layer](/logbook/usable-lift-and-boundary-layer/):
 
-1. If `2.02 × w* < 1 m/s`, even the profile maximum cannot beat the sink threshold, so publish null.
-2. Seed the scan at 0.2 of the boundary-layer depth with an updraft of
-   `1.97 × w*` (canadarasp's entry point), then evaluate
-   `w* × 4 × (z/D)⅓ × (1 − 0.8z/D)` at each retained level at or above 0.25
-   of the depth.
-3. Interpolate the first height where the core falls to 1 m/s.
-4. Stop at cloud base if it comes first.
-5. If the sounding ends before a crossing, fall back to boundary-layer top, still capped at cloud base.
+1. If `2.02 × w* < 1 m/s`, even the profile peak is below the sink threshold;
+   publish `null`.
+2. Seed the scan at `0.2 × D` with an updraft of `1.97 × w*` (canadarasp's
+   entry point), then evaluate `w* × 4 × (z/D)⅓ × (1 − 0.8z/D)` at each
+   retained level at or above `0.25 × D`.
+3. Interpolate the first height where core lift falls to 1 m/s.
+4. Cap at `cloudBaseM` if cloud base is lower.
+5. If the sounding ends before a crossing, fall back to `boundaryLayerTopM`,
+   still capped at `cloudBaseM`.
 
-The code publishes the result as `usableLiftTopM`. The altitude a pilot achieves also depends on the
-air and the pilot. The derivation itself lives in the read-side package as `usableLiftTopM` in
-`@azohra/meteo.briefing/derive`, a pure function of the published document that takes the sink rate
-as a parameter. The forecast engine imports that implementation and stores its 1 m/s evaluation. The
-published value and a consumer's re-derivation are therefore the same code, and an engine regression
-test holds a real published profile to it.
+This implementation is defined once as `usableLiftTopM` in
+`@azohra/meteo.briefing/derive` (parameterized by sink rate). The forecast
+engine calls it at 1 m/s to populate `usableLiftTopM`, so published values and
+downstream re-derivations run identical code, pinned by an engine regression
+test.
 
 <UsableLiftLab />
 
-## 7. Publish unsmoothed; smooth in the renderer
+## 7. Temporal smoothing in the renderer
 
-The forecast engine publishes derived series exactly as computed. The renderer may apply a 1–2–1
-temporal kernel to cloud base and usable-lift top (`smooth121` in `@azohra/meteo.briefing/meteogram`,
-on by default to match the historical look). It smooths only across values exactly one hour apart.
-Three-hourly models, missing hours, boundary-layer top, and `w*` are left unsmoothed. Consumers who
-want the model's values read the JSON. The smoothing can be undone because it no longer happens
-upstream.
+The forecast engine publishes derived series unsmoothed. The renderer
+optionally applies a 1–2–1 temporal kernel (`smooth121` in
+`@azohra/meteo.briefing/meteogram`, enabled by default to match historical
+charts) to `cloudBaseM` and `usableLiftTopM` across points exactly one hour
+apart. Three-hourly models, gaps, `boundaryLayerTopM`, and `w*` are never
+smoothed. Keeping smoothing downstream leaves raw JSON values intact.
 
-## 8. Publish every hour; window in the renderer
+## 8. Day windowing in the renderer
 
-Profiles carry every forecast hour in chronological order. Day windowing lives in
-`@azohra/meteo.briefing`, with the timezone and day bounds as parameters, so the published dataset
-carries no consumer's clock. The window keeps 07:00–21:00 local, discards days with fewer than five
-samples, and falls back to all hours when no day qualifies. The published coordinates let a renderer
-derive local time for any site.
+Profiles publish every forecast hour in chronological order. Day windowing
+belongs to `@azohra/meteo.briefing` with timezone and bounds as parameters
+(default 07:00–21:00 local, dropping days with fewer than five samples and
+falling back to all hours when no day qualifies), using the site's published
+coordinates and timezone.
 
-## Five constants define cloud base, lift, and hatching
+## Derivation constants
 
 | Constant | Meaning | Status |
 | --- | --- | --- |
 | 56 K, 800 K | Bolton's LCL-temperature fit | Bolton (1980) |
-| 0.0098 °C/m | dry adiabatic lapse | physical approximation |
-| 4.0 | strongest-core profile coefficient | canadarasp choice |
-| 1 m/s | glider sink threshold | canadarasp choice |
-| 0.5 °C | saturation threshold (cloud-base floor and renderer hatch) | display choice, now load-bearing |
+| 0.0098 °C/m | Dry adiabatic lapse rate | Physical approximation |
+| 4.0 | Strongest-core profile coefficient | canadarasp convention |
+| 1 m/s | Glider sink threshold | canadarasp convention |
+| 0.5 °C | Saturation threshold (cloud-base floor and renderer hatch) | Display convention, load-bearing |
 
-Changing a constant creates a different metric. Name it separately and test it against the archive.
+Treat any change to these constants as a new metric and validate it against
+the history archive.
 
-The executable authority is [`forecast/src/derive.ts`](https://github.com/azohra/meteo/blob/main/forecast/src/derive.ts), with exact assertions in
-[`forecast/test/`](https://github.com/azohra/meteo/tree/main/forecast/test). The renderer-side lapse-rate and stability-band definitions live in
-[`briefing/src/derive/lapse.ts`](https://github.com/azohra/meteo/blob/main/briefing/src/derive/lapse.ts) and
+The authoritative code is
+[`forecast/src/derive.ts`](https://github.com/azohra/meteo/blob/main/forecast/src/derive.ts)
+with unit tests in
+[`forecast/test/`](https://github.com/azohra/meteo/tree/main/forecast/test);
+renderer-side lapse rate and stability bands are in
+[`briefing/src/derive/lapse.ts`](https://github.com/azohra/meteo/blob/main/briefing/src/derive/lapse.ts)
+and
 [`briefing/src/derive/stability.ts`](https://github.com/azohra/meteo/blob/main/briefing/src/derive/stability.ts).

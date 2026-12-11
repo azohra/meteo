@@ -47,7 +47,7 @@ export interface StripSpec {
 }
 
 export const STRIP_DIVIDER_HEIGHT = 16;
-export const STRIP_DIVIDER_LABEL = "beside this model — not in its physics";
+export const STRIP_DIVIDER_LABEL = "other sources · outside this model's physics";
 
 const PROVENANCE_RANK: Record<MetricStrip["provenance"], number> = {
   model: 0,

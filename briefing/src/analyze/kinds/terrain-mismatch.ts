@@ -3,26 +3,24 @@ import { p50 } from "../../derive/ensemble.js";
 import { round1, type CitedInstant, type Context } from "./shared.js";
 
 /**
- * The model's grid terrain sits far from the launch, so every
- * altitude-referenced series in the document is structurally biased. The
- * one verdict, `liftTopEverReachesLaunch`, is pure arithmetic; emitted
- * only when a launch is supplied and |delta| is at least
- * `thresholds.minAbsDeltaM`.
+ * Emitted when a launch elevation is supplied and the model grid elevation
+ * differs from launch by at least `thresholds.minAbsDeltaM`. Reports the
+ * elevation offset and whether any hour's published lift top exceeds launch.
  */
 export interface TerrainMismatchFinding {
   kind: "terrainMismatch";
   modelElevationM: number;
-  /** The caller-supplied launch elevation (AnalyzeOptions.launch), metres MSL. */
+  /** Supplied launch elevation (`AnalyzeOptions.launch`) in metres MSL. */
   siteAltitudeM: number;
-  /** modelElevationM − siteAltitudeM; negative = model terrain below launch. */
+  /** `modelElevationM - siteAltitudeM`; negative when model terrain lies below launch. */
   deltaM: number;
-  /** Arithmetic verdict: does any hour's published lift top exceed launch? */
+  /** True if at least one hour's published lift top exceeds launch elevation. */
   liftTopEverReachesLaunch: boolean;
   thresholds: { minAbsDeltaM: number };
   evidence: {
     maxUsableLiftTopM: number | null;
     maxUsableLiftTopAt: CitedInstant | null;
-    /** The max published p90 lift top — ensemble documents only, null for deterministic ones — so the bench is checkable against the band's top, not only the median the verdict reads. */
+    /** Maximum published p90 lift top for ensemble forecasts (null for deterministic forecasts), allowing comparison against the upper spread as well as the median. */
     maxUsableLiftTopP90M: number | null;
   };
 }

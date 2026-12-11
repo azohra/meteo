@@ -29,17 +29,17 @@ const horizonHours = modelBySlug("hrdps-continental")?.horizonHours ?? 48;
       </div>
 
       <div class="fc-term">
-        <p class="fc-term-title">the build behind the sample dataset</p>
-        <pre class="fc-term-body"><code><span class="t-prompt">$</span> mise run //forecast:build
-<span class="t-prompt">$</span> node forecast/dist/cli.js forecast build --model hrdps-continental \
-    --sites scenarios/catalog/sites.json \
-    --output site/public/data-sample --max-steps 8</code></pre>
+        <p class="fc-term-title">reproducing the sample dataset</p>
+        <pre class="fc-term-body"><code><span class="t-comment"># cap output to 8 hourly steps instead of the full {horizonHours}-hour run</span>
+<span class="t-prompt">$</span> pnpm exec meteo forecast build --model hrdps-continental \
+    --sites ./sites.json \
+    --output ./data-sample --max-steps 8</code></pre>
       </div>
     </div>
 
     <p class="fc-cli-note">
-      Drop <code>--dry-run</code> and the engine fetches the newest complete run and writes the
-      dataset. <code>--max-steps 8</code> is what holds the sample dataset to eight of
+      Omit <code>--dry-run</code> to fetch the newest complete run and write the
+      dataset. <code>--max-steps 8</code> caps the sample dataset at eight of
       the model's {horizonHours} hourly steps.
     </p>
   </div>

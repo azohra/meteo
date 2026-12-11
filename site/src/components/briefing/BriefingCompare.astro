@@ -33,49 +33,48 @@ const statements: StatementRow[] = [
     kind: "windowAgreement",
     term: "Window agreement",
     statement:
-      `${agreement.voters} voters, unanimous: both members call a thermal window. ` +
-      `Only ${statedStart.model} states a start the day can time: ${statedStart.at}. ` +
-      `The other window's opening edge is clipped by its document's horizon, so it reads ` +
-      `"open since at least" and stays out of the timing envelope; startSpreadHours is ` +
-      `null, not a number no model stated.`,
+      `Both models (${agreement.voters} of ${agreement.voters}) identify a thermal window. ` +
+      `Only ${statedStart.model} includes a clean window start (${statedStart.at}); the other ` +
+      `window is already open at the first forecast hour, so it is excluded from the timing ` +
+      `envelope and startSpreadHours remains null.`,
   },
   {
     kind: "heightSpread",
     term: "Height spread",
     statement:
-      `${heights.spreadM} m between the members' peak lifts: ` +
-      peaks.map((peak) => `${peak.model} puts ${peak.aboveLaunchM} m above launch at ${peak.at}`).join("; ") +
-      `. No mean, no consensus height: the spread is stated, weighting is yours.`,
+      `${heights.spreadM} m separates the two peak lift tops: ` +
+      peaks.map((peak) => `${peak.model} reaches ${peak.aboveLaunchM} m above launch at ${peak.at}`).join("; ") +
+      `. Both peaks and their spread are reported directly without computing a model mean.`,
   },
   {
     kind: "windDirectionSpread",
     term: "Direction spread",
     statement:
-      `${directions.maxAngularSeparationDeg}° between the members' window-mean surface flows (` +
+      `${directions.maxAngularSeparationDeg}° separates the two window-mean surface wind directions (` +
       directions.entries
         .map((entry) => `${entry.model} ${entry.directionDeg}° at ${entry.speedMps} m/s`)
         .join(", ") +
-      `), across a ${directions.maxSeparation.elevationDeltaM} m model-ground delta.`,
+      `), across a ${directions.maxSeparation.elevationDeltaM} m difference in model terrain elevation.`,
   },
 ];
 ---
 
 <section class="bf-compare" aria-labelledby="briefing-compare-title">
   <div class="bf-compare-inner section-inner">
-    <h2 id="briefing-compare-title">Do the models agree?</h2>
+    <h2 id="briefing-compare-title">Comparing models</h2>
     <p class="bf-section-lede">
-      <code>compareForecasts</code> analyzes every model's document with your
-      launch and thresholds, then states where they agree and how far they
-      spread. It does not pick a winner. Here it reads two documents for the
-      same day, where the same development arrives two hours apart.
+      <code>compareForecasts</code> analyzes each model's profile against your launch and
+      thresholds, then reports agreement and spread without averaging or selecting a preferred
+      model. Below, it compares two forecasts for the same day whose convective development is
+      shifted two hours apart.
     </p>
 
     <Figure
       id="briefing-compare-plates"
-      title="Two controlled development timings"
+      title="Two shifted forecast timings"
       lesson={earlier.lesson}
-      description="Two synthetic profiles with matching daytime development shifted to earlier and later hours, rendered side by side from the comparison pair's documents."
-      caption="Both documents share one launch marker and one lift scale. The development is the same, and only its hours move."
+      description="Two synthetic profiles with matching daytime development shifted to earlier and later hours, rendered side by side."
+      caption="Both panels share one launch altitude and lift scale, differing only in when convective development begins."
       units="time UTC · altitude m MSL · thermal strength as shaded columns"
       scenario={earlier}
       headingLevel="h3"
@@ -88,7 +87,7 @@ const statements: StatementRow[] = [
             <header class="bf-compare-panel__head">
               <strong>{scenario.label}</strong>
               <span>
-                Window {vote.window}{vote.clipped ? ", open at the first published hour" : ", start stated"}, peak {vote.peakMps} m/s
+                Window {vote.window}{vote.clipped ? " (already open at first hour)" : ""}, peak {vote.peakMps} m/s
               </span>
             </header>
             <SyntheticMeteogram

@@ -11,26 +11,26 @@ import {
 } from "./shared.js";
 
 /**
- * Consecutive hours with published usable-lift top >= depthMinM above
- * launch and W* >= wstarMinMps. Tests thermals, not flyability: blind to
- * wind, rain, and overdevelopment; the flyability call is downstream's.
+ * Consecutive hours where published usable-lift top is at least `depthMinM`
+ * above launch and `w*` is at least `wstarMinMps`. Evaluates thermal lift
+ * only, independent of wind, precipitation, or overdevelopment.
  */
 export interface ThermalWindowFinding {
   kind: "thermalWindow";
   day: LocalDayKey;
-  /** Forecast lead: hours from `run.referenceTime` to the day's peak-lift hour (`peakLiftTopAt`) — the claim's central instant. */
+  /** Forecast lead time in hours from `run.referenceTime` to `peakLiftTopAt`. */
   leadHours: number;
   start: CitedInstant;
   end: CitedInstant;
   durationHours: number;
-  /** The widest covered step among the window's cited hours — the quantization bound on this window's timing and duration. */
+  /** Widest covered step in hours among the window's cited hours (timing and duration quantization bound). */
   stepHours: number;
   peakLiftTopM: number;
   peakLiftTopAt: CitedInstant;
-  /** Launch-relative peak; null when no launch was supplied. */
+  /** Launch-relative peak altitude in metres, or null when no launch was supplied. */
   peakLiftTopAboveLaunchM: number | null;
   peakThermalVelocityMps: number;
-  /** True when the window's first/last hour is the document's own first/last hour: a clipped start reads as "open since at least", a clipped end as "still open at" — never a forecast of opening or decay. */
+  /** True when the window begins or ends on the document's first or last forecast hour, indicating a data boundary rather than forecasted window onset or decay. */
   clippedAtStart: boolean;
   clippedAtEnd: boolean;
   thresholds: { wstarMinMps: number; depthMinM: number; maxGapHours: number };
@@ -38,16 +38,15 @@ export interface ThermalWindowFinding {
     hours: string[];
     usableLiftTopM: number[];
     thermalVelocityMps: number[];
-    /** p10-p90 lift-top band per cited hour; ensemble documents only. */
+    /** p10–p90 lift-top band per cited hour (ensemble documents only). */
     liftTopBandP10P90?: Array<[number, number] | null>;
   };
 }
 
 /**
- * The local days a window's evidence hours touch — the one electorate
- * every day-keyed consumer counts: quietDay's exclusion, comparison's
- * windowAgreement votes, and the compare board's day filter. Unique keys
- * in evidence (chronological) order.
+ * Returns the unique local calendar dates covered by a window's evidence
+ * hours in chronological order. Shared by `quietDay`, `windowAgreement`, and
+ * compare-board day filtering.
  */
 export function windowTouchedDays(
   window: Pick<ThermalWindowFinding, "evidence">,

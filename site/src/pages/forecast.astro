@@ -27,14 +27,13 @@ import SampleDataset from "../components/forecast/SampleDataset.astro";
 
     <section id="boundary" class="fc-boundary" aria-labelledby="boundary-title">
       <div class="section-inner">
-        <h2 id="boundary-title">You run the engine yourself</h2>
+        <h2 id="boundary-title">Self-hosted operation</h2>
         <p>
-          The package is not a hosted service and ships no running pipeline. You supply the
-          cron schedule that triggers builds, the site catalogue it builds from, and the storage
-          bucket and credentials the documents land in. <a href="https://acrophobia.ca">acrophobia.ca</a> runs the reference pipeline. To set
-          up your own, <a href="/docs/forecast/run-one-model/">Run one model</a> walks through the
-          first build. The <a href="/docs/forecast/">forecast documentation</a> is the engine's
-          full reference.
+          <code>@azohra/meteo.forecast</code> is a library and CLI rather than a hosted service.
+          You provide the schedule, site catalogue, and storage bucket where files are published.
+          <a href="https://acrophobia.ca">acrophobia.ca</a> runs the reference pipeline;
+          <a href="/docs/forecast/run-one-model/">Run one model</a> walks through a first build,
+          and the <a href="/docs/forecast/">forecast documentation</a> covers the full reference.
         </p>
       </div>
     </section>

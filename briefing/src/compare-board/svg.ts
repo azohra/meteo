@@ -182,7 +182,7 @@ interface Cell {
   title?: string;
 }
 
-const BLANK: Cell = { lines: ["—"], class: "meteo-board-cell-blank", title: "no statement" };
+const BLANK: Cell = { lines: ["—"], class: "meteo-board-cell-blank", title: "Not available" };
 
 function launchCell(row: CompareBoardRow): Cell {
   if (!row.launch) return BLANK;
@@ -190,19 +190,22 @@ function launchCell(row: CompareBoardRow): Cell {
     endpoint.directionDeg === null
       ? `· ${mps(endpoint.speedMps)}`
       : `${Math.round(endpoint.directionDeg)}° ${mps(endpoint.speedMps)}`;
+  const notes = [
+    `Surface wind from window open (${clock(row.launch.window.start)}) to close (${clock(
+      row.launch.window.end,
+    )}); at peak lift ${sample(row.launch.peakLift)} m/s (${clock(row.launch.peakLift.at.at)}).`,
+    `· marks wind below ${mps(row.launch.directionFloorMps)} m/s with direction omitted.`,
+  ];
+  if (row.overCeiling.surfaceWind) {
+    notes.push("Hours at or above the surface wind limit are marked on the timeline.");
+  }
   return {
     lines: [
       `${sample(row.launch.start)} → ${sample(row.launch.end)} m/s`,
       row.launch.netVeerDeg === null ? "" : `veer ${Math.round(row.launch.netVeerDeg)}°`,
     ].filter(Boolean),
     class: row.overCeiling.surfaceWind ? "meteo-board-cell-over" : "meteo-board-cell",
-    title: `surface wind, window open ${clock(row.launch.window.start)} → close ${clock(
-      row.launch.window.end,
-    )}; at peak lift ${sample(row.launch.peakLift)} m/s (${clock(row.launch.peakLift.at.at)}); a "·" direction sits under the analysis's ${mps(row.launch.directionFloorMps)} m/s direction floor${
-      row.overCeiling.surfaceWind
-        ? "; hours at or above the caller's surface ceiling are barred on the lane"
-        : ""
-    }`,
+    title: notes.join(" "),
   };
 }
 
@@ -210,45 +213,51 @@ function gustCell(row: CompareBoardRow): Cell {
   if (!row.gust) return BLANK;
   const classWord =
     row.gust.semantics === "hourMax" ? "hr-max" : row.gust.semantics === "instant" ? "inst" : "";
+  const gustType =
+    row.gust.semantics === "hourMax"
+      ? "hourly maximum"
+      : row.gust.semantics === "instant"
+        ? "instantaneous"
+        : "unspecified type";
+  const scope = row.gust.scope === "duringWindow" ? "during the thermal window" : "for the day";
   return {
     lines: [`${mps(row.gust.gustMps)}${classWord ? ` ${classWord}` : ""}`],
     class: row.overCeiling.gust ? "meteo-board-cell-over" : "meteo-board-cell",
-    title: `strongest gust ${row.gust.scope === "duringWindow" ? "during the window" : "in the day"}, ${clock(row.gust.at.at)} — reporting class ${
-      row.gust.semantics ?? "undeclared"
-    }; hour-max and instantaneous gusts are different objects and never compare`,
+    title: `Strongest gust ${scope} at ${clock(row.gust.at.at)} (${gustType}). Hourly maximum and instantaneous gusts are not directly comparable.`,
   };
 }
 
 function aloftCell(row: CompareBoardRow): Cell {
   if (!row.aloft) return BLANK;
+  const scope = row.aloft.scope === "duringWindow" ? "during the thermal window" : "for the day";
   return {
     lines: [`${mps(row.aloft.windMps)} @ ${Math.round(row.aloft.heightM)} m`],
     class: row.overCeiling.bandWind ? "meteo-board-cell-over" : "meteo-board-cell",
-    title: `strongest wind in the climb band ${
-      row.aloft.scope === "duringWindow" ? "during the window" : "in the day"
-    }, ${clock(row.aloft.at.at)}${
+    title: `Strongest wind in the climb band ${scope} at ${clock(row.aloft.at.at)}${
       row.aloft.directionDeg === null ? "" : `, from ${Math.round(row.aloft.directionDeg)}°`
-    }`,
+    }.`,
   };
 }
 
 function topCell(row: CompareBoardRow): Cell {
   if (!row.top) return BLANK;
+  const notes = [
+    `Peak usable-lift top at ${clock(row.top.at.at)}${
+      row.top.aboveLaunchM === null ? "" : ` (${Math.round(row.top.aboveLaunchM)} m above launch)`
+    }.`,
+  ];
+  if (row.top.cloudCapped === true) {
+    notes.push("Cloud base sets the usable-lift top at this hour.");
+  } else if (row.top.cloudCapped === false) {
+    notes.push("Updraft decay sets the usable-lift top at this hour.");
+  }
   return {
     lines: [
       `${Math.round(row.top.liftTopM)} m`,
       row.top.cloudCapped === true ? "cloud base" : "",
     ].filter(Boolean),
     class: "meteo-board-cell",
-    title: `peak usable-lift top, ${clock(row.top.at.at)}${
-      row.top.aboveLaunchM === null ? "" : ` — ${Math.round(row.top.aboveLaunchM)} m above launch`
-    }${
-      row.top.cloudCapped === true
-        ? "; cloud base sets the top at the cited hour — the number IS cloud base"
-        : row.top.cloudCapped === false
-          ? "; updraft decay, not cloud, sets the top at the cited hour"
-          : ""
-    }`,
+    title: notes.join(" "),
   };
 }
 
@@ -257,38 +266,53 @@ function stormsCell(row: CompareBoardRow): Cell {
   if (!storms) return BLANK;
   const cape = `CAPE ${Math.round(storms.peakCapeJkg)} J/kg`;
   let headline: string;
+  let summary: string;
   switch (storms.verdict) {
     case "capBreaks": {
       const capBreak = storms.capBreak!;
-      headline =
-        capBreak.kind === "between"
-          ? `breaks ${clock(capBreak.start)}–${clock(capBreak.end)}`
-          : capBreak.kind === "alreadyOpenAt"
-            ? `open from ${clock(capBreak.start)}`
-            : `breaks ${clock(capBreak.start)}`;
+      if (capBreak.kind === "between") {
+        headline = `breaks ${clock(capBreak.start)}–${clock(capBreak.end)}`;
+        summary = `Cap breaks between ${clock(capBreak.start)} and ${clock(capBreak.end)}.`;
+      } else if (capBreak.kind === "alreadyOpenAt") {
+        headline = `open from ${clock(capBreak.start)}`;
+        summary = `Cap already open at ${clock(capBreak.start)}.`;
+      } else {
+        headline = `breaks ${clock(capBreak.start)}`;
+        summary = `Cap breaks at ${clock(capBreak.start)}.`;
+      }
       break;
     }
     case "cappedAllDay":
-      headline = storms.cadence === "multiHour" ? "no break at the steps" : "capped all day";
+      headline = storms.cadence === "multiHour" ? "capped at all samples" : "capped all day";
+      summary =
+        storms.cadence === "multiHour"
+          ? "Capped at all sampled forecast hours."
+          : "Capped all day.";
       break;
     case "openButWeak":
       headline = "open, little energy";
+      summary = "Uncapped with low convective instability.";
       break;
     case "noInstability":
       headline = "no instability";
+      summary =
+        storms.source === "convectiveDay"
+          ? "No significant convective instability; this model does not publish CIN."
+          : "No significant convective instability.";
       break;
     case "capUnjudgeable":
-      headline = "cap unreadable";
+      headline = "no CIN data";
+      summary = "Cap strength unknown because this model does not publish CIN.";
       break;
   }
+  const notes = [summary];
+  if (storms.precipStartsAt) notes.push(`Rain from ${clock(storms.precipStartsAt.at)}.`);
+  if (storms.noPrecipAboveThreshold) notes.push("No rain above the precipitation threshold.");
+  notes.push("Do not compare CAPE values across models.");
   return {
     lines: [headline, cape],
     class: "meteo-board-cell",
-    title: `${storms.source} verdict ${storms.verdict}${
-      storms.source === "convectiveDay" ? " — this model publishes no CIN" : ""
-    }; CAPE is model-specific and never compares across rows${
-      storms.precipStartsAt ? `; rain from ${clock(storms.precipStartsAt.at)}` : ""
-    }${storms.noPrecipAboveThreshold ? "; no rain above the stated floor" : ""}`,
+    title: notes.join(" "),
   };
 }
 

@@ -227,4 +227,43 @@ describe("renderKeySvg", () => {
     }
     expect(rampSvg).toContain("shading ramps for Thermal index");
   });
+
+  it("assembles grammatical aria-labels for stability-only, empty, and combined keys", () => {
+    const fullSpec = buildKeySpec(scene);
+    const stabilityOnly = renderKeySvg({
+      ...fullSpec,
+      series: [],
+      ramps: [],
+      hatch: null,
+      band: null,
+      smokeHaze: null,
+      smokeAdjusted: null,
+      measuredDimming: null,
+      windWindow: null,
+    });
+    expect(stabilityOnly).toContain('aria-label="Meteogram key: lapse-rate stability ramp."');
+
+    const empty = renderKeySvg({
+      ...fullSpec,
+      series: [],
+      ramps: [],
+      hatch: null,
+      stability: null,
+      band: null,
+      smokeHaze: null,
+      smokeAdjusted: null,
+      measuredDimming: null,
+      windWindow: null,
+    });
+    expect(empty).toContain('aria-label="Meteogram key: empty."');
+
+    const rampScene = buildMeteogramScene(deterministicSceneProfile(), {
+      ...TZ,
+      overlays: { thermalIndex: true },
+    });
+    const combined = renderKeySvg(buildKeySpec(rampScene));
+    expect(combined).toContain(
+      "; shading ramps for Thermal index, weak → strong; lapse-rate stability ramp.",
+    );
+  });
 });

@@ -1,6 +1,6 @@
 ---
 title: Compatibility
-description: The one rule for reading published documents, the current document families, and what identifies a publication.
+description: How document schemas and npm packages version independently, current document families, and publication identity.
 ---
 
 import { Aside } from '../../../components/docs/starlight';
@@ -16,10 +16,10 @@ import {
 } from '@azohra/meteo.briefing/contract';
 import { BRIEFING_PACKAGE_VERSION } from '../../../components/docs/package-info';
 
-Published documents and npm packages version independently. One rule
-covers every reader. A document names its family with `schemaVersion`,
-and the package you installed is the exact compatibility test. Parse the
-document with the package you chose and let the parser answer.
+Published documents and npm packages version independently. Each document
+declares its schema family with `schemaVersion`, and the installed package's
+parser is the authoritative compatibility check: parse the document with your
+installed version rather than comparing package version numbers.
 
 <Aside type="caution" title="Do not compare the numbers">
   An npm `0.x` release does not mean schema `0.x`, and the package
@@ -49,19 +49,18 @@ These rules hold across every family:
 
 - Adding an optional field, enum-independent metadata, or a new model
   catalogue entry is not a schema break.
-- An absent optional declared-capability field means the value is not
-  published. It does not mean zero.
+- An absent optional declared-capability field means the value was not
+  published rather than zero.
 - Changing a stored field's unit or meaning, removing or renaming a stored
-  field, or making an optional field required changes the `schemaVersion`.
+  field, or making an optional field required increments `schemaVersion`.
 - Readers parse every version a family has ever published, normalize old
   documents up to the newest shape, and reject only a `schemaVersion` newer
-  than the package. A guard does not drop support for a version,
-  because month archives are append-only and immutable, so documents of
-  every past version stay on the wire forever.
-- Model identity is an open slug from `models.json`. It is not a package
-  enum.
-- Stored documents keep their own run, site, and semantics. Later catalogue
-  values do not reinterpret them.
+  than the package. Because monthly archives are append-only and immutable,
+  guards retain support for every past schema version permanently.
+- Model identity is an open slug from `models.json` rather than a closed
+  package enum.
+- Stored documents retain their own run, site, and semantics so later
+  catalogue changes do not reinterpret historical files.
 
 Validate with the raw-text guards at every storage or network boundary. The
 [contract guide](/docs/briefing/contract/) has the worked example. Do not
@@ -72,26 +71,26 @@ a compatible package before validation.
 
 A deployment has three moving parts: readers pinning
 `@azohra/meteo.briefing`, an operator pinning `@azohra/meteo.forecast`
-(which embeds its own briefing as the writer), and the published dataset
-between them. Guards normalize up. A package parses every version its
-family has ever published and returns the newest shape, while writers emit
-only the newest. The bump itself therefore sets the order of the rollout.
+(which embeds its own briefing version as the writer), and the published
+dataset between them. Because every reader normalizes earlier schema versions
+up to the current shape while writers emit only the newest, a version bump
+rolls out cleanly in two steps:
 
-1. The release that bumps a family ships the upgrade with it. The new
-   briefing parses the new version and everything before it, and the
-   forecast release that embeds it is the new writer.
-2. Consumers upgrade at their own pace, in any order. A reader that
-   upgrades early keeps parsing the old documents still being published.
-   A reader that upgrades late keeps serving until it upgrades. Its only
-   symptom for new documents is `{ miss: "invalid" }` with
-   `declaredSchemaVersion` naming the newer number. That result is the
-   signal to upgrade the package rather than debug the bytes. An
-   [ingesting reader](/docs/briefing/run-an-ingest/) serves what it last
-   stored the whole time, so its data can be stale but is never wrong.
+1. The release that bumps a family ships both sides together: the new
+   briefing parses the new version and all earlier ones, and the forecast
+   release that embeds it becomes the new writer.
+2. Consumers upgrade on their own schedule, in any order. A reader that
+   upgrades early continues parsing older published documents; a reader that
+   upgrades late keeps running until it encounters the newer schema, where it
+   returns `{ miss: "invalid" }` with `declaredSchemaVersion` naming the newer
+   version (signalling a package upgrade rather than corrupt bytes). An
+   [ingesting reader](/docs/briefing/run-an-ingest/) keeps serving its last
+   stored copy throughout, so its data can be stale while remaining
+   schema-valid.
 
-One release rule remains. Do not move a writer to a version that no
-released reader parses. Everything else is a pin bump on the consumer's
-own schedule.
+The only release constraint is never to move a writer to a schema version
+that no released reader can parse; every consumer upgrade after that is an
+independent version bump.
 
 ![A swimlane diagram of the writer, the published dataset and the readers through a v1-to-v2 schemaVersion bump, covering the state before the bump, the release that ships the new reader with the new writer, and consumers upgrading in any order.](figures/schema-rollout.svg)
 

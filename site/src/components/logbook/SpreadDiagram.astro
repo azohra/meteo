@@ -27,11 +27,11 @@ const panels = sources.map((scenario) => ({
 
 <Figure
   id="spread-diagram"
-  title="Spread and column censoring are different signals"
+  title="Spread and column censoring"
   lesson="A narrow percentile band can mean member agreement, or it can mean every member reached the same source-column ceiling."
   description="Three ensemble Meteograms: tightly grouped members, widely spread members, and a profile whose boundary-layer percentiles are all capped at the source-column top."
-  caption="Every band is serialized from the scenario's published percentile blocks. The censored profile declares ceiledMembers rather than asking line width to carry that warning alone."
-  units="altitude m and ft · percentile bands p25–p75 · time UTC"
+  caption="Each band plots the profile's published p25–p75 percentiles. The censored profile reports ceiledMembers explicitly so a narrow band at the column ceiling is not mistaken for agreement."
+  units="altitude m MSL and ft · percentile bands p25–p75 · time UTC"
 >
   <div class="spread-panels">
     {panels.map(({ scenario, svg }) => (

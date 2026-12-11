@@ -27,7 +27,11 @@ export function sparklineScene(input: {
     return {
       ...el(
         "span",
-        { "aria-label": label, class: "meteo-sparkline meteo-sparkline-na", role: "img" },
+        {
+          "aria-label": `${label}: ${words.noHistory}`,
+          class: "meteo-sparkline meteo-sparkline-na",
+          role: "img",
+        },
         EM_DASH,
       ),
       style: { height: `${height}px`, width: `${width}px` },

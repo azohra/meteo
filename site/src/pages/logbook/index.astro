@@ -25,12 +25,10 @@ function kindLabel(kind: (typeof entries)[number]["kind"]): string {
 >
   <main class="shell logbook-shell">
     <header class="logbook-header">
-      <p class="eyebrow">Logbook</p>
-      <h1>Methods, evidence, and decisions</h1>
+      <h1>Logbook</h1>
       <p>
-        Dated accounts of substantive work across the platform: data validation, derivation
-        evolution, lift definitions, ensemble interpretation, terrain diagnostics, smoke and
-        radiation, palette design, catalogue growth, and operations.
+        Dated notes on validation checks, derivation changes, model behaviour, and design
+        decisions behind the platform.
       </p>
     </header>
 
@@ -65,11 +63,6 @@ function kindLabel(kind: (typeof entries)[number]["kind"]): string {
   .logbook-header {
     padding: 54px 0 32px;
     border-bottom: 1px solid var(--rule);
-  }
-  .eyebrow {
-    margin: 0 0 10px;
-    font: 650 15px/1.4 var(--sans);
-    color: var(--accent);
   }
   .logbook-header h1 {
     max-width: 780px;

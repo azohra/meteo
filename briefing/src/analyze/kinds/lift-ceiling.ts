@@ -16,7 +16,7 @@ export interface LiftCeilingFinding {
     start: CitedInstant;
     end: CitedInstant;
     hoursN: number;
-    /** The segment's peak lift top, with the other series sampled at the same cited hour — one co-timed row the cause can be re-derived from. */
+    /** Peak usable-lift top in the segment, paired with cloud base and boundary-layer top at the same hour. */
     evidence: {
       peakUsableLiftTopM: number;
       peakUsableLiftTopAt: CitedInstant;

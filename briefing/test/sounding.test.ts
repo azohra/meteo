@@ -78,7 +78,7 @@ describe("sounding scene geometry", () => {
     // The doctrine words survive only in the accessible name and the docs.
     expect(scene.capNote).not.toContain("flyable-band");
     expect(scene.ariaLabel).toContain("flyable band");
-    expect(scene.ariaLabel).toContain("not a full skew-T");
+    expect(scene.ariaLabel).toContain("rather than a full skew-T");
   });
 
   it("separates environment from derivation: solid measured traces, only the parcel dashes", () => {

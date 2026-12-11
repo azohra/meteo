@@ -1,9 +1,9 @@
 <section class="station-section" id="cards" aria-labelledby="cards-title">
-  <h2 id="cards-title">The station card</h2>
+  <h2 id="cards-title">Station cards</h2>
   <p class="station-note">
-    With no children, <code>&lt;meteo-station-card&gt;</code> renders the
-    full card. Give it children to choose the pieces yourself. The
-    second card uses only the chart and summary.
+    Without child elements, <code>&lt;meteo-station-card&gt;</code> renders the full default
+    layout. Pass child slots to compose a custom layout — the second card renders only the
+    header, chart, and summary.
   </p>
   <div class="station-grid station-grid-cards">
     <meteo-station-card station-id="launch-ridge"></meteo-station-card>

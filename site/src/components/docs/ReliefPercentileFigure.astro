@@ -76,10 +76,10 @@ const description = blocks
 
 <Figure
   id="relief-percentile"
-  title="Where the launch sits in its terrain"
-  lesson="Read the relief percentiles together across radii: 100 at 1 km is a local summit; high near, low far is a foothill in front of bigger terrain."
+  title="Launch elevation within surrounding terrain"
+  lesson="Compare relief percentiles across radii: a high 1 km percentile marks a local high point, while a lower 10 km percentile indicates taller terrain nearby."
   description={`Per-site relief discs from site-context.json. ${description}`}
-  caption="Each bar is the min–max terrain elevation within that radius of the launch; the vertical line is the launch's GLO-30 elevation, and the percentile is its rank among the disc's terrain: 100 means the launch is the local summit."
+  caption="Each bar shows the min–max GLO-30 elevation within that radius; the vertical line marks launch elevation, and pctl is its rank within the disc (100 = local summit)."
   units="elevation m MSL · disc radii km · percentile rank"
 >
   <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable per-site relief percentile chart">
@@ -137,11 +137,10 @@ const description = blocks
   <div slot="legend" class="rp-legend">
     <span><i class="rp-key rp-key--range" aria-hidden="true"></i> terrain min–max within the disc</span>
     <span><i class="rp-key rp-key--launch" aria-hidden="true"></i> launch elevation (GLO-30)</span>
-    <span class="rp-legend-note">pctl 100 = the launch is the disc's summit</span>
   </div>
 
   <p class="catalogue-source">
-    Generated from <code>site-context.json</code>. {sourceById("glo30").attribution}.
+    Source: {sourceById("glo30").attribution}.
   </p>
 </Figure>
 

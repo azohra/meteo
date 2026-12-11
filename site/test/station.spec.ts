@@ -83,7 +83,7 @@ test.describe("the docs component gallery exhibits the custom-elements binding",
     ).toBeGreaterThan(0);
     await expect(
       page.locator("#climatology-rose .meteo-climatology-caption-favorable"),
-    ).toContainText("% favorable");
+    ).toContainText("% favourable");
     await expect(page.locator("#climatology-pattern .meteo-daily-pattern-caption")).toContainText(
       "samples",
     );

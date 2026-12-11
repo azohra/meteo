@@ -19,30 +19,29 @@ mise run //site:build         # -> site/dist/
 
 ## Source map
 
-- `src/lib/catalogue.ts` parses the packaged `forecast/models.json` through the
-  package contract at build time, so catalogue drift fails the build before
-  capability and horizon figures are generated.
-- `src/lib/scenarios.ts` eagerly validates generated scenario profiles and
-  exposes them to the site as immutable build inputs.
-- `src/components/labs/` holds interactive teaching figures driven by those
-  synthetic profiles and the `@azohra/meteo.briefing` package's derivation and
-  rendering authorities.
-- `src/components/docs/`, `logbook/`, `about/`, and `home/` hold figure and page
-  compositions, each under the page family that uses them. The shared figure
-  frame lives in `src/components/figure/`.
-- `src/content/docs/docs/` is the Starlight documentation portal, including the
-  learning, model, and publishing routes. Capability-owned pages enter the
-  collection through committed symlinks. These include the document references
-  and the living forecast model feed reference
+- `src/lib/catalogue.ts` parses `forecast/models.json` through the package
+  contract at build time, so catalogue drift fails the build before capability
+  and horizon figures are generated.
+- `src/lib/scenarios.ts` validates generated scenario profiles at build time and
+  exposes them to the site as immutable inputs.
+- `src/components/labs/` contains interactive teaching figures driven by those
+  synthetic profiles using `@azohra/meteo.briefing` derivations and renderers.
+- `src/components/docs/`, `logbook/`, `about/`, and `home/` contain figure and
+  page components grouped by route family, sharing the frame in
+  `src/components/figure/`.
+- `src/content/docs/docs/` is the Starlight documentation portal. Package-owned
+  pages enter the collection via committed symlinks — including the document
+  references and the forecast model feed reference
   (`forecast/docs/forecast-model-feeds.mdx`). `docs/briefing`, `docs/station`,
-  and `docs/forecast` point at each package's `docs/` directory, so their
-  authority stays with the package.
-- `src/content/logbook/*.mdx` holds the canonical logbook entries, with validated
-  metadata and explicit figure placement. `src/lib/logbook.ts` derives archive,
-  navigation, and related-entry metadata from the content collection.
+  and `docs/forecast` point directly at each package's `docs/` directory so
+  each package stays the single source for its docs.
+- `src/content/logbook/*.mdx` contains the logbook essays with validated
+  frontmatter and explicit figure placement. `src/lib/logbook.ts` derives
+  archive, navigation, and related-entry metadata from the collection.
 
 ## Deploying
 
-`mise run deploy` runs the repository proof and deploys the static site from a
-clean `origin/main`. Pushes to `main` call the same verb through GitHub Actions.
-[`wrangler.jsonc`](wrangler.jsonc) owns the Worker static-assets target.
+`mise run deploy` runs the repository check suite and deploys the static site
+from a clean `origin/main`. Pushes to `main` run the same task through GitHub
+Actions. [`wrangler.jsonc`](wrangler.jsonc) configures the Cloudflare Worker
+static-assets target.

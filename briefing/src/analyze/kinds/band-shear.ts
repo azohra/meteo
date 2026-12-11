@@ -5,32 +5,33 @@ import type { ThermalWindowFinding } from "./thermal-window.js";
 import { round1, round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
 
 /**
- * Strongest layer-shear rate inside the climb band per thermalWindow day:
- * vector shear between adjacent published levels over layer thickness.
- * Deterministic documents only. Rates are not comparable across level
- * densities (hence mandatory levelsInBand and layer bounds); absence means
- * "column too sparse to state", never "no shear".
+ * Maximum vertical wind-shear rate inside the climb band per thermal-window
+ * day, computed as vector shear between adjacent published levels divided by
+ * layer thickness. Emitted for deterministic forecasts only. Shear rates
+ * depend on vertical level spacing, so `levelsInBand` and `layer` bounds are
+ * always included; absence of this finding means too few levels were present
+ * to compute shear, not zero shear.
  */
 export interface BandShearFinding {
   kind: "bandShear";
   day: LocalDayKey;
   maxShear: {
-    /** m/s per km — the layer-normalized number. */
+    /** Layer-normalized wind shear rate in m/s per km. */
     ratePerKm: number;
-    /** The raw vector wind difference across the layer, stated beside the rate so the normalization hides nothing. */
+    /** Raw vector wind difference across the layer in m/s. */
     shearMps: number;
-    /** Mandatory — the rate means nothing without its layer. */
+    /** Altitude bounds and thickness of the shear layer in metres MSL. */
     layer: { fromM: number; toM: number; thicknessM: number };
     at: CitedInstant;
     lower: { speedMps: number; directionDeg: number; heightM: number };
     upper: { speedMps: number; directionDeg: number; heightM: number };
   };
-  /** In-band published levels at the cited hour — the sparsity confession a cross-document reader must read before the rate. */
+  /** Number of published pressure levels inside the climb band at the cited hour; rates from coarse columns are not directly comparable to dense columns. */
   levelsInBand: number;
-  /** Both endpoint speeds sit under `endpointFloorMps` — an arithmetic relation, not a verdict; a light-wind direction difference can manufacture a rate. */
+  /** True when both layer endpoint wind speeds are below `endpointFloorMps`, where small wind variations can produce large directional shear rates. */
   bothEndpointsUnderFloorMps: boolean;
   thresholds: { minLayerThicknessM: number; endpointFloorMps: number };
-  /** Per window-scope hour: the hour's own max layer rate (null where the hour has no lift top or fewer than two in-band levels). */
+  /** Per-hour maximum layer shear rate over the window hours (null when lift top is absent or fewer than two levels lie in the climb band). */
   evidence: { hours: string[]; maxRatePerKm: (number | null)[] };
 }
 

@@ -1,6 +1,6 @@
 ---
 title: "Retiring 121 metres per degree"
-summary: "Bolton's LCL replaces an inherited constant, and de-capped hours surface"
+summary: "Replacing the 121 m/°C cloud-base rule of thumb with Bolton's LCL raised cloud bases 35–58 m and exposed afternoon hours that were up to 480 m over-capped"
 section: "Derivation evolution"
 kind: "case-study"
 published: 2026-08-08
@@ -16,76 +16,34 @@ import CloudBaseDeltas from "../../components/logbook/CloudBaseDeltas.astro";
 
 # Retiring 121 metres per degree
 
-Every cloud base the forecast engine published climbed exactly 121 m for each degree of surface
-dew-point depression. Where did that number come from? A nineteenth-century observation, by way of
-canadarasp; cloud base was the last published quantity still computed by a rule of thumb.
-Replacing it looked like tidiness: an exact lifted condensation level, a floor drawn from the
-model's own moisture column, a few dozen metres of correction. Then the re-derivation turned up the
-consequence that justified the whole exercise: afternoon hours that looked cloud-capped actually
-hit the sink crossing hundreds of metres lower. This was the engine's first science change
-since the derivations became their own baseline.
+Until this change, the forecast engine estimated cloud base at 121 m per degree of surface dew-point depression, ported from canadarasp. Replacing it with Bolton's lifted condensation level (LCL) and a saturated-column floor — the engine's first science change since the TypeScript migration — raised warm-day cloud bases by 35–58 m and dropped cloud-capped afternoon usable lift by up to 480 m where the scan reached the next pressure level and found the sink crossing below.
 
-## An estimate with a lineage
+## Why 121 m/°C was there
 
-The constant is old and honourable. Approximating condensation height as a fixed climb per degree of
-temperature–dew-point spread goes back to James Espy's nineteenth-century cloud observations, and
-121 m/°C is the value canadarasp's `windgram-continental.ncl` used. I inherited it the way I
-inherited the strongest-core updraft profile and the 1 m/s sink threshold: ported
-constant-for-constant, because during the schema migration the derivations were the verification
-oracle, the one thing I deliberately held fixed while everything around them moved. The port is
-credited in the [forecast derivations](/docs/forecast/derivation-science/); the estimate served
-canadarasp's pilots for years and served this project as its proof of equivalence.
+Fixed-slope condensation estimates go back to James Espy's nineteenth-century observations; 121 m/°C comes from canadarasp's `windgram-continental.ncl`. I ported it verbatim alongside the strongest-core updraft profile and 1 m/s sink threshold so derivations stayed a fixed parity check during the pipeline migration (credited in [forecast derivations](/docs/forecast/derivation-science/)). Once parity was settled, there was no reason to keep a linear approximation when every column already included the inputs for an exact LCL.
 
-Once the migration closed, the linear estimate stopped being an asset and became an approximation
-of a quantity the forecast engine could compute exactly, from numbers it was already publishing.
+## Choosing Bolton's LCL
 
-## The exact answer costs nothing the documents don't already carry
+A parcel LCL needs only surface temperature and dew point, which every builder already publishes — ECCC deterministic models, NOAA models including the NAM pair, and REPS/GEPS ensemble members. Updating the shared derivation function updated every model and ensemble without touching any builder.
 
-The parcel LCL needs exactly two inputs: surface temperature and surface dew point. Every builder
-publishes both: the ECCC deterministic family, the NOAA family including the newly adopted NAM
-pair, and both ensembles, whose members each carry their own surface fields, so the change flows
-through REPS and GEPS percentiles with no per-model work at all. The derivation stays one shared
-function of the source column; no builder was touched.
+Romps (2017) gives an exact closed-form LCL, but requires the Lambert W function, adding a dependency to a standard-library-only pipeline. Bolton (1980, eq. 15) gives LCL temperature explicitly to 0.1 K and agrees with Romps within ~1% in height across the meteorological range. The code cites both and implements Bolton (see [derivation reference](/docs/forecast/derivation-science/) and `forecast/src/derive.ts`).
 
-Between the exact formulas, pragmatics decided. Romps (2017) gives the closed-form LCL, but it needs
-the Lambert W function, a dependency in a pipeline that is deliberately standard-library-only.
-Bolton (1980, eq. 15) gives the LCL temperature explicitly from temperature and dew point, accurate
-to 0.1 K, and agrees with Romps to about 1% in height across the meteorological range. The code
-cites both and uses Bolton; the equation and its constants now live in the
-[derivation reference](/docs/forecast/derivation-science/) and in `forecast/src/derive.ts`.
+## Adding a saturated-layer floor
 
-## Believe the column when it shows cloud below the parcel
+A surface parcel LCL estimates where lifted surface air would condense, whereas the model column shows where the model has already saturated. When a published level reaches a dew-point depression of 0.5 °C or less below the parcel LCL (interpolated between levels), published `cloudBaseM` takes that lower saturated-layer crossing, clamped to model terrain. Sharing the renderer's 0.5 °C dense-cloud hatch threshold ensures the cloud-base line cannot appear above a cross-hatched saturated layer.
 
-A parcel LCL answers one question: where would air lifted from the model surface condense. The model
-column answers another: where has the model already put cloud. When a published level saturates
-below the parcel LCL (dew-point depression down at the same 0.5 °C the renderer hatches as dense
-cloud, with the crossing interpolated between samples), a climb meets cloud there, whatever the
-surface parcel says. So the published `cloudBaseM` is now the lower of the two answers, clamped to
-model terrain.
+## Measured shifts
 
-The threshold is deliberately the hatch threshold. Before this change 0.5 °C was a display choice;
-now it is load-bearing: the cloud-base line can never sit above a layer the chart cross-hatches as
-saturated, so the two moisture signals can no longer contradict each other on height.
-
-## What changed, measured
-
-I re-derived both real columns old-versus-new: the 15-hour HRDPS column behind the
-package's pipeline-parity fixture and the 10-hour HRRR column behind the site's fixed forecast
-example. Both are dry columns (no hour triggers the saturated-layer floor, which is exercised by
-synthetic tests instead), so the measured shift is pure Bolton-versus-121:
+I re-derived two real dry columns old-versus-new: the 15-hour HRDPS parity fixture and the 10-hour HRRR site example. Neither triggers the saturated-layer floor (covered by synthetic tests), isolating Bolton against 121 m/°C:
 
 | Column | Hours | Cloud-base shift, new − old (min / median / max) |
 | --- | --- | --- |
 | HRDPS 2.5 km, Dundee | 15 | +34.9 / +42.1 / +58.2 m |
 | HRRR CONUS, Red Mtn | 10 | +36.3 / +45.2 / +51.1 m |
 
-The direction is uniform: at these warm surface temperatures the true condensation slope runs
-nearer 124 m/°C, so the inherited 121 sat 35–58 m low. A modest correction, and not the
-interesting one.
+At these warm surface temperatures, the true condensation slope is near 124 m/°C, so 121 m/°C ran 35–58 m low.
 
-The interesting one is what the low cloud base had been hiding. The usable-lift derivation walks the
-retained levels and, on reaching one above cloud base, publishes the cap, trusting lift to persist
-that far. Four hours across the two columns changed:
+Because the usable-lift scan stops and publishes the cloud cap upon reaching a level above cloud base, that shift changed `usableLiftTopM` on four hours:
 
 | Hour (UTC) | Column | Old `usableLiftTopM` | New `usableLiftTopM` | Change |
 | --- | --- | --- | --- | --- |
@@ -94,28 +52,14 @@ that far. Four hours across the two columns changed:
 | 08-08 21:00 | HRDPS | 4,118.2 m (cloud-capped) | 4,173.5 m (cloud-capped) | +55.3 m |
 | 08-08 22:00 | HRRR | 3,037.1 m (cloud-capped) | 3,086.5 m (cloud-capped) | +49.4 m |
 
-In the two de-capped hours, the old cloud base sat just below the 650 hPa level, so the scan stopped
-and published the cap without ever evaluating the core there. Raising cloud base ~56 m let the scan
-reach that level, find the strongest core already dead, and interpolate the real sink crossing,
-480 m below what the chart had been advertising at 19:00. The old answer was not 56 m optimistic; it
-was hiding a crossing half a kilometre down. That is the de-capping finding, and it is the reason an
-exact cloud base matters beyond tidiness: the cap is only as accurate as the base that draws it.
+In the two de-capped hours, the old cloud base fell just below 650 hPa, stopping the scan before evaluating the core at that level. Raising cloud base by ~56 m let the scan reach 650 hPa, find the core already below the sink threshold, and interpolate the sink crossing 480 m lower at 19:00.
 
-The usable-lift derivation itself is untouched (same profile, same constants), as
-[Why usable lift can sit above the boundary layer](/logbook/usable-lift-and-boundary-layer/) describes.
-Every shift enters through its cloud-base input alone. Boundary-layer top and thermal velocity
-are moisture-free and did not move.
+The usable-lift formula itself did not change ([Why usable lift can sit above the boundary layer](/logbook/usable-lift-and-boundary-layer/)); every shift came from cloud base alone. Boundary-layer top and thermal velocity are moisture-free and did not move.
 
-Every hour's shift is charted below: the uniform cloud-base rise, and the two rust bars where the
-cap came off.
+The chart below plots each hour's cloud-base rise and the two rust bars where the cap came off.
 
 <CloudBaseDeltas />
 
-## What stays fixed
+## Compatibility with archived runs
 
-Published history is append-only: documents already in the archive keep the values they were built
-with, and the renderer keeps drawing stored documents byte-for-byte; the reference goldens did
-not change. The parity fixture, whose contract is "current pipeline output, unrounded", was
-regenerated, and the package's parameterized `usableLiftTopM` still reproduces the forecast engine's
-published value float-exactly at the default sink rate. From the next run onward, every model,
-deterministic and ensemble alike, publishes the exact base.
+Published history is append-only, so stored archive documents, renderer output, and reference goldens stayed unchanged. The parity fixture (current unrounded pipeline output) was regenerated, and `@azohra/meteo.briefing`'s parameterized `usableLiftTopM` still reproduces the engine's published value float-for-float at the default sink rate.

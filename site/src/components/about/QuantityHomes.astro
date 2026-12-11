@@ -15,10 +15,10 @@ import Figure from "../figure/Figure.astro";
   lesson="The forecast engine publishes the stored values. The package derives views and projections from the published document."
   description="The forecast engine derives stored quantities that need provider inputs or cross-run authority. The npm package derives pure functions, typed statements, and a parameterized usable-lift projection from the published document."
   caption="Each derived quantity is computed in one place. Either the engine stores it, or the package recomputes it from the published document. usableLiftTopM is the one exception."
-  units="Conceptual ownership map; no numeric scale"
+  units="Ownership map; no numeric scale"
 >
   <div class="meteo-gram-scroll meteo-gram-scroll--plate" role="region" tabindex="0" aria-label="Scrollable diagram of the forecast engine, the published document, and the package">
-    <svg viewBox="0 0 960 486" role="img" aria-labelledby="quantity-homes-svg-title quantity-homes-svg-desc">
+    <svg viewBox="0 0 960 502" role="img" aria-labelledby="quantity-homes-svg-title quantity-homes-svg-desc">
       <title id="quantity-homes-svg-title">Where each derived value is computed</title>
       <desc id="quantity-homes-svg-desc">
         The forecast engine's derivation module derives boundary-layer top, thermal velocity, cloud
@@ -104,8 +104,8 @@ import Figure from "../figure/Figure.astro";
       <text x="690" y="264" class="qh-item" font-size="12">scene graph → SVG renderer</text>
 
       <line x1="672" y1="300" x2="912" y2="300" class="qh-foot-rule"/>
-      <text x="672" y="320" class="qh-foot">Consumers run it wherever the JSON reaches,</text>
-      <text x="672" y="334" class="qh-foot">with thresholds, tokens, and windows kept downstream.</text>
+      <text x="672" y="320" class="qh-foot">Runs anywhere the published JSON is loaded;</text>
+      <text x="672" y="334" class="qh-foot">thresholds, tokens, and windows stay downstream.</text>
 
       <!-- ================= flows ================= -->
       <path d="M304 196 H372" class="qh-flow" marker-end="url(#qh-head)"/>
@@ -116,10 +116,11 @@ import Figure from "../figure/Figure.astro";
       <text x="618" y="184" text-anchor="middle" class="qh-flow-label qh-mono">reads</text>
 
       <!-- ================= the rule ================= -->
-      <rect x="32" y="390" width="896" height="72" class="qh-rule-band"/>
-      <text x="56" y="433" class="qh-rule-word">The rule</text>
-      <text x="196" y="420" class="qh-rule-text">Needs inputs beyond the published JSON, or cross-run authority <tspan class="qh-em">→ the forecast engine.</tspan></text>
-      <text x="196" y="442" class="qh-rule-text">A pure function of the published document <tspan class="qh-em">→ the package.</tspan>  No quantity lives in both.</text>
+      <rect x="32" y="390" width="896" height="88" class="qh-rule-band"/>
+      <text x="56" y="440" class="qh-rule-word">The rule</text>
+      <text x="196" y="415" class="qh-rule-text">Needs inputs beyond the published JSON, or cross-run authority <tspan class="qh-em">→ the forecast engine.</tspan></text>
+      <text x="196" y="437" class="qh-rule-text">A pure function of the published document <tspan class="qh-em">→ the package.</tspan></text>
+      <text x="196" y="460" class="qh-rule-note">One exception: <tspan class="qh-mono">usableLiftTopM</tspan> is stored at 1.0 m/s and recomputed for other sink rates.</text>
 
       <defs>
         <marker id="qh-head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
@@ -161,5 +162,6 @@ import Figure from "../figure/Figure.astro";
   .qh-rule-band { fill: var(--surface-accent); stroke: var(--rule); }
   .qh-rule-word { fill: var(--accent-strong); font-family: var(--display); font-size: 19px; font-weight: 750; }
   .qh-rule-text { fill: var(--ink); font-size: 13px; }
+  .qh-rule-note { fill: var(--ink-soft); font-size: 12px; }
   .qh-em { font-weight: 700; }
 </style>

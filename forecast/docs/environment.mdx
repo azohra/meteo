@@ -3,54 +3,51 @@ title: Environment and credentials
 description: "Every environment variable the engine reads: the published-root pointer, the S3 credential set, provider host overrides, and debug switches."
 ---
 
-The engine takes per-invocation choices as CLI flags and a deployment's
-standing configuration as environment variables. This page lists every
-variable the engine reads. If a variable is missing from this page, the
-engine does not read it.
+The engine takes per-invocation options as CLI flags and standing deployment
+configuration as environment variables. This page is the complete list of
+environment variables the engine reads.
 
 ## Where the published dataset lives
 
-A real build reads the published dataset to detect what is already there
-and to seed history appends. There is no default root. Configure exactly
-one of the two modes, or the build exits with
-`PublisherConfigurationError`.
+Every non-dry-run build reads the published dataset to skip already-published
+runs and to seed history appends. There is no default root; configure one of
+the two modes below or the build exits with `PublisherConfigurationError`.
 
 | Variable | Meaning |
 | --- | --- |
-| `METEO_DATA_BASE` | The published dataset's public HTTPS root (for example `https://forecasts.your.club/data`). On day one, before anything is published there, the URL returns 404 and the engine correctly reads that as "nothing published yet". |
-| `METEO_R2_BUCKET` | S3 mode: the dataset bucket's name. |
-| `METEO_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | S3 mode: the endpoint and credential pair. `R2_ENDPOINT` is honored as an alias for deployments that configured it before the vendor-neutral name existed. |
+| `METEO_DATA_BASE` | Public HTTPS root of the published dataset (for example `https://forecasts.your.club/data`). On day one, before anything is published, 404 responses are read as "nothing published yet". |
+| `METEO_R2_BUCKET` | S3 mode: dataset bucket name. |
+| `METEO_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | S3 mode: endpoint URL and credentials. `R2_ENDPOINT` is honoured as a legacy alias for `METEO_S3_ENDPOINT`. |
 
-S3 mode is active only when `METEO_DATA_BASE` is unset and all three of the
-endpoint (`METEO_S3_ENDPOINT` or its `R2_ENDPOINT` alias),
-`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are present. The engine then
-reads the bucket directly, so no CDN sits between the engine and its own
-reads. When `METEO_DATA_BASE` is set, it always wins.
+S3 mode activates only when `METEO_DATA_BASE` is unset and all three of the
+endpoint (`METEO_S3_ENDPOINT` or `R2_ENDPOINT`), `AWS_ACCESS_KEY_ID`, and
+`AWS_SECRET_ACCESS_KEY` are set. In S3 mode, the engine reads the bucket
+directly, bypassing any CDN cache. When `METEO_DATA_BASE` is set, it takes
+precedence.
 
 ## Inputs
 
 | Variable | Meaning |
 | --- | --- |
-| `METEO_SITES` | Default path to the [site catalogue](/docs/forecast/configure-launches/) when `--sites` is not passed. A dispatch with neither fails with a usage error. |
+| `METEO_SITES` | Default path to the [site catalogue](/docs/forecast/configure-launches/) when `--sites` is omitted. Passing neither fails with a usage error. |
 
 ## Provider host overrides
 
 | Variable | Meaning |
 | --- | --- |
-| `METEO_DATAMART_BASE` | Points every ECCC Datamart fetch at another host. The default is `https://dd.weather.gc.ca`, and the research mirror is `https://hpfx.collab.science.gc.ca`. [Tune the wire](/docs/forecast/tune-the-wire/) has the measured difference. |
-| `METEO_RRFS_BASE` | Points the RRFS builder at another object-store base without a release. The default is `https://noaa-rrfs-pds.s3.amazonaws.com/rrfs_public`. |
+| `METEO_DATAMART_BASE` | Overrides the ECCC Datamart host. Default is `https://dd.weather.gc.ca`; the mirror is `https://hpfx.collab.science.gc.ca` ([Tune the wire](/docs/forecast/tune-the-wire/)). |
+| `METEO_RRFS_BASE` | Overrides the RRFS object-store base URL. Default is `https://noaa-rrfs-pds.s3.amazonaws.com/rrfs_public`. |
 
 ## Observation windows
 
 | Variable | Meaning |
 | --- | --- |
-| `METEO_GOES_BACKFILL_HOURS` | How far back a GOES observation build re-reads granules into its rolling window. The default is 6. A value that is not a number fails loudly. |
+| `METEO_GOES_BACKFILL_HOURS` | Hours of GOES granules to scan back when seeding or catching up a rolling observation window. Default is 6; non-numeric values fail immediately. |
 
 ## Debug switches
 
 | Variable | Meaning |
 | --- | --- |
-| `METEO_TRACEBACK` | When set, CLI errors print their full stack trace to stderr instead of the one-line message. |
+| `METEO_TRACEBACK` | When set, CLI errors print full stack traces to stderr instead of a single line. |
 
-`--max-steps` reaches the builders in-process and does not pass through the
-environment, so there is no variable to export for it.
+`--max-steps` is a CLI flag only and has no environment variable equivalent.

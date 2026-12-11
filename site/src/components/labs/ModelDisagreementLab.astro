@@ -40,10 +40,10 @@ const laterInitial = timingHourValues(later.profile, initialHourIndex);
 
 <Figure
   id="model-disagreement-lab"
-  title="The same development, shifted in time"
-  lesson="Scrub one shared hour across two controlled profiles whose daytime development starts at different times."
+  title="Matching development, shifted in time"
+  lesson="Scrub one shared hour across two profiles whose convective cycle peaks two hours apart."
   description="An interactive comparison of two profiles with matching daytime-development shapes shifted to earlier and later hours."
-  caption="Both complete profiles stay visible. The hour lens reads the same valid time from each immutable document."
+  caption="Both full profiles stay visible while the hour slider reads the same valid time from each; checking only one instant can mask a timing shift."
   units="time UTC · thermal velocity m/s · height m MSL"
   scenario={earlier}
 >
@@ -105,10 +105,6 @@ const laterInitial = timingHourValues(later.profile, initialHourIndex);
         </section>
       </div>
     </div>
-    <p class="meteo-gram-lab__conclusion">
-      <strong>Conclusion.</strong> Matching development shapes can occupy different hours;
-      reading only one instant hides that timing displacement.
-    </p>
   </div>
 
   <Legend

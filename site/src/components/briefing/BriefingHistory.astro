@@ -24,11 +24,11 @@ const KINDS = Object.keys(KIND_SET);
 
 <section class="bf-history" aria-labelledby="briefing-history-title">
   <div class="bf-history-inner section-inner">
-    <h2 id="briefing-history-title">Has the forecast settled?</h2>
+    <h2 id="briefing-history-title">Run-to-run history and convergence</h2>
     <p class="bf-section-lede">
-      <code>compareRuns</code> lines up what each successive run said about
-      the same local day, newest first. <code>loadForecastHistory</code> reads those runs from the month archive. Every engine build appends one
-      gzip member to it and never rewrites existing bytes.
+      <code>compareRuns</code> compares successive runs of the same model for a given local day,
+      newest first. <code>loadForecastHistory</code> reads those runs from the monthly archive,
+      where each forecast build appends a new gzip member without rewriting earlier bytes.
     </p>
 
     <div class="bf-history-grid">
@@ -52,9 +52,9 @@ const KINDS = Object.keys(KIND_SET);
             ))}
           </ul>
           <p class="bf-archive-index">
-            sidecar {archive.indexPath} lists each member's byte offset and
-            length, so a reader can fetch only the runs it is missing with a
-            Range request. The sidecar is advisory; the archive is authoritative
+            sidecar {archive.indexPath} records each member's byte offset and
+            length for HTTP Range requests. The sidecar is advisory; the archive
+            itself is authoritative.
           </p>
         </div>
         <figcaption class="bf-caption">
@@ -65,17 +65,17 @@ const KINDS = Object.keys(KIND_SET);
       </figure>
 
       <div class="bf-history-kinds">
-        <h3>What <code>compareRuns</code> states</h3>
+        <h3>Finding kinds from <code>compareRuns</code></h3>
         <ul>
           {KINDS.map((kind) => (
             <li><code>{kind}</code></li>
           ))}
         </ul>
         <p class="bf-history-refusals">
-          It reports the series and the arithmetic and leaves the
-          interpretation to you. It does not say a forecast is "trending
-          better", weight one run over another, or grade agreement. <a href="/docs/briefing/history/">History and run
-          convergence</a> says what each kind states.
+          Each finding reports the run-to-run trajectory and numeric deltas directly, leaving
+          run weighting and confidence scoring to downstream applications. See
+          <a href="/docs/briefing/history/">History and convergence</a> for the schema of each
+          finding kind.
         </p>
       </div>
     </div>

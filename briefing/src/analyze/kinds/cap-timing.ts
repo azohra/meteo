@@ -4,34 +4,34 @@ import type { ThermalWindowFinding } from "./thermal-window.js";
 import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
 
 /**
- * Overdevelopment timing per local day: CAPE build vs CIN erosion vs the
- * thermal window's close. Deterministic documents publishing CIN only
- * (ensemble-median CIN is bimodal). Hourly days carry instant verdicts;
- * multi-hour days carry interval verdicts over published steps only.
+ * Convective cap timing per local day, comparing CAPE build and CIN erosion
+ * against the thermal window. Emitted only for deterministic forecasts that
+ * publish CIN (ensemble-median CIN is bimodal). Hourly days report exact
+ * break instants; multi-hour days report intervals between published steps.
  */
 export interface CapTimingFinding {
   kind: "capTiming";
   day: LocalDayKey;
-  /** Which verdict semantics apply: "hourly" days carry instant verdicts, "multiHour" days carry interval verdicts over the published steps only. */
+  /** "hourly" reports exact break times; "multiHour" reports intervals between published forecast steps. */
   cadence: "hourly" | "multiHour";
   verdict: "capBreaks" | "cappedAllDay" | "openButWeak" | "noInstability";
   peakCapeJkg: number;
   peakCapeAt: CitedInstant | null;
   /** Hourly days only: the first broken hour. */
   capBreaksAt?: CitedInstant;
-  /** Multi-hour days only: the cap breaks somewhere between these two adjacent cited steps (open at `by`, still capped at `after`). */
+  /** Multi-hour days only: the cap breaks between these two adjacent steps (capped at `after`, open at `by`). */
   capBreaksBetween?: { after: CitedInstant; by: CitedInstant };
-  /** Multi-hour days only: the day's first covered step is already broken — a day edge, not a break timing. */
+  /** Multi-hour days only: the cap is already broken at the day's first covered step (a data boundary rather than an observed break time). */
   capAlreadyOpenAt?: CitedInstant;
   capeAtBreakJkg?: number;
-  /** First hour precipitation exceeds thresholds.precipMinMmHr — the overdevelopment confirmation, when the model forecasts one. */
+  /** First hour in which precipitation exceeds `thresholds.precipMinMmHr`. */
   precipStartsAt?: CitedInstant;
   peakPrecipMmHr?: number;
-  /** The document's semantics.precipitation echo, when declared. */
+  /** Echo of the document's `semantics.precipitation`, when declared. */
   precipSemantics?: "instantRate" | "windowMeanRate";
-  /** Widest gap between the day's cited CAPE/CIN rows, hours — the quantization bound on every timing this finding states. */
+  /** Maximum gap in hours between consecutive CAPE/CIN rows on this day (timing quantization bound). */
   stepHours: number;
-  /** The same-day thermalWindow's end; present when that finding exists for this day. */
+  /** End time of the same-day `thermalWindow`, when present. */
   thermalWindowEndsAt?: CitedInstant;
   thresholds: {
     instabilityMinCapeJkg: number;

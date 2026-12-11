@@ -1,83 +1,29 @@
 # Why this project exists
 
-I am Justin Watts, a paraglider and software builder in Nelson, British
-Columbia. I read forecasts before I fly, help open and maintain flying
-sites, and work on the remote weather stations pilots use there. meteo grew
-from that life, not from a plan to start a software platform.
+I am Justin Watts, a paraglider pilot and software developer in Nelson, British Columbia. I read forecasts before flying, help open and maintain local sites, and work on the remote weather stations pilots rely on here.
 
-It began while I was rebuilding [acrophobia.ca](https://acrophobia.ca) for
-our local free-flight club. The best forecast view we had was a static PNG
-from Canada RASP: useful, but impossible to interact with. I wanted a
-modern, web-native meteogram for my own use and my club's, with live
-weather-station data beside it. Looking for one exposed the gap: everything
-close was paid, Europe-only, or ancient. Nothing was built for Canada,
-nothing was designed around a single club's sites, and none of it was in
-TypeScript.
+The project started while I was rebuilding [acrophobia.ca](https://acrophobia.ca) for our local free-flight club. The best forecast view we had was a static PNG from Canada RASP — useful, but not interactive. I wanted a web-native meteogram for myself and the club, with live weather-station data beside it. Existing options were mostly paid, European-focused, or dated web apps, and none were built around a Canadian club's sites in TypeScript.
 
-What started as one club's need became an open-source meteorology platform
-for pilots, primarily free-flight paragliders. meteo by Azohra brings
-forecast and live observational data into tools people can use to inform a
-flying decision. It does not make that decision for them.
+What began as a tool for one club turned into an open-source meteorology platform for free-flight pilots. meteo by Azohra brings forecasts and live station data into libraries that clubs and developers can use to inform flying decisions without making those decisions for pilots. A club's website can show the finished charts to its members while the data contracts, derivations, and source code remain open to inspection underneath.
 
-A club's site can present the result for its own community, and its
-readers need no code to use it. The science, contracts, and derivations
-stay open to inspection underneath.
+## Open forecast data
 
-## The open-forecast bet
+meteo publishes the inputs, executable derivations, and versioned forecast documents so any frontend can render the same run. A reader can inspect the number behind a mark on a chart or compare a forecast with an archived run.
 
-meteo publishes the inputs, the executable derivations, and the versioned
-result, so more than one frontend can draw the same forecast. A reader can
-check the number behind a mark, or compare a profile with its archived
-run.
+## Building on Canada RASP and soaringmeteo
 
-## An acknowledged lineage
+This project builds directly on [Canada RASP](https://github.com/ajberkley/canadarasp#readme), which has served Canadian pilots for years and to which I contribute. Because its code and operations were open, I could port its initial constants directly for meteo's first derivations.
 
-This work descends from
-[Canada RASP](https://github.com/ajberkley/canadarasp#readme), an
-extraordinary resource that has served Canadian pilots for years and to
-which I contribute. It kept its operations open enough for this project to
-learn from; meteo's first derivations were faithful ports of its constants.
-
-The projects now do different jobs: Canada RASP draws national maps from a
-standing server; meteo derives site columns, publishes versioned documents,
-and renders them through a reusable library that other sites can build on. In publishing open soaring forecasts at all, it
-also follows [soaringmeteo](https://soaringmeteo.org/), which has done that
-job for the wider free-flight world for years.
+The two projects do different jobs now. Canada RASP draws national maps from a standing server, while meteo derives site columns, publishes versioned documents, and ships a reusable rendering library for other sites. In publishing open soaring forecasts, it also follows [soaringmeteo](https://soaringmeteo.org/), which has done that work for the wider free-flight community for years.
 
 ## How the pieces came together
 
-The work predates this repository. Forecast tooling first lived in the
-archived [`azohra/meteo.forecast`](https://github.com/azohra/meteo.forecast)
-repository, which retains the windgram releases and the original publication
-pipeline. The live-station library grew out of acrophobia.ca and has its own
-archive at
-[`azohra/meteo.station`](https://github.com/azohra/meteo.station). Their
-commit histories and changelogs carry the release details.
+The code predates this monorepo. Forecast tooling began in the archived [`azohra/meteo.forecast`](https://github.com/azohra/meteo.forecast) repository, which still has the original windgram releases and publication pipeline. The live-station library grew out of acrophobia.ca and is archived at [`azohra/meteo.station`](https://github.com/azohra/meteo.station), with earlier release notes in its commit history and changelog.
 
-Bringing them together exposed a shared foundation: units, wind-vector math,
-transport failures, schema tooling, and presentation rules. The forecast
-pipeline then moved from Python to TypeScript. Real provider fixtures and
-side-by-side builds established parity before the Python implementation was
-removed. The [GRIB correctness record](/docs/grib/correctness/) and
-[JPEG 2000 correctness record](/docs/j2k/correctness/) explain how the byte
-decoders are checked against independent implementations.
+Combining them highlighted a shared foundation: units, wind-vector math, transport failures, schema tooling, and presentation rules. I then rewrote the forecast pipeline from Python to TypeScript, checking real provider fixtures and side-by-side builds for parity before retiring the Python version. The [GRIB correctness record](/docs/grib/correctness/) and [JPEG 2000 correctness record](/docs/j2k/correctness/) document how the byte decoders are verified against independent implementations.
 
-The repository now separates the reusable engine from any operating instance.
-Operators choose their sites, schedule, storage, credentials, and public
-pages in their own repositories. The
-[`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts)
-repository is the public reference instance; the
-[compatibility guide](/docs/compatibility/) has the current version and
-migration rules.
+The repository separates the reusable engine from any live deployment. Operators choose their own sites, schedules, storage, credentials, and public pages in their own repositories. [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts) is the public reference instance, and the [compatibility guide](/docs/compatibility/) documents versioning and migration rules.
 
 ## Learning in public
 
-The platform grows as I learn enough to take on another part of the
-weather stack. The documentation, logbook, and labs record what I learned,
-where the methods came from, and what remains uncertain. I want that trail
-to help another pilot or builder begin further ahead.
-
-Each published quantity has exactly one source, and a club can run
-any layer on infrastructure it controls. The [documentation](/docs/) maps
-those boundaries, starting with
-[Who owns each value](/docs/#who-owns-each-value).
+The platform grows as I learn enough to tackle the next part of the weather stack. The [documentation](/docs/), logbook, and interactive labs record where each method came from, how the system divides responsibility ([Who owns each value](/docs/#who-owns-each-value)), and what remains uncalibrated — so the next pilot or developer working on this stack can start further ahead.

@@ -23,9 +23,9 @@ const { scene: initialScene, svg: initialSvg } = renderParcelChart(
 <Figure
   id="parcel-lab"
   title="How a parcel meets an inversion"
-  lesson="Step through two controlled temperature columns: one cap yields to heating; the other persists."
+  lesson="Compare an eroding morning inversion with a persistent warm cap across six hours of surface heating."
   description="An interactive Meteogram comparing an eroding morning inversion with a persistent inversion. The parcel-derived boundary-layer top is compared with launch altitude through six hours."
-  caption="Choose a cap, then shorten or restore the hour sequence."
+  caption="Switch profiles or trim the hour sequence to compare how surface heating deepens the mixed layer when the inversion erodes versus when a warm cap holds."
   units="time UTC · height m MSL · temperature °C"
   scenario={eroding}
 >
@@ -71,10 +71,6 @@ const { scene: initialScene, svg: initialSvg } = renderParcelChart(
         set:html={initialSvg}
       />
     </div>
-    <p class="meteo-gram-lab__conclusion">
-      <strong>Conclusion.</strong> Surface heating can deepen a parcel-derived mixed layer through
-      launch altitude, but heating alone does not guarantee that outcome when the warm cap remains.
-    </p>
   </div>
 
   <Legend

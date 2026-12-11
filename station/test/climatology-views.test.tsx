@@ -100,7 +100,7 @@ describe("ClimatologyRose", () => {
       </StationFeedProvider>,
     );
     const favorable = withArcs.container.querySelector(".meteo-climatology-caption-favorable");
-    expect(favorable?.textContent).toMatch(/% favorable$/);
+    expect(favorable?.textContent).toMatch(/% favourable$/);
     expect(withArcs.container.querySelector("path.meteo-wind-rose-ring-favorable")).not.toBeNull();
   });
 });

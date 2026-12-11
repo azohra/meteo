@@ -196,15 +196,15 @@ describe("Sparkline", () => {
     expect((downPlaceholder as HTMLElement).style.height).toBe("20px");
   });
 
-  it("labels itself as six hours of wind at the station", () => {
+  it("labels itself as wind history at the station, noting when no history is available", () => {
     const { container } = render(<Sparkline station={okStation()} />);
     expect(container.querySelector("svg")?.getAttribute("aria-label")).toBe(
-      "six hours of wind at Test Station",
+      "Wind history at Test Station",
     );
     const thin = okStation({ history: { periodMinutes: 5, points: makePoints(1) } });
     const { container: na } = render(<Sparkline station={thin} />);
     expect(na.querySelector(".meteo-sparkline-na")?.getAttribute("aria-label")).toBe(
-      "six hours of wind at Test Station",
+      "Wind history at Test Station: No history available",
     );
   });
 

@@ -1,51 +1,49 @@
 import type { SiteForecast } from "../../contract.js";
 import type { AnalyzeThresholds, WindCeilings } from "../vocabulary.js";
 
-/** An instant a finding cites: the document's own UTC `validAt` plus its local clock reading in the analysis timezone. */
+/** Timestamp cited by a finding: UTC `validAt` paired with its local clock reading in the analysis timezone. */
 export interface CitedInstant {
   validAt: string;
-  /** The full local timestamp, ISO-shaped, h23, minute precision — a data value, not display copy; voice formatting is deliberately downstream. */
+  /** Local timestamp formatted as YYYY-MM-DDTHH:MM (24-hour clock, minute precision) for machine consumption; format for display downstream. */
   local: string;
 }
 
-/** Local calendar date key ("2026-08-09") in the analysis `timeZone`; pairing findings with a consumer's own day tabs requires both sides to compute the key in the same zone. */
+/** Local calendar date key (YYYY-MM-DD) in the analysis `timeZone`. */
 export type LocalDayKey = string;
 
-/** The per-analysis context every extractor reads from. */
+/** Per-analysis context shared across extractors. */
 export interface Context {
   profile: SiteForecast;
   timeZone: string;
   deterministic: boolean;
-  /** The leading cadence (the first two hours' gap) — a display fact only: live documents switch cadence mid-horizon, so spacing arithmetic reads `steps`. */
+  /** Leading cadence in hours (for display only). Use `steps` for spacing calculations because documents can change cadence mid-horizon. */
   stepHours: number;
-  /** Per-hour spacing facts at the document's actual (varying) cadence. */
+  /** Per-hour spacing intervals at the document's actual cadence. */
   steps: HourSteps;
-  /** The caller-supplied launch elevation; null when none was supplied. */
+  /** Supplied launch elevation in metres MSL, or null if omitted. */
   launchElevationM: number | null;
-  /** launchElevationM, falling back to the model's own ground. */
+  /** Launch elevation in metres MSL, falling back to `profile.site.modelElevationM`. */
   launchReferenceM: number;
   cite: (validAt: string) => CitedInstant;
   thresholds: AnalyzeThresholds;
-  /** The caller's wind ceilings; absent means windExceedance emits nothing — no defaults exist anywhere. */
+  /** Supplied wind limits; when omitted, `windExceedance` emits no findings. */
   windCeilings?: WindCeilings;
 }
 
 /**
- * Per-hour spacing at the document's actual cadence, aligned with
- * `profile.hours`. The covered-span convention: a published step covers
- * the hours from its own instant to the next published sample, so
- * `after[i]` is hour i's covered span and the horizon's last sample
- * mirrors its arriving gap; at constant cadence every span equals the
- * cadence.
+ * Per-hour spacing aligned with `profile.hours` under the covered-span
+ * convention: each published step covers the interval from its timestamp to
+ * the next published sample (`after[i]`), with the last sample mirroring its
+ * preceding gap.
  */
 export interface HourSteps {
   /** Hours from the previous published sample to hour i; the first hour mirrors its forward gap (1 for single-hour documents). */
   before: number[];
-  /** Hours from hour i to the next published sample — hour i's covered span; the last hour mirrors its arriving gap (1 for single-hour documents). */
+  /** Hours from hour i to the next published sample (the covered span); the last hour mirrors its preceding gap (1 for single-hour documents). */
   after: number[];
-  /** The document's widest adjacent gap; 1 for documents under two hours. */
+  /** Widest gap in hours between adjacent samples; 1 for documents with fewer than two hours. */
   maxStepHours: number;
-  /** Document hour index by validAt, for extractors holding cited hours. */
+  /** Map from `validAt` to hour index in `profile.hours`. */
   indexOf: Map<string, number>;
 }
 
@@ -65,12 +63,12 @@ export function hourStepsOf(profile: SiteForecast): HourSteps {
   return { before, after, maxStepHours: Math.max(...gaps), indexOf };
 }
 
-/** Forecast lead in hours from the run's referenceTime to a cited instant, rounded to one decimal — the one home for lead so every day-keyed kind states it the same way. */
+/** Forecast lead time in hours from `referenceTime` to `validAt`, rounded to one decimal place. */
 export function leadHoursTo(referenceTime: string, validAt: string): number {
   return round1((Date.parse(validAt) - Date.parse(referenceTime)) / 3_600_000);
 }
 
-/** The leading cadence — see `Context.stepHours` for what it may and may not be used for. */
+/** Leading cadence in hours between the first two forecast hours (see `Context.stepHours`). */
 export function stepHoursOf(profile: SiteForecast): number {
   if (profile.hours.length < 2) return 1;
   const first = Date.parse(profile.hours[0].validAt);
@@ -106,12 +104,12 @@ export function citedInstantFactory(timeZone: string): (validAt: string) => Cite
   };
 }
 
-/** One decimal — contract precision for metre magnitudes; coarser would let a finding contradict its own evidence. */
+/** Rounds to one decimal place (contract precision for altitude and distance values in metres). */
 export function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-/** Two decimals — contract precision for m/s magnitudes. */
+/** Rounds to two decimal places (contract precision for speed values in m/s). */
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }

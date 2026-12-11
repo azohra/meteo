@@ -5,33 +5,33 @@ import type { ThermalWindowFinding } from "./thermal-window.js";
 import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
 
 /**
- * Direction and speed at a thermalWindow's start, peak-lift hour, and
- * end; net circular veer; vector-mean surface and climb-band directions.
- * Deterministic only (ensemble direction percentiles are not circular
- * statistics). All direction arithmetic is vector math — raw degrees are
- * never averaged — and speeds under directionFloorMps state null.
+ * Surface wind speed and direction at thermal-window start, peak lift, and
+ * end, plus net circular veer and vector-mean surface and climb-band winds.
+ * Deterministic forecasts only (ensemble direction percentiles are not
+ * circular statistics). All direction averages use vector components, and
+ * directions are null when speed is below `directionFloorMps`.
  */
 export interface WindDirectionFinding {
   kind: "windDirection";
   day: LocalDayKey;
   window: { start: CitedInstant; end: CitedInstant };
   surface: {
-    /** Direction null under the floor (or unpublished); speed always. */
+    /** Direction is null when speed is below `directionFloorMps` or unpublished; speed is always present. */
     start: { directionDeg: number | null; speedMps: number };
     peakLift: { directionDeg: number | null; speedMps: number; at: CitedInstant };
     end: { directionDeg: number | null; speedMps: number };
   };
-  /** Circular start→end veer, positive clockwise; null when either endpoint's direction is suppressed. Never cumulative rotation, and blind to a full 360° loop by construction. */
+  /** Signed start-to-end circular veer in degrees (positive clockwise), or null if either endpoint direction is omitted. Does not track cumulative rotation or full 360° loops. */
   netVeerDeg: number | null;
   surfaceVectorMean: { directionDeg: number | null; speedMps: number };
-  /** Vector mean over every in-band level sample (launch to lift top) across the window's hours; null when the column offers none. */
+  /** Vector mean over every in-band level sample (launch to lift top) across the window's hours, or null when no levels lie in the band. */
   bandVectorMean: {
     directionDeg: number | null;
     speedMps: number;
     samples: number;
   } | null;
   thresholds: { directionFloorMps: number };
-  /** The raw published surface series over the window hours that publish both speed and direction — the path behind the net displacement. */
+  /** Published surface wind speed and direction series across window hours that include both values. */
   evidence: { hours: string[]; surfaceDirectionDeg: number[]; surfaceSpeedMps: number[] };
 }
 

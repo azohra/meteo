@@ -5,12 +5,12 @@
 <section class="station-section" id="primitives" aria-labelledby="primitives-title">
   <h2 id="primitives-title">Primitives</h2>
   <p class="station-note">
-    The smallest pieces, one at a time, then composed. Every atom
-    is a plain inline element you can drop into your own markup.
+    Individual inline elements for composing custom layouts or embedding live readings directly
+    inside text.
   </p>
   <div class="station-primitives">
     <div class="station-panel station-specimens">
-      <h3>The atoms: the feed&rsquo;s primary station, one element at a time</h3>
+      <h3>Inline reading elements</h3>
       <div class="station-specimen-grid">
         <div class="station-specimen">
           <code>&lt;meteo-speed&gt;</code>
@@ -58,9 +58,9 @@
       </div>
     </div>
     <div class="station-panel station-primitive-sentence">
-      <h3>Composed: the atoms disappear into your own prose</h3>
+      <h3>Inline prose composition</h3>
       <p class="station-sentence">
-        Right now at Launch Ridge it&rsquo;s blowing <meteo-speed></meteo-speed> from
+        Right now at Launch Ridge it's blowing <meteo-speed></meteo-speed> from
         the <meteo-direction></meteo-direction>, gusting <meteo-gust></meteo-gust>,
         updated <meteo-updated-at></meteo-updated-at>.
       </p>
@@ -71,11 +71,11 @@
     </div>
     <div class="station-primitives-row">
       <div class="station-panel">
-        <h3>Band chips across the fleet: five words over 5 · 12 · 20 · 28 km/h</h3>
+        <h3>Band chips with custom thresholds</h3>
         <p class="station-caption">
-          These chips declare four bounds of their own, overriding the page
-          feed&rsquo;s 12 · 20 · 28 km/h; thresholds are the consumer&rsquo;s,
-          per feed or per element.
+          Each chip defines four custom thresholds (5, 12, 20, and 28 km/h) that override the
+          feed default of 12, 20, and 28 km/h. Thresholds and labels can be set per feed or per
+          element.
         </p>
         <div class="station-chip-list">
           <div class="station-chip-item">
@@ -113,7 +113,7 @@
         </div>
       </div>
       <div class="station-panel">
-        <h3>The bare dial: one 160-unit drawing, any size</h3>
+        <h3>Standalone wind dial (<code>&lt;meteo-dial&gt;</code>)</h3>
         <div class="station-dials">
           <figure class="station-dial-figure">
             <meteo-dial size="120" station-id="launch-ridge"></meteo-dial>
@@ -127,7 +127,7 @@
       </div>
     </div>
     <div class="station-panel">
-      <h3>Strips with sparklines: the board-row pairing</h3>
+      <h3>Station strips with sparklines</h3>
       <div
         class="station-board"
         role="region"
@@ -153,12 +153,10 @@
       </div>
     </div>
     <div class="station-panel">
-      <h3>Freshness: the presenter, all three words</h3>
+      <h3>Freshness badges</h3>
       <p class="station-caption">
-        <code>&lt;meteo-freshness-badge&gt;</code> is the presenter for
-        rows you compose yourself; the cards and table judge
-        their own freshness from the feed&rsquo;s clocks and re-judge
-        between polls.
+        Use <code>&lt;meteo-freshness-badge&gt;</code> inside custom rows. Cards and tables
+        compute freshness automatically from the feed timestamps and update between polls.
       </p>
       <div class="station-badges">
         <meteo-freshness-badge status="live"></meteo-freshness-badge>

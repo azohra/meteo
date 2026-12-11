@@ -5,7 +5,7 @@ needs grid template 3.1 (rotated latitude-longitude, used by every ECCC
 HRDPS, RDPS, REPS, and RAQDPS field) and multi-field messages (NCEP's paired
 U/V submessages), and no maintained JavaScript decoder handles either. The
 core does no I/O and runs in the browser. JPEG 2000 decoding and the worker
-pool live in the Node-only `@azohra/meteo.grib/j2k-node` subpath.
+pool are in the Node-only `@azohra/meteo.grib/j2k-node` subpath.
 
 ```sh
 pnpm add @azohra/meteo.grib
@@ -60,7 +60,7 @@ explains how.
 
 Read the [full documentation](https://meteo.azohra.com/docs/grib/) on the
 project site. Start with [what it decodes](https://meteo.azohra.com/docs/grib/coverage/)
-if you are checking whether your files are supported. The source pages live
+if you are checking whether your files are supported. The source pages are
 in [`docs/`](docs/).
 
 MIT © Justin Watts

@@ -20,9 +20,9 @@ M5 Max; 4 uniformly scattered points per field; recorded 2026-08-12).
 | raqdps-pm25-sfc | 436,671 | 20 | 101 ms | 20 ms | 5.0× | 28/136 |
 | rdps-cape-sfc-jasper | 813,275 | 24 | 295 ms | 4.4 ms | 67× | 25/12,711 |
 
-The 67× row sits outside the trend of the other rows.
-`rdps-cape-sfc-jasper` has the JasPer field's one-row bitmapped geometry
-([the JasPer story](/docs/j2k/subset/#the-jasper-story)). An 813275×1
+The 67× speedup on `rdps-cape-sfc-jasper` is an outlier because of its
+one-row bitmapped geometry
+([JasPer codestreams](/docs/j2k/subset/#jasper-codestreams)). An 813275×1
 image splits into 12,711 tiny codeblocks, so four points touch a far
 smaller fraction of them than on any gridded field.
 
@@ -49,12 +49,12 @@ decode.
 
 ## Full decode, single thread
 
-Decoding whole images single-threaded, this decoder is slower than the
-WASM OpenJPEG build and faster than the asm.js one. The cross-codec bench
+For single-threaded whole-image decodes, `@azohra/meteo.j2k` is slower than
+the WASM OpenJPEG build on ≤16-bit fields and faster than the retired
+asm.js build on 20-bit fields. The cross-codec benchmark
 ([`grib/tools/bench-j2k-single.ts`](https://github.com/azohra/meteo/blob/main/grib/tools/bench-j2k-single.ts))
-measured these timings (minimum of 5, Node 24, Apple Silicon; recorded
-2026-08-12). It lives in grib because it needs both codecs, and only that
-package depends on both.
+in `grib` — the package that depends on both codecs — measured these
+timings (minimum of 5, Node 24, Apple Silicon; recorded 2026-08-12):
 
 | fixture | samples | bits | @azohra/meteo.j2k | oracle | ratio |
 |---|---:|---:|---:|---:|---:|
@@ -63,11 +63,10 @@ package depends on both.
 | raqdps-pm25-sfc | 436,671 | 20 | 105 ms | 140 ms | **0.75×** |
 | twelve-fixture total | | | 2110 ms | 883 ms | 2.39× |
 
-This decoder is already faster outright on the 20-bit field. The WASM
-build clamps samples wider than 16 bits, so its former stand-in on that
-field was the far slower asm.js artifact. None of the WASM numbers apply
-to the production shape. The WASM codec decodes whole images only, so a
-sampled decode under it pays the full-decode column every time.
+Because the WASM build clamps samples wider than 16 bits, the 20-bit oracle
+column reflects the retired asm.js decoder. None of the WASM full-decode
+timings apply to sampled production workloads: the WASM codec decodes whole
+images only, paying the full-decode cost even when reading four points.
 
 ## Where the time goes
 
@@ -82,7 +81,7 @@ OpenJPEG can use that dimension at all.
 
 ## The worker pool
 
-This package uses no Node APIs, so the pool wiring lives in
+Because this package uses no Node APIs, the worker pool is exported from
 `@azohra/meteo.grib/j2k-node`. Under its `strategy: "codeblock"`, a full
 decode of the largest field drops from 736 to 133 ms through an 8-worker
 pool. See [JPEG 2000 and the pool](/docs/grib/jpeg2000/) for the pool's

@@ -3,204 +3,164 @@ title: WindNerd
 description: "The WindNerd adapter: station key and location id, the temperature, pressure, and battery flags, the records and live endpoints, and the m/s series it validates."
 ---
 
-WindNerd stations are wind sensors that report to the vendor's site,
-[windnerd.net](https://windnerd.net), where each station has a public page.
-The adapter reads the same records API and live stream that page calls, and
+WindNerd stations report to [windnerd.net](https://windnerd.net). The adapter
+reads the public records API and live SSE stream behind each station page and
 normalizes the m/s series into
 [wire documents](/docs/station/wire-contract/).
 
 ## Configuration
 
-`vendor: "windnerd"` selects this adapter. The entry is validated by
-`windnerdStationConfigSchema`, exported from `@azohra/meteo.station/server`.
+`vendor: "windnerd"` selects this adapter (`windnerdStationConfigSchema` on
+`@azohra/meteo.station/server`). Alongside the
+[shared station fields](/docs/station/adapters/#shared-station-fields), it
+takes:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string, required | Your feed-local station id, the value `?station=` and `primaryStationId` name. |
-| `name` | string, required | The display name carried on the wire. |
-| `stationKey` | string, required | The station's key on windnerd.net. Give a bare key (`bluff-launch`) or the station page URL (`https://windnerd.net/en/bluff-launch`). Both normalize to the key. Sets the default `pageUrl`. |
-| `locationId` | positive integer, required | The numeric location id the records API is queried by. It is a different identifier from the station key. |
-| `hasTemperature` | boolean, default `true` | Whether the station carries a thermometer. Declares the `temperature` capability. When `false`, temperature stays null even if the upstream sends values. |
-| `hasPressure` | boolean, default `false` | Whether the station carries a barometer. Declares the `conditions` capability and requires `elevationM`. |
-| `hasBattery` | boolean, default `false` | Whether the station reports battery voltage (OnSpot hardware does). Declares the `battery` capability. When `false`, telemetry stays null even if the upstream sends a voltage. |
-| `elevationM` | number, optional | The elevation of the sensor itself, not of the launch. Sea-level pressure reduction uses it, so config validation rejects `hasPressure: true` without it. |
-| `latitude`, `longitude` | numbers, optional | Position claims, carried on the wire. |
-| `timeZone` | IANA zone, optional | Carried on the wire for display. The records API stamps UTC instants, so parsing does not need it. |
-| `pageUrl` | http(s) URL, optional | Overrides the default `https://windnerd.net/en/<stationKey>`. |
+| `stationKey` | string, required | Station key (`bluff-launch`) or full page URL (`https://windnerd.net/en/bluff-launch`), normalized to the key. Sets the default `pageUrl` (`https://windnerd.net/en/<stationKey>`). |
+| `locationId` | positive integer, required | Numeric location id queried against the records API (distinct from `stationKey`). |
+| `hasTemperature` | boolean, default `true` | Declares `temperature`. When `false`, temperature stays `null` even if upstream sends numbers. |
+| `hasPressure` | boolean, default `false` | Declares `conditions` and requires `elevationM`. |
+| `hasBattery` | boolean, default `false` | Declares `battery` (supported on OnSpot units). When `false`, `telemetry` stays `null`. |
+| `elevationM` | number, optional | Sensor elevation in metres (not launch elevation). Required when `hasPressure: true` for sea-level pressure reduction. |
+
+The records API stamps UTC instants, so `timeZone` is used for display only.
+
+Pass the entry in `stations` to `createStationFeedHandler` (see
+[Getting started](/docs/station/getting-started/)):
+
+```ts
+import type { StationConfigInput } from "@azohra/meteo.station/server";
+
+export const bluff: StationConfigInput = {
+  vendor: "windnerd",
+  id: "bluff",
+  name: "Bluff Launch",
+  stationKey: "bluff-launch", // or "https://windnerd.net/en/bluff-launch"
+  locationId: 8675,
+  hasPressure: true,
+  elevationM: 1180, // sensor elevation, required when hasPressure is true
+  timeZone: "America/Vancouver",
+};
+```
 
 ## Capabilities
 
 `{ gustLull: true, temperature: hasTemperature, conditions: hasPressure,
-history: true, live: true, battery: hasBattery }`.
+history: true, live: true, battery: hasBattery, recentSummaries: true }`.
 
-Gust/lull and history are always declared because every record carries
-them. `live` is always declared because the live stream belongs to the
-WindNerd platform as a whole rather than to one station. Temperature,
-conditions, and battery come from config claims. The upstream serves
-nullable values for every station, and a series that happens to carry
-numbers does not count as a declaration
-([capabilities are declared from the hardware](/docs/station/adapters/#the-rulebook)).
-`samplingWindowSeconds` and `recommendedPollSeconds` are both 60, because
-the raw records are one-minute averages. A current-mode load served from
-the live stream advertises `recommendedPollSeconds: 15`.
+`gustLull`, `history`, `live`, and `recentSummaries` are always declared
+because the records API and live stream provide them for every WindNerd
+station. `temperature`, `conditions`, and `battery` come from config rather
+than payload values ([the rulebook](/docs/station/adapters/#the-rulebook)).
+Full loads advertise `samplingWindowSeconds: 60` and `recommendedPollSeconds:
+60` (one-minute records); `mode: "current"` loads served from the live stream
+advertise `recommendedPollSeconds: 15`. See
+[What your hardware shows](/docs/station/what-your-hardware-shows/) for how
+each capability maps to UI surfaces.
 
 ## Endpoints
 
-The adapter uses two vendor endpoints, and neither needs authentication.
-It validates every value in vendor units, degrades to `unavailable` on any
-contract break, and identifies itself with the project
+Both endpoints are unauthenticated; requests send the configured
 [User-Agent](/docs/station/adapters/#environment-injection).
 
-The records endpoint,
-`GET https://windnerd.net/api/records?location_id=…&from=…&to=…&period=…`,
-serves the m/s series behind full-mode loads. That is the 6-hour history,
-with its last record as the reading. Responses cache for 60 seconds at the
-raw one-minute period and 900 seconds at aggregate periods, under the key
-`windnerd/<locationId>/<historyHours>/<periodMinutes>`.
+- **Records:** `GET https://windnerd.net/api/records?location_id=…&from=…&to=…&period=…`
+  supplies the m/s series for full loads (6-hour history by default, with the
+  last point as the current reading). Responses cache for 60 s at period 1 and
+  900 s at aggregate periods under
+  `windnerd/<locationId>/<historyHours>/<periodMinutes>`.
+- **Live SSE:** `GET https://windnerd.net/api/live-url/<stationKey>` opens
+  with an `INIT` frame (digest plus a ~10-minute ring of 3-second samples),
+  then sends `WIND_SAMPLES` and `LAST_DIGEST` frames once per minute with
+  keepalive pings between. Samples have 3-second spacing but arrive in
+  one-minute batches.
 
-The live endpoint, `GET https://windnerd.net/api/live-url/<stationKey>`, is
-an SSE stream. It opens with one `INIT` frame carrying a digest and a ring
-of 3-second samples (about ten minutes). After that it sends a
-`WIND_SAMPLES` batch and a `LAST_DIGEST` refresh each minute, with `ping`
-keepalives between. The samples have 3-second resolution but arrive in
-one-minute batches, so no consumer sees a sample sooner than the batch that
-carries it.
+The adapter uses the live endpoint in two modes:
 
-The live stream is used in two ways.
-
-- Current mode (`mode: "current"`) reads only the `INIT` frame and hangs
-  up. The reading and telemetry come from the digest, the sample ring
-  becomes `samples`, and the digest's ten 1-minute and twelve 5-minute step
-  blocks become `recentSummaries`. History is null. The frame caches for 15
-  seconds under `windnerd/live/<locationId>`. When the live connect fails,
-  current mode falls back to the records endpoint and logs the failure, so
-  a broken stream leaves current mode no worse than it would be without
-  one.
-- The open stream, `openWindnerdLive(config, options)`, maps upstream
-  frames to [`StationLiveFrame`s](/docs/station/wire-contract/#the-documents)
-  for the handler's `/live` route or a host's own transport. The connect
-  phase (headers plus `INIT`) rejects on failure. After that, a failure
-  emits a terminal `unavailable` frame. A mid-stream contract break closes
-  as `contract_break`, an upstream hangup as `upstream_error`, and 75
-  seconds of silence (three missed keepalives) as `timeout`. Unknown
-  upstream frame types are ignored, so a new vendor frame does not break
-  the stream. When the station was not reporting at connect, the init frame
-  carries it unavailable, and the first fresh digest sends a second init
-  frame. The server does not reconnect. The client owns the backoff
-  loop, and every reconnect gets a fresh `INIT`.
+- **`mode: "current"`** reads the `INIT` frame and closes the connection. The
+  digest fills `reading` and `telemetry`, the sample ring fills `samples`, and
+  the digest's ten 1-minute and twelve 5-minute step blocks fill
+  `recentSummaries` (`history` is `null`). The `INIT` frame caches for 15 s
+  under `windnerd/live/<locationId>`. If the live connect fails, current mode
+  logs the failure and falls back to the records endpoint.
+- **`openWindnerdLive(config, options)`** translates upstream events into
+  [`StationLiveFrame`](/docs/station/wire-contract/#the-documents) messages
+  for `/live` or a custom transport. Connect failures reject before the stream
+  opens; mid-stream failures emit a terminal `unavailable` frame
+  (`contract_break` on invalid data, `upstream_error` on disconnect, `timeout`
+  after 75 s without a frame). Unknown upstream frame types are ignored. When
+  a `not_reporting` station resumes, the first fresh digest triggers a new
+  `init` frame. The server never reconnects; reconnect backoff lives in the
+  [live store](/docs/station/client-data/#the-live-store).
 
 ### Direct-adapter options
 
-Beyond the shared `{ historyHours, mode, environment }`,
+Beyond `{ historyHours, mode, environment }`,
 `loadWindnerdStation(config, options)` accepts:
 
 | Option | Meaning |
 |---|---|
-| `recordPeriodMinutes` | Record resolution in minutes: `1` (default), `5`, `10`, `15`, `30`, `60`, `180`, or `360`. This is the vendor's own catalogue, verified live (every other value 404s upstream). Any other value throws before fetching. |
-| `cacheTtlSeconds` | Overrides the 60 s (period 1) / 900 s (aggregate) default. |
-| `recordsUrl` | Overrides the records endpoint, for tests and proxies. |
-| `liveUrl` | Overrides the live endpoint base, for tests and proxies. |
+| `recordPeriodMinutes` | Record period in minutes: `1` (default), `5`, `10`, `15`, `30`, `60`, `180`, or `360`. Other values return 404 upstream and throw before fetching. |
+| `cacheTtlSeconds` | Overrides the 60 s (period 1) / 900 s (aggregate) cache TTL. |
+| `recordsUrl` | Overrides the records endpoint (for tests and proxies). |
+| `liveUrl` | Overrides the live endpoint base URL (for tests and proxies). |
 
-The fleet API (`loadStationFeed` and the mounted handler) forwards none of
-these options, so a season pull at period 180 calls `loadWindnerdStation`
-directly. The slicing functions that turn a season of points into roses and
-daily patterns are in
-[the client data layer](/docs/station/client-data/#slicing-history).
+`loadStationFeed` and `createStationFeedHandler` do not forward these options;
+call `loadWindnerdStation` directly for coarse-period pulls and slice the
+points with
+[client data helpers](/docs/station/client-data/#slicing-history).
 
 ### Aggregate buckets follow local standard time
 
-At aggregate periods the vendor buckets records by the station's own local
-standard time. This was confirmed live. The local grid is the ordinary
-`00:00, 03:00, 06:00…`, so for a station eight hours west of UTC those
-boundaries arrive stamped `08:00Z, 11:00Z, 14:00Z…`. Each `date_utc` is the
-correct UTC instant of its local boundary, and the buckets are not aligned
-to UTC. The adapter does not parse the response's historical `time_offset`
-column, which is absent below period 180 and is a per-record column where
-it appears. The standard offset comes instead from the live `INIT` frame's
-location block as `standard_timeoffset`, which `parseWindnerdLiveLocation`
-surfaces as `standardUtcOffsetMinutes`. That offset is the correct clock
+At aggregate periods, WindNerd aligns buckets to the station's local standard
+time (`00:00`, `03:00`, `06:00`, …), so a station at UTC−08:00 arrives stamped
+`08:00Z`, `11:00Z`, `14:00Z`, …. Each `date_utc` is the exact UTC instant of
+its local boundary. The adapter ignores the response's `time_offset` column
+(absent below period 180) and instead reads `standard_timeoffset` from the
+live `INIT` location block (`standardUtcOffsetMinutes` via
+`parseWindnerdLiveLocation`), which provides the fixed standard offset needed
 for climatological bucketing.
 
-### The location block enriches the meta
+### Location enrichment
 
-The live `INIT` frame carries the spot's public metadata, and the adapter
-keeps it. `dir_ranges` land on the wire as
-[`declaredFavorableDirections`](/docs/station/wire-contract/#the-documents).
-That is vendor-declared data a consumer may adopt, and components do not
-read it as a default. The frame's `delay` becomes `broadcastDelaySeconds`.
-`altitude`, `timezone`, and `guessed_position` fill only the meta fields
-the consumer's config left null, so config always wins. Current mode reads
-the block off the `INIT` frame it already has. Full (records) mode reads it
-through a 6-hour cache under `windnerd/location/<locationId>`, so a feed
-poll does not pay for a live connection. When the live endpoint is down, a
-15-minute negative cache applies. Enrichment is best-effort. A failure
-declares nothing and does not fail the load.
+The live `INIT` location block enriches station metadata on a best-effort
+basis (errors never fail a load):
+
+- `dir_ranges` maps to
+  [`declaredFavorableDirections`](/docs/station/wire-contract/#the-documents)
+  (opt-in data; components never read it automatically).
+- `delay` maps to `broadcastDelaySeconds`.
+- `altitude`, `timezone`, and `guessed_position` fill only fields omitted from
+  config; config always takes precedence.
+
+Current mode reads the block from the `INIT` frame it already fetched. Full
+(records) mode reads it through a 6-hour cache under
+`windnerd/location/<locationId>` (with a 15-minute negative cache on failure)
+so routine feed polls avoid opening live connections.
 
 ## What the adapter guards
 
-- Speeds arrive in m/s, the wire's own unit, so nothing converts. They are
-  validated in the vendor's units. Every average, gust, lull, and sample
-  must be finite and within 0–140 m/s. The vendor's dashboard displays
-  km/h by multiplying its stored m/s by 3.6 [verified 2026-08-14: location
-  240's hourly `wind_avg_1D` values times 3.6 reproduce the station page's
-  km/h table exactly]. Directions are validated 0–360 and normalized. A
-  calm reading (below the WMO threshold) carries a null direction. So does a
-  blowing one whose direction the vendor sends as null, which OnSpot firmware
-  0.2.0 does for a missing or faulty vane.
-- The current reading is the last history record. Series whose lengths
-  disagree throw, and the station degrades to `contract_break`.
-- A station with nothing recorded in the history window (6 hours by default)
-  is `not_reporting`, from the records and from the live digest alike. An
-  OnSpot on a low battery uploads every 20 minutes, well inside the window.
-  An empty archive window is an ordinary empty result.
-- Temperature and pressure are nullable series. The reading takes the
-  latest non-null value only when it lies within 15 minutes of the wind
-  reading, and is null otherwise, so a sensor that stopped an hour ago is
-  not reported as current.
-- Live values are held to the same bounds: samples and digest winds 0–140
-  m/s, directions 0–360, pressure 300–1100 hPa, and voltage 0–100 V. A live
-  reading prefers the freshest complete minute's scalar average (with its
-  gust and lull) over the digest's vector average, which matches what the
-  records serve. The ring's empty slots are dropped rather than zeroed.
-- Station pressure is validated 300–1100 hPa and reduced to sea level using
-  `elevationM` and the co-timed temperature. The pressure trend is derived
-  from the reduced history with `pressureTendency`. These are the same
-  public derivations [custom adapters are asked to match](/docs/station/adapters/#the-custom-arm).
-- `standard_timeoffset`, the station's local standard-time offset from the
-  live location block, is validated to −720…+840 minutes. An out-of-range
-  value reads as null.
-  [Aggregate buckets follow local standard time](#aggregate-buckets-follow-local-standard-time)
-  explains what it means and where it surfaces.
-- Record times must parse as instants. An unparseable `date_utc` throws.
-
-## Setup
-
-```ts
-import { createStationFeedHandler } from "@azohra/meteo.station/server";
-
-const handler = createStationFeedHandler({
-  stations: [
-    {
-      vendor: "windnerd",
-      id: "bluff",
-      name: "Bluff Launch",
-      stationKey: "bluff-launch", // or "https://windnerd.net/en/bluff-launch"
-      locationId: 8675,
-      hasPressure: true,
-      elevationM: 1180, // the sensor's elevation — pressure reduction needs it
-      timeZone: "America/Vancouver",
-    },
-  ],
-});
-
-export default { fetch: handler };
-```
-
-## Where next
-
-To render the station, [getting started § 2](/docs/station/getting-started/)
-mounts the card against your feed. WindNerd declares every capability
-([What your hardware shows](/docs/station/what-your-hardware-shows/)), so
-the chart, the trend, and the `/live` stream all apply. Pick
-[React](/docs/station/react/) or [custom elements](/docs/station/elements/),
-then [theming](/docs/station/theming/).
+- **Units and bounds:** Speeds arrive in m/s (the vendor dashboard multiplies
+  by 3.6 to display km/h) and are validated within 0–140 m/s for averages,
+  gusts, lulls, and live samples; directions 0–360°; pressure 300–1100 hPa;
+  battery voltage 0–100 V; and `standard_timeoffset` within −720…+840 minutes
+  (out-of-range offsets become `null`).
+- **Direction rules:** Calm readings and blowing readings whose vendor
+  direction is `null` (sent by OnSpot firmware 0.2.0 for a missing or faulty
+  vane) both emit `windDirectionDeg: null`.
+- **Series consistency:** Mismatched column lengths or unparseable `date_utc`
+  timestamps throw and degrade to `contract_break`.
+- **Silent stations:** Zero records within the history window (6 hours by
+  default) returns `not_reporting` in both records and live modes; an OnSpot
+  on low battery uploads every 20 minutes, well inside that window. Empty
+  archive queries return an empty point array normally.
+- **Sensor lookback:** Current temperature and pressure take the newest
+  non-null sample only if it lies within 15 minutes of the wind reading;
+  older values report `null`.
+- **Live digest selection:** Live readings prefer the latest complete minute's
+  scalar average, gust, and lull over the digest's vector average to match the
+  records API, and empty ring slots are skipped.
+- **Pressure derivations:** Station pressure is reduced to sea level using
+  `elevationM` and the co-timed temperature (`seaLevelPressureHpa`), and
+  `pressureTendency` derives the trend from reduced history, using the same
+  public helpers recommended for [custom adapters](/docs/station/adapters/#custom-adapters).

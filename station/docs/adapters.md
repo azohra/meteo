@@ -3,22 +3,18 @@ title: Adapters
 description: "How station hardware becomes wire documents: the shipped vendor adapters, custom adapters, defineStationAdapter, environment injection, caching, and polling etiquette."
 ---
 
-An adapter turns one vendor's station hardware into wire documents. It is
-two functions. `meta` declares the station's identity and capabilities from
-config alone. `load` fetches the vendor's upstream, validates it in the
-vendor's own units, and normalizes it into the shapes specified in
-[the wire contract](/docs/station/wire-contract/). The client sees the same
-document whatever the hardware.
+An adapter converts one vendor's hardware feed into
+[wire documents](/docs/station/wire-contract/). Each adapter has two parts:
+`meta` declares identity and capabilities from configuration alone, and `load`
+fetches the upstream payload, validates values in vendor units, and normalizes
+them into SI wire fields.
 
 ![Five vendor adapters (WindNerd, Tempest, Campbell, Ecowitt and custom) normalize their upstreams into the Station wire contract that the feed handler and clients read, and a failing adapter becomes an unavailable station with a reason code.](figures/adapter-flow.svg)
 
 ## The shipped adapters
 
-Four vendors are built in. Each has a reference page covering its config
-fields, capabilities, endpoint, and the quirks the adapter guards. Every
-vendor page ends with the same Setup block, which is the
-[getting-started](/docs/station/getting-started/) mount with a one-entry
-`stations` array. Only the config entry differs from page to page.
+Four vendor adapters are built in. Each reference page covers its
+vendor-specific fields, capabilities, endpoints, and validation rules:
 
 | Vendor | Hardware |
 |---|---|
@@ -27,24 +23,33 @@ vendor page ends with the same Setup block, which is the
 | [Campbell](/docs/station/adapters/campbell/) | Campbell Scientific loggers |
 | [Ecowitt](/docs/station/adapters/ecowitt/) | Ecowitt arrays behind a gateway (WS90 Wittboy and siblings) |
 
-[What your hardware shows](/docs/station/what-your-hardware-shows/) maps
-what each vendor declares, and what each declaration turns on (chart,
-stream, matrix column), surface by surface.
+[What your hardware shows](/docs/station/what-your-hardware-shows/) maps each
+vendor's capability flags to the UI components they enable.
 
-Any other hardware plugs in as a custom adapter, described below.
+### Shared station fields
 
-## The custom arm
+Every station config entry (built-in or custom) accepts these base fields and
+mounts the same way inside `createStationFeedHandler({ stations: [...] })`
+(see [Getting started](/docs/station/getting-started/) for mounting and
+rendering):
 
-The rest of this page is for writing your own adapter. If your vendor is in
-the table above, its page has everything you need.
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string, required | Feed-local identifier used by `?station=` and `primaryStationId`. |
+| `name` | string, required | Display name placed on the wire. |
+| `latitude`, `longitude` | numbers, optional | Station coordinates placed on the wire. |
+| `elevationM` | number, optional | Sensor elevation in metres (required by vendors that reduce station pressure to sea level). |
+| `timeZone` | IANA zone, optional | Display time zone (required by Campbell for naive local timestamps). |
+| `pageUrl` | http(s) URL, optional | Station page link (overrides a vendor default when one exists). |
 
-The derivations the built-in vendors use to fill the wire are public, so a
-custom adapter can produce the same physics. `pressureTendency` computes the
-trend code from recent history, and `seaLevelPressureHpa` reduces station
-pressure to sea level. Both are exported from `@azohra/meteo.station`. If
-you skip them, your stations disagree with every other vendor's.
+## Custom adapters
 
-A station without a built-in vendor plugs in as `vendor: "custom"`.
+Hardware without a built-in adapter plugs in via `vendor: "custom"`.
+
+The physics helpers used by the built-in adapters are exported from
+`@azohra/meteo.station` so custom adapters match them: `pressureTendency`
+computes the pressure trend from recent history, and `seaLevelPressureHpa`
+reduces station pressure to sea level.
 
 <!-- meteo-doc-fence: ignore — toStation is the reader's own mapping; the fence shows the loader's shape -->
 ```ts
@@ -52,27 +57,25 @@ const stations = [{
   vendor: "custom", id: "ridge", name: "Ridge Sensor",
   latitude: 49.5, longitude: -117.5, timeZone: "America/Vancouver",
   async load({ environment, historyHours, mode, station }) {
-    // `station` is the parsed identity from this very config entry (id, name,
-    // position, zone, pageUrl — nullish claims normalized to null), so meta
-    // never re-declares the fields written three lines up.
+    // `station` contains the normalized base fields from this config entry
+    // (id, name, position, timeZone, pageUrl), so meta need not repeat them.
     const body = await environment.fetch("https://acme.example/latest");
-    return toStation(station, await body.json()); // your mapping; must return a valid Station
+    return toStation(station, await body.json()); // must return a valid Station
   },
 }];
 ```
 
-The returned document is validated against the wire schema. An invalid
-return degrades that station to `unavailable` with reason `contract_break`,
-and the rest of the feed still loads. A loader that throws degrades through
-the same reason mapping the built-in adapters use. A thrown
-`UpstreamError("…", "timeout")` surfaces as `timeout`, and a network
-`TypeError` surfaces as `upstream_error`. `contract_break` is reserved for
-invalid returned documents and unclassified throws.
+Returned documents are validated against the wire schema. An invalid return
+degrades that station to `unavailable` (`contract_break`) without affecting
+the rest of the feed. Thrown errors map through the built-in taxonomy:
+`UpstreamError("…", "timeout")` surfaces as `timeout`, a network `TypeError`
+surfaces as `upstream_error`, and unclassified throws surface as
+`contract_break`.
 
 ## The plugin-factory pattern
 
-A third-party vendor package ships the same thing as a plugin factory. That
-is a function that closes over vendor options and returns a config entry.
+A third-party vendor package can export a factory function that closes over
+vendor options and returns a `StationConfigInput`:
 
 <!-- meteo-doc-fence: ignore — a vendor-package sketch; toStation is the vendor's own mapping -->
 ```ts
@@ -89,11 +92,11 @@ export function acmeStation(options: {
       const text = await fetchUpstreamText(environment, {
         url: `${options.deviceUrl}/latest`,
         headers: { Authorization: `Bearer ${options.apiKey}` },
-        cacheKey: `acmewind/${options.deviceUrl}`, // names the upstream, not the key
+        cacheKey: `acmewind/${options.deviceUrl}`, // upstream identity, never credentials
         cacheTtlSeconds: 30,
         subject: `AcmeWind ${options.deviceUrl}`,
       });
-      return toStation(station, JSON.parse(text)); // the vendor package's own mapping
+      return toStation(station, JSON.parse(text)); // vendor-specific mapping
     },
   };
 }
@@ -104,84 +107,77 @@ export function acmeStation(options: {
 
 ## defineStationAdapter
 
-A vendor package that wants the same handling as the built-in adapters
-builds its loader with `defineStationAdapter({ meta, load })` from
-`@azohra/meteo.station/server`. It handles environment resolution, meta
-assembly, the try/catch that degrades failures, failure logging, reason
-mapping, and `mode: "current"` slimming. The adapter body only parses and
-maps. Its `load` can throw freely, and the wrapper degrades the station.
+To reuse the same wrapper as the built-in adapters, build a loader with
+`defineStationAdapter({ meta, load })` from `@azohra/meteo.station/server`.
+It handles environment resolution, metadata assembly, error degradation,
+logging, reason mapping, and `mode: "current"` history stripping, so `load`
+can parse, validate, and throw freely.
 
 ## The rulebook
 
-These rules apply to what an adapter returns, however it is built.
+Every adapter, built-in or custom, follows these rules:
 
-- An upstream failure degrades the station to `unavailable` with a reason.
-  The adapter does not resolve a healthy-looking document for it. Anything
-  thrown is degraded this way automatically.
-- Capabilities are declared from what the hardware carries. They are not
-  inferred from the data that happened to arrive.
-- A calm reading (below the WMO threshold) carries no direction. The speed
-  still travels.
-- Plausibility bounds live in the adapter, in the vendor's units: 0–500 km/h
-  for km/h upstreams and 0–140 m/s for m/s ones. Checked there, a faulty
-  instrument costs one station. The contract only validates shape.
-- Cache keys name the upstream identity (vendor plus endpoint or station).
-  They do not use a host-chosen label.
-- `mode: "current"` returns history as `null` with meta intact. It uses the
-  same decoder and produces a lighter document.
+- **Degrade failures to `unavailable`:** Upstream or parse errors produce an
+  `unavailable` station with a reason code rather than a stale or placeholder
+  reading; anything thrown inside `load` degrades automatically.
+- **Declare capabilities from config:** Set `capabilities` from known
+  hardware configuration rather than inferring them from whichever fields
+  appear in a payload.
+- **Keep calm directionless and absence `null`:** Omit `windDirectionDeg`
+  (`null`) below the WMO 0.5 m/s calm threshold while keeping the measured
+  speed, and leave missing measurements `null` rather than zero (see
+  [wire semantics](/docs/station/wire-contract/#semantics)).
+- **Validate bounds in vendor units:** Check plausibility before converting
+  (0–500 km/h for km/h upstreams, 0–140 m/s for m/s upstreams) so a faulty
+  instrument degrades only its own station; the wire schema checks shape only.
+- **Key caches by upstream identity:** Build cache keys from vendor plus
+  endpoint or station id, excluding credentials and host-chosen labels.
+- **Strip history in `current` mode:** Return `history: null` with metadata
+  intact so clients reuse one decoder for both `/feed` and `/current`.
 
-For a station with one or two conditions-class sensors, start from
-`emptyConditions()` in `@azohra/meteo.station`. Spread the measured fields
-over it, and every absent quantity stays null rather than zero.
+For stations with partial extended air sensors, start from
+`emptyConditions()` in `@azohra/meteo.station` and spread measured fields over
+it so unreported fields stay `null`.
 
 ## Environment injection
 
-Adapters reach the outside world only through an injected environment,
-`{ fetch, cache, logger, userAgent, now }`. Upstream documents go through
-`fetchUpstreamText`. It enforces a 4-second timeout and a 512 KiB response
-cap, and maps HTTP 429 to `rate_limited`. Upstream streams go through
-`fetchUpstreamStream`, whose deadline covers only the connect. Headers must
-arrive within 10 seconds. After that, the open body is governed by the
-caller's `signal` and an idle watchdog, and there is no whole-response
-timeout. It uses the same failure mapping. Streams are not cached, so every
-caller owns its own connection.
+Adapters access external I/O only through `{ fetch, cache, logger, userAgent,
+now }`. Text upstreams use `fetchUpstreamText` (4 s timeout, 512 KiB body
+cap, HTTP 429 mapped to `rate_limited`). Streaming upstreams use
+`fetchUpstreamStream`, which applies a 10 s deadline to response headers and
+then relies on the caller's `signal` and an idle watchdog with no
+whole-response timeout. Streams are never cached, so each caller opens its
+own upstream connection.
 
-- `cache` takes a `FeedCache`. Provide one backed by KV or Redis when your
-  platform runs multiple isolates, so they share one upstream poll instead
-  of each keeping a private memory cache. On Cloudflare Workers,
-  `workersCache()` provides that shared cache over the ambient
-  `caches.default`. Off-platform it returns `undefined`, so
-  `cache: workersCache()` falls back to the memory default.
-- `logger` defaults to writing degradations to the console (`warn` and
-  `error`). Inject your own to route them, or a no-op to silence them.
-  Every `LogEvent` carries a stable `code` (`"upstream_failure"`,
-  `"config_invalid"`, `"clock_skew"`, …). Match alerting on the code
-  rather than the prose `message`.
-- `userAgent` overrides the default
+- `cache`: a `FeedCache` instance. Supply KV- or Redis-backed storage across
+  multiple isolates so they share one upstream poll. On Cloudflare Workers,
+  `cache: workersCache()` uses `caches.default` and falls back to the default
+  in-memory cache elsewhere.
+- `logger`: defaults to `console.warn` / `console.error` for degradations;
+  inject a custom logger or a no-op to redirect or silence it. Match alerting
+  on the stable `LogEvent.code` (`"upstream_failure"`, `"config_invalid"`,
+  `"clock_skew"`, …) rather than prose `message`.
+- `userAgent`: overrides the default
   `azohra-meteo/0.1 (+https://meteo.azohra.com)`.
-- `now` is an injectable clock for tests and replay.
+- `now`: injectable clock for tests and replay.
 
 ## The cache trust model
 
-The shared default cache is a trust boundary. When no cache is injected,
-every handler and bare adapter call in the process shares one bounded
-in-memory cache, and concurrent misses on a key coalesce into a single
-upstream hit. Cache keys name the upstream (vendor plus endpoint or station
-identity). They leave out credentials and host-chosen labels.
-[Tempest keys exclude the token](/docs/station/adapters/tempest/#endpoint-and-the-token-free-cache-key),
-so a config with a wrong token can be served a payload that another
-config's valid token put in the cache. Payloads are per station rather than
-per credential, so that sharing is correct. It does mean the default cache
-trusts every tenant in the process. A multi-tenant host whose tenants must
-not share payloads, or must re-prove credentials per request, should inject
-a cache per tenant.
+Without an injected `cache`, every handler and direct adapter call in the
+process shares one bounded in-memory cache, and concurrent misses on the same
+key coalesce into a single upstream request. Cache keys name only the upstream
+resource and exclude credentials and host labels (for example,
+[Tempest keys exclude the token](/docs/station/adapters/tempest/#endpoint-and-the-token-free-cache-key)), so
+a request with an invalid token can still receive a cached payload fetched by
+a valid token in the same process. Because payloads are identical per station,
+that sharing is safe within a single trust domain; multi-tenant hosts that
+isolate tenants or verify credentials on every request should inject a
+separate cache per tenant.
 
 ## Polling etiquette
 
-Every response advertises `recommendedPollSeconds` per station, derived
-from upstream cache TTLs. Polling faster than those TTLs returns the same
-cached payload. Upstreams that are not official APIs get extra care.
-Validate every value, degrade to `unavailable` on any contract break
-rather than guessing, and send a User-Agent that names the project.
-[WindNerd's endpoints](/docs/station/adapters/windnerd/#endpoints) are
-the shipped example.
+Responses advertise `recommendedPollSeconds` per station based on upstream
+cache TTLs; polling faster simply hits cache. For unofficial upstream APIs
+such as [WindNerd's endpoints](/docs/station/adapters/windnerd/#endpoints),
+validate every field strictly, degrade to `unavailable` on contract changes,
+and send a descriptive `User-Agent`.

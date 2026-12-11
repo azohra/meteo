@@ -76,7 +76,7 @@ const HOUR_LABEL_DY = 18;
 const BOTTOM_PADDING = 14;
 const SURFACE_TEMP_ROW_PX = 14;
 const WIND_WINDOW_ROW_PX = 10;
-/** The omega honesty gate: fewer declared omega levels than this inside the altitude window and the field is suppressed — two levels cannot outline a band, only imply one. */
+/** Minimum declared omega levels inside the altitude window required to contour vertical velocity. */
 const OMEGA_MIN_DECLARED_LEVELS = 3;
 const BARB_SCALE_MIN = 0.85;
 const BARB_SCALE_MIN_COLUMN = DEFAULT_COLUMN_WIDTH;
@@ -508,7 +508,7 @@ export function buildMeteogramScene(
       ? { provenance: "model" as const }
       : {
           provenance: "model" as const,
-          sourceLabel: "this model's forecast · not in its physics",
+          sourceLabel: "this model's forecast · outside its radiation scheme",
         }
     : smokeSource
       ? {
@@ -675,13 +675,10 @@ export function buildMeteogramScene(
   }
   const suppressed: SuppressedLayer[] = [];
   if (overlays.verticalVelocity) {
-    // The omega honesty gate: a model may declare omega on only a level or
-    // two, and at a high-floor site even fewer survive the terrain. Two
-    // levels cannot outline a band — the interpolation would paint a
-    // column-wide claim from almost no data — so the field draws only when
-    // at least OMEGA_MIN_DECLARED_LEVELS declared levels sit inside the
-    // altitude window. Without a capabilities declaration the scene cannot
-    // know what the model publishes, and no gate applies.
+    // Suppress vertical velocity when fewer than OMEGA_MIN_DECLARED_LEVELS
+    // declared omega levels fall inside the altitude window, since sparse
+    // levels cannot reliably contour a band. When capabilities are omitted,
+    // no gate applies.
     const declared = options.capabilities?.verticalVelocityLevels;
     let omegaSuppressed = false;
     if (declared) {
@@ -702,7 +699,7 @@ export function buildMeteogramScene(
         omegaSuppressed = true;
         suppressed.push({
           key: "verticalVelocity",
-          reason: `${inWindow.size} of ${declared.length} declared omega levels inside the altitude window; fewer than ${OMEGA_MIN_DECLARED_LEVELS} cannot outline an honest band`,
+          reason: `${inWindow.size} of ${declared.length} declared omega levels inside the altitude window; fewer than ${OMEGA_MIN_DECLARED_LEVELS} are too sparse to contour`,
         });
       }
     }

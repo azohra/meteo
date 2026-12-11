@@ -14,7 +14,7 @@ pnpm add @azohra/meteo.briefing
 
 | Entry point | What it is |
 |---|---|
-| `@azohra/meteo.briefing` | The package root. It re-exports the contract: document types, zod schemas, and parse guards that never throw, for every published document kind. |
+| `@azohra/meteo.briefing` | The package root. It re-exports the contract: document types, Zod schemas, and parse guards that never throw, for every published document kind. |
 | `@azohra/meteo.briefing/contract` | The contract itself: `SiteForecast`, the smoke and observation documents, manifests, catalogues, the runs index, and their parsers. |
 | `@azohra/meteo.briefing/derive` | Pure meteorological derivations of published values: lapse rates, the virtual-temperature parcel ascent and its thermal index, shear, usable-lift top at a chosen sink rate, moisture, smoke transmittance, projection, alignment, and local-day helpers. |
 | `@azohra/meteo.briefing/analyze` | `analyzeForecast`: typed findings over one forecast (thermal window, cap timing, wind exceedance, smoke impact, and the rest of a closed vocabulary), plus the public `AnalysisFrame` for your own extensions. |
@@ -37,7 +37,7 @@ JSON Schema artifacts are in [`schema/`](schema/).
 
 ## Stability
 
-The package is pre-1.0. Published site-forecast documents carry
+The package is pre-1.0. Published site-forecast documents use
 `schemaVersion: 2` (the `Mps` suffix grammar and `seaLevelPressureHpa`). The
 TypeScript API follows the platform versioning policy in
 [`docs/versioning.mdx`](docs/versioning.mdx).

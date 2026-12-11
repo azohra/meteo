@@ -5,23 +5,21 @@ import { climbBandMaxWind } from "./wind-summary.js";
 import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
 
 /**
- * Maximal runs of thermalWindow hours whose surface wind, gust, or
- * climb-band wind stands at or above a caller-supplied ceiling
- * (`AnalyzeOptions.windCeilings`). The package never owns a ceiling — a
- * quantity without one emits nothing, and gust runs are extracted only
- * when the document declares its gust semantics and the caller supplied
- * that class's ceiling, never a silently misread threshold. A day
- * without a window emits nothing whatever the wind.
+ * Consecutive thermal-window hours where surface wind, gusts, or climb-band
+ * wind meets or exceeds a supplied limit (`AnalyzeOptions.windCeilings`).
+ * No limits are built in: omitted limits emit nothing, and gust limits apply
+ * only when the document declares a matching `semantics.gust`. Days without
+ * a thermal window emit no exceedance findings.
  */
 export interface WindExceedanceFinding {
   kind: "windExceedance";
   day: LocalDayKey;
   quantity: "surfaceWind" | "gust" | "bandWind";
-  /** The caller's ceiling, echoed verbatim — the value actually applied. */
+  /** Applied wind limit in m/s, echoed from `AnalyzeOptions.windCeilings`. */
   thresholdMps: number;
-  /** The document's semantics.gust echo; present iff quantity is "gust". */
+  /** Echo of `semantics.gust`; present only when `quantity` is `"gust"`. */
   gustSemantics?: "hourMax" | "instant";
-  /** The widest covered step among the day's scope hours — the quantization bound on every run length below. */
+  /** Widest covered step in hours among the day's window hours (quantization bound on run duration). */
   stepHours: number;
   runs: Array<{
     start: CitedInstant;
@@ -31,7 +29,7 @@ export interface WindExceedanceFinding {
     peakMps: number;
     peakAt: CitedInstant;
   }>;
-  /** The per-hour series over exactly the day's thermalWindow hours (null where the hour publishes no value for the quantity). */
+  /** Per-hour series over the day's thermal-window hours (null where unpublished). */
   evidence: { hours: string[]; valueMps: (number | null)[] };
 }
 

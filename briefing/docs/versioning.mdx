@@ -1,6 +1,6 @@
 ---
 title: Package versioning
-description: The @azohra/meteo.briefing npm version, the finding vocabularies, and the release-tag snapshot boundary.
+description: The @azohra/meteo.briefing npm version, finding vocabularies, and release snapshots.
 ---
 
 import { SITE_FORECAST_SCHEMA_VERSION } from '@azohra/meteo.briefing/contract';
@@ -10,51 +10,38 @@ import { RUN_COMPARISON_VOCABULARY_VERSION } from '@azohra/meteo.briefing/histor
 import { BRIEFING_PACKAGE_VERSION } from '../../site/src/components/docs/package-info';
 
 `@azohra/meteo.briefing` (currently <code>{BRIEFING_PACKAGE_VERSION}</code>)
-versions the read side: contract guards, derivations, analysis,
-comparison, transport, history, scene graph, SVG renderer, tokens, and
-the scene-derived key. The package version is independent of every
-document's `schemaVersion`. [Compatibility](/docs/compatibility/) lists
-the document families and explains how to read across their versions.
+versions the read-side library independently of every document's
+`schemaVersion`. See [Compatibility](/docs/compatibility/) for document
+families and cross-version reading rules.
 
-The package aims to follow semantic versioning. While it is below 1.0:
-
-- patch releases within one minor line are backwards-compatible
-  corrections;
-- a minor release may change a public TypeScript or JavaScript API, and
-  the changelog and the TypeScript docs describe the change; and
-- a deprecation names the replacement and the release at which the old
-  export may be removed.
-
-Pin an npm range that suits your tolerance for change, validate every
-external document, and test both deterministic and ensemble examples.
-Branch on the shape of the scalar values and on the declared
-capabilities. Code that hard-codes a model name breaks on the next
-catalogue entry.
+While below `1.0`, patch releases are backwards-compatible fixes, minor
+releases may change public APIs (documented in
+[`briefing/CHANGELOG.md`](https://github.com/azohra/meteo/blob/main/briefing/CHANGELOG.md)),
+and deprecations name their replacement and removal release. Validate external
+documents at the contract boundary, branch on scalar shape and declared
+capabilities rather than model slugs, and test both deterministic and ensemble
+profiles.
 
 ## Finding vocabularies
 
-Three sets of finding kinds are versioned separately from the package and
-from each other:
+Three finding vocabularies are versioned independently of the package and of
+each other:
 
-| Constant | Current value | Defined in | What it versions |
+| Constant | Current value | Defined in | Versions |
 | --- | ---: | --- | --- |
-| `ANALYZE_VOCABULARY_VERSION` | <code>{ANALYZE_VOCABULARY_VERSION}</code> | `briefing/src/analyze/vocabulary.ts` | The [single-profile finding kinds](/docs/briefing/analyze/) |
-| `COMPARE_VOCABULARY_VERSION` | <code>{COMPARE_VOCABULARY_VERSION}</code> | `briefing/src/compare.ts` | The [cross-model comparison kinds](/docs/briefing/compare/) |
-| `RUN_COMPARISON_VOCABULARY_VERSION` | <code>{RUN_COMPARISON_VOCABULARY_VERSION}</code> | `briefing/src/history/compare-runs.ts` | The [run-comparison kinds](/docs/briefing/history/) |
+| `ANALYZE_VOCABULARY_VERSION` | <code>{ANALYZE_VOCABULARY_VERSION}</code> | `briefing/src/analyze/vocabulary.ts` | [Single-profile findings](/docs/briefing/analyze/) |
+| `COMPARE_VOCABULARY_VERSION` | <code>{COMPARE_VOCABULARY_VERSION}</code> | `briefing/src/compare.ts` | [Cross-model comparison findings](/docs/briefing/compare/) |
+| `RUN_COMPARISON_VOCABULARY_VERSION` | <code>{RUN_COMPARISON_VOCABULARY_VERSION}</code> | `briefing/src/history/compare-runs.ts` | [Run-convergence findings](/docs/briefing/history/) |
 
-The current release publishes site-forecast documents at
-<code>schemaVersion: {SITE_FORECAST_SCHEMA_VERSION}</code>. Its analysis and comparison envelopes use the
-profile contract's `Mps` suffix for speeds (`wstarMinMps`,
-`peakThermalVelocityMps`, `meanWindMps`, `directionFloorMps`, and the
-rest). Envelopes serialized under earlier vocabularies keep the old bare
-`Ms` field names, and the runtime version check catches the mismatch.
+Site-forecast documents currently publish at
+<code>schemaVersion: {SITE_FORECAST_SCHEMA_VERSION}</code>. Speed fields across
+profiles and findings consistently use the `Mps` suffix (`wstarMinMps`,
+`peakThermalVelocityMps`, `meanWindMps`, `directionFloorMps`), and runtime
+version checks catch cached envelopes serialized under older vocabularies.
 
-## Release tags are snapshot boundaries
+## Release snapshots
 
-Treat each package release tag as a snapshot of the API and the SVG
-output, and still validate each document's own `schemaVersion`. The
-[scene guide](/docs/briefing/scene/) defines the current presentation
-options and scene fields. The [SVG guide](/docs/briefing/svg/) defines
-rendering, tokens, and the scene-derived key. The
-[package changelog](https://github.com/azohra/meteo/blob/main/briefing/CHANGELOG.md)
-records what changed between releases.
+Each release tag snapshots the TypeScript API and deterministic SVG output;
+always still validate incoming documents' `schemaVersion`. See the
+[scene guide](/docs/briefing/scene/), [SVG guide](/docs/briefing/svg/), and
+[package changelog](https://github.com/azohra/meteo/blob/main/briefing/CHANGELOG.md).

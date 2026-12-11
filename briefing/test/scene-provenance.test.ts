@@ -37,7 +37,7 @@ describe("strip provenance zones", () => {
     const strip = scene.strips.find((entry) => entry.key === "smoke");
     expect(strip?.provenance).toBe("crossModel");
     expect(strip?.sourceLabel).toBe("raqdps · 2026-08-09 12Z run");
-    expect(scene.stripDivider?.label).toContain("not in its physics");
+    expect(scene.stripDivider?.label).toBe("other sources · outside this model's physics");
     const modelTops = scene.strips
       .filter((entry) => entry.provenance === "model")
       .map((entry) => entry.top);
@@ -46,7 +46,7 @@ describe("strip provenance zones", () => {
 
     const svg = renderMeteogramSvg(scene, { idPrefix: "prov-joined" });
     expect(svg).toContain("raqdps · 2026-08-09 12Z run");
-    expect(svg).toContain("beside this model — not in its physics");
+    expect(svg).toContain("other sources · outside this model's physics");
   });
 
   it("keeps the model's own passive smoke above the line, but says so", () => {
@@ -57,7 +57,7 @@ describe("strip provenance zones", () => {
 
     const strip = scene.strips.find((entry) => entry.key === "smoke");
     expect(strip?.provenance).toBe("model");
-    expect(strip?.sourceLabel).toBe("this model's forecast · not in its physics");
+    expect(strip?.sourceLabel).toBe("this model's forecast · outside its radiation scheme");
     expect(scene.stripDivider).toBeNull();
   });
 

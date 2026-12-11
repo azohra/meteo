@@ -52,10 +52,12 @@ export function compassFanScene(input: {
   const newestBlowing =
     newest != null && !isCalm(newest.windMps) && newest.windDirectionDeg != null;
 
+  const resolvedName = (stationName ?? station?.name ?? "").trim();
+
   return el(
     "svg",
     {
-      "aria-label": words.aria.compassFan(stationName ?? ""),
+      "aria-label": words.aria.compassFan(resolvedName),
       class: "meteo-compass-fan-svg",
       height: DIAL_SIZE,
       role: "img",

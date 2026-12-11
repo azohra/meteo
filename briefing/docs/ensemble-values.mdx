@@ -6,8 +6,8 @@ description: Interpret percentile blocks, contributor counts, censoring, and cir
 import EnsembleSpreadLab from "../../site/src/components/labs/EnsembleSpreadLab.astro";
 import MemberAccounting from "../../site/src/components/docs/MemberAccounting.astro";
 
-Any numeric position in a profile holds either a deterministic number or an
-ensemble object like this one:
+Any numeric position in a profile holds either a plain number or an ensemble
+percentile object:
 
 ```json title="ensemble scalar"
 {
@@ -20,12 +20,10 @@ ensemble object like this one:
 }
 ```
 
-`run.members` declares how many members the run has in total. A position's
-own `members` counts the members that contributed at that position. It can
-be lower when null or censored member values were left out. Do not rank an
-absent value at zero.
-
-A full-dropout position has exactly this shape:
+`run.members` gives total ensemble membership for the run; each position's
+`members` counts contributing members at that instant and can be lower when
+null or censored members were excluded (never ranked at zero). Full dropout
+publishes `members: 0` with every percentile `null`:
 
 ```json title="full ensemble dropout"
 {
@@ -38,48 +36,37 @@ A full-dropout position has exactly this shape:
 }
 ```
 
-Full dropout means no member contributed at that position. It is different
-from an absent optional field, and from a position whose value is a plain
-`null`.
+Full dropout is distinct from both an absent optional field and a plain `null`.
 
-## Reading the block
+## Reading percentile blocks
 
-`p50` is the median of the members. It is neither a preferred member nor
-the most likely outcome.
-
-`p25`–`p75` and `p10`–`p90` describe how far the members spread at one
-position. They are not calibrated probability intervals for an event.
-
-The percentiles stay in order even when several of them share a value.
-
-`ceiledMembers` appears on some height positions. It counts members that hit
-the published column ceiling, where no physical top was resolved.
-
-Wind direction is aggregated around the circle. Members clustered at 350°
-and 10° belong near north, where a plain arithmetic mean would give
-180°. Use the published percentile object and the package's scene, and do
-not recompute the direction as a straight average.
+- `p50` is the member median, not a preferred member or most likely outcome.
+- `p25`–`p75` and `p10`–`p90` show member dispersion at one position rather than
+  calibrated probability intervals; percentiles stay non-decreasing when values
+  tie.
+- `ceiledMembers` (present on boundary-layer top and usable-lift top) counts
+  members capped at the published column ceiling where no physical top was
+  resolved.
+- Wind directions are aggregated circularly so members clustered around north
+  (e.g. 350° and 10°) stay near north instead of averaging to 180°.
 
 <MemberAccounting />
 
 <EnsembleSpreadLab />
 
-## Narrow safely in TypeScript
+## Narrowing in TypeScript
 
-The [profile reference](/docs/briefing/profile-document/#deterministic-and-ensemble-values)
-has a worked example. Pick the guard that answers your question:
+See the [profile reference](/docs/briefing/profile-document/#deterministic-and-ensemble-values)
+for a worked narrowing example.
 
-| Question | Guard |
+| Goal | Helper |
 | --- | --- |
-| Does the spread band matter? | `isEnsembleValue` |
-| Is this the zero-member dropout shape? | `isEnsembleDropout` |
-| Does a numeric derivation need the median? | `p50` from `@azohra/meteo.briefing/derive`, which returns a number or `null` |
-| Does the integration reject ensemble documents outright? | `isDeterministicProfile` |
+| Check whether a value has a spread band | `isEnsembleValue` |
+| Detect zero-member dropout | `isEnsembleDropout` |
+| Extract the median for numeric derivations | `p50` from `@azohra/meteo.briefing/derive` (`number \| null`) |
+| Reject ensemble profiles once per document | `isDeterministicProfile` |
 
-The scene graph draws median lines and percentile bands wherever the
-document has populated values. Dropout positions render as gaps. A level or
-hour whose required positions all dropped out adds nothing to the scene.
-
-The [column-ceiling study](/logbook/ensemble-spread/) records how a 700 hPa
-source ceiling hid spread that appeared once the same member derivation was
-extended to 500 hPa.
+The scene graph renders median lines and p25–p75 bands wherever values are
+populated, rendering dropout positions as gaps. See the
+[column-ceiling study](/logbook/ensemble-spread/) for how raising the column
+ceiling from 700 hPa to 500 hPa revealed hidden spread.

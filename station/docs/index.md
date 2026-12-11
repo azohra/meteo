@@ -3,25 +3,24 @@ title: "Station: live weather-station display"
 description: "Read live weather stations through one wire contract and show them on your own page with React components or custom elements."
 ---
 
-`@azohra/meteo.station` reads live weather stations and shows their
-conditions on your own page, drawn by the package rather than embedded
-from a vendor iframe. It has five parts:
+`@azohra/meteo.station` reads live weather stations and renders their
+conditions directly on your page instead of embedding vendor iframes. It has
+five parts:
 
-- a wire contract, the one document shape every station is served in;
-- adapters that convert each vendor's readings to that shape (four are
+- a wire contract defining the single document shape for every station;
+- adapters that normalize each vendor's readings to that shape (four are
   built in, and [you can write your own](/docs/station/adapters/));
-- a feed handler you mount on your server, which serves every station
-  as one feed over web-standard `Request` and `Response`;
-- a client data layer that polls the feed, with no framework
-  dependency; and
-- two display bindings, React components and custom elements, which a
-  [parity suite keeps byte-identical](/docs/station/elements/).
+- a server feed handler that serves every station as one feed over
+  web-standard `Request` and `Response`;
+- a framework-free client data layer that polls the feed; and
+- two display bindings, React components and custom elements, kept
+  [byte-identical by a parity suite](/docs/station/elements/).
 
 The [component gallery](/docs/station/component-gallery/) renders every
 custom element live on a synthetic season.
 
-Station is independent of the forecast and Meteogram packages. Importing it
-loads no forecast, renderer, or SVG code. Each part is its own subpath:
+Station is independent of the forecast and Meteogram packages; importing it
+loads no forecast, renderer, or SVG code. Each layer is its own subpath:
 
 ```ts
 import { parseStationFeedJson } from "@azohra/meteo.station";
@@ -34,18 +33,18 @@ the package, mounting the handler, and rendering a live card.
 
 ## How it behaves
 
-- Each station declares on the wire what it measures, and the components
-  follow those declarations. A station without a thermometer says so, and
-  a sensor that has gone dark reports null rather than zero.
-- A station whose upstream fails, or sends data that breaks the contract,
-  shows as unavailable with a reason code. The other stations in the feed
-  are unaffected.
-- The wire carries reason codes and degrees. The client chooses the words,
-  units, and colours.
-- Wind-speed bands use the thresholds you pass in and the colours your
-  theme sets.
+- Each station declares on the wire what it measures, and components follow
+  those declarations. A station without a thermometer declares `temperature:
+  false`, while an unresponsive sensor reports `null` rather than zero.
+- If one station's upstream fails or breaks the contract, that station is
+  marked `unavailable` with a reason code while the rest of the feed loads
+  normally.
+- The wire sends reason codes and numeric degrees; the client controls display
+  labels, units, and colours.
+- Wind-speed bands use the thresholds you pass in and the colours your theme
+  sets.
 
-The [wire contract](/docs/station/wire-contract/#semantics) sets out these
+The [wire contract](/docs/station/wire-contract/#semantics) specifies these
 rules in full.
 
 ## Pages in this section
@@ -53,23 +52,18 @@ rules in full.
 | Page | Covers |
 |---|---|
 | [Getting started](/docs/station/getting-started/) | Install, mount the handler, render components, call the data layer |
-| [Adapters](/docs/station/adapters/) | How adapters work, writing your own with `defineStationAdapter`, environment injection, caching, and polling etiquette. Each built-in vendor has its own page: [WindNerd](/docs/station/adapters/windnerd/), [Tempest](/docs/station/adapters/tempest/), [Campbell](/docs/station/adapters/campbell/), [Ecowitt](/docs/station/adapters/ecowitt/) |
-| [What your hardware shows](/docs/station/what-your-hardware-shows/) | What each vendor measures, and which components appear, degrade, or stay hidden as a result |
-| [Component gallery](/docs/station/component-gallery/) | Every custom element, rendered live on a synthetic season |
-| [React](/docs/station/react/) | The provider, hooks, thresholds, composition, and seeding the provider during server-side rendering |
-| [Custom elements](/docs/station/elements/) | Registering the elements, and when to use attributes or properties |
+| [Adapters](/docs/station/adapters/) | How adapters work, custom adapters with `defineStationAdapter`, environment injection, caching, and polling etiquette. Vendor references: [WindNerd](/docs/station/adapters/windnerd/), [Tempest](/docs/station/adapters/tempest/), [Campbell](/docs/station/adapters/campbell/), [Ecowitt](/docs/station/adapters/ecowitt/) |
+| [What your hardware shows](/docs/station/what-your-hardware-shows/) | What each vendor declares, and which components appear, degrade, or stay hidden |
+| [Component gallery](/docs/station/component-gallery/) | Every custom element rendered live on a synthetic season |
+| [React](/docs/station/react/) | Provider, hooks, thresholds, components, primitives, and SSR seeding |
+| [Custom elements](/docs/station/elements/) | Registering elements, attributes vs properties, and card composition |
 | [Theming](/docs/station/theming/) | `.meteo-root` scoping, design tokens, dark mode, and `@layer` |
-| [Client data](/docs/station/client-data/) | The layer beneath both bindings: how polling works, the stores, and how readings merge |
-| [Climatology](/docs/station/climatology/) | A station's whole archive summed by month, time slot, and wind sector, filtered in the browser without another request |
-| [Wire contract](/docs/station/wire-contract/) | The document shape, its semantics and evolution rules, the HTTP protocol, and freshness |
+| [Connectivity](/docs/station/connectivity/) | Cellular backhaul health (`StationConnectivity`) and the Hologram SIM loader |
+| [Client data](/docs/station/client-data/) | Framework-free poller, stores, live stream handling, and display resolution |
+| [Climatology](/docs/station/climatology/) | Multi-year archive cube aggregated by month, time slot, and wind sector |
+| [Wire contract](/docs/station/wire-contract/) | Document shapes, semantics, evolution rules, HTTP routes, and freshness |
 
-JSON Schema for the station wire documents is in
+JSON Schema for the station wire documents and annotated examples live in
 [`schema/`](https://github.com/azohra/meteo/tree/main/station/schema),
-with annotated examples. It follows the
-[schema-artifact convention](/docs/core/failures-and-schema/#schema-artifacts)
-that every package publishing wire documents uses.
-
-## Lineage
-
-Station was developed in its own repository before it moved here. Its
-earlier history is archived there.
+following the
+[schema-artifact convention](/docs/core/failures-and-schema/#schema-artifacts).

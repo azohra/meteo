@@ -22,10 +22,10 @@ const { scene: initialScene, svg: initialSvg } = renderSmokeLabChart(source, ini
 
 <Figure
   id="smoke-lab"
-  title="Drag a plume over the day"
-  lesson="Change only smoke optical depth while the column, fluxes, and winds stay fixed: thermals fade far more gently than the sky darkens."
-  description="An interactive Meteogram applying the package's smoke-adjusted derivation to the smoke scenario at a uniform optical depth chosen by a slider."
-  caption="The slider replaces the scenario's smoke arc with one uniform optical depth (column mass kept consistent through the package's cited 4.7 m²/g extinction efficiency) and rebuilds the smoke-adjusted scene with the @azohra/meteo.briefing/meteogram option."
+  title="Smoke optical depth and thermal strength"
+  lesson="Vary uniform smoke optical depth while the column stays fixed: because thermal velocity scales with the cube root of heat flux, w* declines much more slowly than surface sunlight."
+  description="An interactive Meteogram applying the smoke-adjusted derivation at a uniform optical depth chosen by a slider."
+  caption="Replaces the profile's smoke curve with a uniform optical depth τ (column mass linked via 4.7 m²/g extinction efficiency). Real smoke plumes also shallow the boundary layer and cut visibility, so this view is labelled a partial correction."
   units="optical depth τ (mid-visible) · w* m/s · smoke µg/m³ · haze tint = τ"
   {scenario}
 >
@@ -74,12 +74,6 @@ const { scene: initialScene, svg: initialSvg } = renderSmokeLabChart(source, ini
         set:html={initialSvg}
       />
     </div>
-    <p class="meteo-gram-lab__conclusion">
-      <strong>Conclusion.</strong> Even at a severe τ of 2, the derived thermals keep roughly nine
-      tenths of their strength; the cube root is doing the compressing. What the slider cannot
-      show is what the correction deliberately leaves out: a real plume also shallows the boundary
-      layer and cuts visibility, which is why the adjusted view is labeled a partial correction.
-    </p>
   </div>
 
   <Legend
