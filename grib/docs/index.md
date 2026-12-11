@@ -26,7 +26,7 @@ pnpm add @azohra/meteo.grib
 
 ## Decode a real field
 
-The repository keeps real provider messages in
+The repository includes real provider messages in
 [`test/fixtures/`](https://github.com/azohra/meteo/tree/main/grib/test/fixtures).
 This example decodes a committed HRDPS 2 m temperature field and reads the
 value at one launch. The field is on a rotated grid and packed with JPEG
@@ -73,7 +73,7 @@ The forecast engine imports the same API from `@azohra/meteo.grib` and
 ## Decode your own file
 
 The same steps work on any GRIB2 file once the package is installed from
-npm. List what a file holds before you decode it. One message can carry
+npm. Inspect a file's messages before decoding. One message can contain
 several fields (NCEP sends U and V wind as submessages of one message). The
 template numbers tell you each field's grid geometry and whether it needs a
 JPEG 2000 decoder, which packing 5.40 does. Every ECCC field uses 5.40.

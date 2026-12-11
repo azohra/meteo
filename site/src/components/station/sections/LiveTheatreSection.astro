@@ -6,21 +6,21 @@
 <section class="station-section" id="live-theatre" aria-labelledby="live-theatre-title">
   <h2 id="live-theatre-title">Live detail</h2>
   <p class="station-note">
-    <code>&lt;meteo-compass-fan&gt;</code> draws every sample of the rolling
-    window as a faint arrow aged by tenth, with the newest as the solid
-    needle; a tight fan means steady direction. <code>&lt;meteo-recent-summaries&gt;</code> panels the source's own
-    1-minute and 5-minute step blocks. Both are tinted by the launch
-    window's verdict.
+    <code>&lt;meteo-compass-fan&gt;</code> plots every sample in the rolling window as a faded
+    direction vector, with opacity stepping down by age and the newest reading drawn as a solid
+    needle — a narrow cluster indicates steady wind direction.
+    <code>&lt;meteo-recent-summaries&gt;</code> displays the station's 1-minute and 5-minute
+    rolling averages. Both highlight readings inside the launch direction window.
   </p>
   <div class="station-grid station-grid-roses">
     <div class="station-panel">
-      <h3><code>&lt;meteo-compass-fan&gt;</code>: the ghost fan</h3>
+      <h3><code>&lt;meteo-compass-fan&gt;</code></h3>
       <meteo-compass-fan
         favorable-directions='[{"fromDeg":260,"toDeg":340}]'
         id="live-fan"></meteo-compass-fan>
     </div>
     <div class="station-panel">
-      <h3><code>&lt;meteo-recent-summaries&gt;</code>: the step blocks</h3>
+      <h3><code>&lt;meteo-recent-summaries&gt;</code></h3>
       <meteo-recent-summaries
         favorable-directions='[{"fromDeg":260,"toDeg":340}]'
         id="live-summaries"></meteo-recent-summaries>

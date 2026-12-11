@@ -5,14 +5,12 @@
 ---
 
 <section class="station-section" id="seasons" aria-labelledby="seasons-title">
-  <h2 id="seasons-title">A season, not a window</h2>
+  <h2 id="seasons-title">Seasonal and time-of-day filtering</h2>
   <p class="station-note">
-    Fourteen months of history behind one
-    rose and one typical day; All/Month/Season pick
-    what <code>filterByMonth</code> narrows to (a season is just a
-    fixed three-month group), <code>filterByTimeOfDay</code> narrows
-    further; <code>&lt;meteo-daily-pattern&gt;</code> vector-averages
-    the lot into a day.
+    Fourteen months of samples feed both panels. The controls narrow the wind rose by month or
+    three-month season with <code>filterByMonth</code> and by local clock window with
+    <code>filterByTimeOfDay</code>. <code>&lt;meteo-daily-pattern&gt;</code> vector-averages
+    the full 14-month series by hour of day.
   </p>
   <div class="station-filter-row">
     <div class="station-segmented" role="group" aria-label="Filter">
@@ -59,13 +57,12 @@
   <div class="station-grid station-grid-roses">
     <div class="station-panel">
       <h3>
-        <code>&lt;meteo-wind-rose&gt;</code>: <span id="season-count"></span> of the
-        year&rsquo;s samples
+        <code>&lt;meteo-wind-rose&gt;</code> (<span id="season-count"></span> samples of 14 months)
       </h3>
       <meteo-wind-rose id="season-rose"></meteo-wind-rose>
     </div>
     <div class="station-panel">
-      <h3><code>&lt;meteo-daily-pattern&gt;</code>: the whole 14 months, vector-averaged</h3>
+      <h3><code>&lt;meteo-daily-pattern&gt;</code> (full 14 months, vector-averaged)</h3>
       <meteo-daily-pattern id="station-pattern"></meteo-daily-pattern>
     </div>
   </div>

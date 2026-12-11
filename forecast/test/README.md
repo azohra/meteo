@@ -1,13 +1,16 @@
 # forecast/test
 
-Test files are named for the module they pin: `derive.test.ts` is the
-spec for `src/derive.ts`, `builders/gfs.test.ts` for
-`src/builders/gfs.ts`, `scenario-rng.test.ts` for `src/scenario/rng.ts`,
-and so on. The exceptions are gate files, named for the gate they enforce
-because the file is the gate rather than one module's spec:
-`pipeline-parity.test.ts` (the cross-language derivation fixture) and
-`terrain-regenerate.test.ts` (the `TERRAIN_LIVE=1` regeneration oracle)
-here, with `golden.test.ts` (grib, j2k) and the data-sample contract
-suite (forecast) holding the same role elsewhere in the workspace.
-`helpers/` is shared plumbing vitest never collects; `fixtures/` is
-frozen data, each directory carrying its own provenance README.
+Test files match the source module they cover: `derive.test.ts` tests
+`src/derive.ts`, `builders/gfs.test.ts` tests `src/builders/gfs.ts`,
+`scenario-rng.test.ts` tests `src/scenario/rng.ts`, and so on.
+
+Cross-cutting gate suites are named after the invariant they enforce instead
+of a single module: `pipeline-parity.test.ts` checks derivation parity against
+committed fixtures, and `terrain-regenerate.test.ts` is the `TERRAIN_LIVE=1`
+regeneration oracle. Other workspace packages use the same convention (for
+example `golden.test.ts` in `grib` and `j2k`, and the data-sample contract
+suite here).
+
+`helpers/` contains shared test utilities that Vitest does not collect as test
+files. `fixtures/` stores frozen test data, with a provenance `README.md` in
+each subdirectory.

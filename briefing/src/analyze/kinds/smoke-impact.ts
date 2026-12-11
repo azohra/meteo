@@ -6,52 +6,52 @@ import type { ThermalWindowFinding } from "./thermal-window.js";
 import { round1, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
 
 /**
- * Smoke numbers per local day, republished only: from `hours[].smoke`
- * (source "profile") or a same-site SmokeDocument joined by validAt
- * (source "joined"). Threshold-free: magnitudes and timing, no verdicts,
- * no wstarAdjusted series.
+ * Daily smoke summary from either `hours[].smoke` (`source: "profile"`) or a
+ * same-site `SmokeDocument` joined by `validAt` (`source: "joined"`).
+ * Threshold-free: reports magnitudes and timing without verdicts or adjusted
+ * thermal velocity.
  */
 export type SmokeImpactFinding = SmokeImpactProfileFinding | SmokeImpactJoinedFinding;
 
 interface SmokeImpactBase {
   kind: "smokeImpact";
   day: LocalDayKey;
-  /** The contract's `semantics.smoke` echo — load-bearing: `"radiativelyCoupled"` lift numbers already feel this smoke (a downstream derate would double-count); `"passive"` lift numbers are smoke-blind. */
+  /** Echo of `semantics.smoke`. `"radiativelyCoupled"` means the model's radiation scheme already includes smoke attenuation (do not apply an additional derating); `"passive"` means lift values do not account for smoke. */
   semantics: "radiativelyCoupled" | "passive";
-  /** Day-peak near-surface smoke, µg/m³ — the visibility/health number. */
+  /** Daily peak near-surface smoke concentration in µg/m³. */
   peakSurfaceUgm3: number;
   peakSurfaceAt: CitedInstant;
 }
 
-/** The profile's own smoke blocks: surface concentration plus the model's own published column AOT. */
+/** Smoke summary from the profile's own smoke blocks: surface concentration and column AOT. */
 export interface SmokeImpactProfileFinding extends SmokeImpactBase {
   source: "profile";
-  /** Day-peak published aerosol optical thickness (dimensionless). */
+  /** Daily peak published aerosol optical thickness (dimensionless). */
   peakAot: number;
   peakAotAt: CitedInstant;
-  /** Maxima over the smoke hours inside the day's thermalWindow(s); null when the day has no window or no smoke-carrying hour lands on a window hour. */
+  /** Maxima over smoke hours inside the day's thermal windows, or null when none overlap. */
   duringWindow: { maxSurfaceUgm3: number; maxAot: number } | null;
   evidence: { hours: string[]; surfaceUgm3: number[]; aot: number[] };
 }
 
-/** A joined smoke document beside a smoke-blind profile: the wildfire-attributed surface concentration plus the published column mass — and deliberately no aot (the column is quarantined from derived optics). */
+/** Smoke summary joined from a separate `SmokeDocument` for a profile without built-in smoke. Reports surface concentration and column mass; omits AOT because column mass is not converted into derived optical depth. */
 export interface SmokeImpactJoinedFinding extends SmokeImpactBase {
   source: "joined";
-  /** A joined day is passive by construction: the smoke rides beside a profile whose radiation never saw it. */
+  /** Always `"passive"` because the joined smoke forecast is independent of the profile model's radiation scheme. */
   semantics: "passive";
-  /** Day-peak wildfire-smoke column mass, mg/m² — the document's own published fact, republished as-is. */
+  /** Daily peak wildfire-smoke column mass in mg/m², as published. */
   peakColumnMgm2: number;
   peakColumnAt: CitedInstant;
-  /** The smoke document's own run, beside the envelope's — a stale smoke run must not silently caption a fresh wind run. */
+  /** Model and reference time of the joined smoke run, recorded separately so run age stays visible alongside the wind forecast run. */
   smokeRun: { model: string; referenceTime: string };
-  /** The horizon confession: of the profile hours on this local day, how many the smoke document covered. */
+  /** Number of profile hours on this local day matched by the joined smoke document. */
   coverage: { joinedHours: number; profileHours: number };
-  /** As the profile variant's, with the column standing in for aot. */
+  /** Maxima over smoke hours inside the day's thermal windows, or null when none overlap. */
   duringWindow: { maxSurfaceUgm3: number; maxColumnMgm2: number } | null;
   evidence: { hours: string[]; surfaceUgm3: number[]; columnMgm2: number[] };
 }
 
-/** Three decimals — the contract's precision for aot. */
+/** Rounds to three decimal places (contract precision for AOT). */
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }

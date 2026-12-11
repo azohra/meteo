@@ -34,8 +34,8 @@ const p90 = boundary.p90;
   title="Count contributors before reading a percentile"
   lesson="A percentile block says how many members contributed and how many reached the published column ceiling."
   description={`${declaredMembers} ensemble members contribute to the selected boundary-layer value; ${ceiledMembers} are column-ceiled and ${missing} are absent. The published p10, p50, and p90 are ${metre(p10)}, ${metre(p50)}, and ${metre(p90)} metres.`}
-  caption="Counts and percentile values come directly from the validated ensemble scenario. @azohra/meteo.briefing/analyze supplies the declared membership context; absent member values stay absent."
-  units="member counts · altitude m ASL"
+  caption="Counts and percentiles come directly from the ensemble profile; absent member values are excluded rather than replaced with zero."
+  units="member counts · altitude m MSL"
   {scenario}
 >
   <div class="accounting-flow">

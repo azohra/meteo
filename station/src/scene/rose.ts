@@ -65,10 +65,13 @@ export function windRoseScene(
   const halfWidthDeg = (360 / sectorCount / 2) * ROSE_PETAL_FILL;
   const [ringLabelX, ringLabelY] = rosePolar(135, ROSE_MAX_RADIUS);
   const favorable = favorableDirections != null && favorableDirections.length > 0;
-  const baseLabel = stationName != null ? words.aria.rose(stationName) : words.aria.roseGeneric;
+  const baseLabel =
+    stationName != null && stationName.trim() !== ""
+      ? words.aria.rose(stationName)
+      : words.aria.roseGeneric;
   const roseLabel =
     favorable && favorableDirections != null
-      ? `${baseLabel} ${words.aria.roseFavorable(
+      ? `${baseLabel}. ${words.aria.roseFavorable(
           favorableDirections
             .map(
               (sector) =>

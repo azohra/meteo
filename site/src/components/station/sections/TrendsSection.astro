@@ -1,16 +1,16 @@
 <section class="station-section" id="trends" aria-labelledby="trends-title">
-  <h2 id="trends-title">Trends</h2>
+  <h2 id="trends-title">Temperature and pressure trends</h2>
   <p class="station-note">
-    Temperature and sea-level pressure over the window; the
-    20-minute dropout breaks both traces, never interpolated over.
+    Six-hour temperature and sea-level pressure series for Launch Ridge. The 20-minute
+    telemetry gap leaves a break in both traces rather than interpolating across missing data.
   </p>
   <div class="station-grid station-grid-charts">
     <div class="station-panel">
-      <h3>Temperature: Launch Ridge</h3>
+      <h3>Temperature (Launch Ridge)</h3>
       <meteo-trend-chart series="temperature" station-id="launch-ridge"></meteo-trend-chart>
     </div>
     <div class="station-panel">
-      <h3>Pressure: Launch Ridge</h3>
+      <h3>Sea-level pressure (Launch Ridge)</h3>
       <meteo-trend-chart series="pressure" station-id="launch-ridge"></meteo-trend-chart>
     </div>
   </div>

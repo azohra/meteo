@@ -4,10 +4,9 @@ description: "The capability flags each adapter declares, and which display surf
 ---
 
 Every station on the wire declares its
-[capabilities](/docs/station/wire-contract/), and the display surfaces
-render from that declaration alone. A station without a capability gets a
-shorter page with no placeholder data in it. This page maps your hardware
-to what appears on screen.
+[capabilities](/docs/station/wire-contract/), and components render from that
+declaration alone. Missing capabilities omit their panels rather than showing
+placeholder data.
 
 ## What each vendor declares
 
@@ -18,27 +17,25 @@ to what appears on screen.
 | [Campbell](/docs/station/adapters/campbell/) | yes | yes | no | **yes** | no | no | no |
 | [Ecowitt](/docs/station/adapters/ecowitt/) | yes | yes | yes | **no** | no | if configured | no |
 
-A [custom adapter](/docs/station/adapters/) declares its own row.
+A [custom adapter](/docs/station/adapters/) declares its own capabilities.
 
 ## What each capability turns on
 
 | Capability | With it | Without it |
 |---|---|---|
-| `history` | `WindHistoryChart`, `TrendChart`, the sparkline, the daily pattern | The two charts return `hidden`, so the card renders no chart at all rather than an empty one. The sparkline needs at least two history points. The daily pattern has nothing to aggregate |
-| `live` | The `/live` SSE stream, `useStationLive` / `createStationLiveStore`, and `WindSampleStrip` | `/live?station=` answers **404**. The live hooks never connect. The sample strip has no input |
-| `conditions` | The air matrix's columns, pressure and conditions readouts | The station contributes no column, and the readouts stay absent |
-| `temperature` | Temperature readouts and the temperature trend series | Absent |
-| `gustLull` | Gust and lull flanks on strips and current readouts | Absent |
-| `battery` | The wire document's telemetry block | No display surface reads it today. It travels for your own consumers |
-| `recentSummaries` | The wire's pre-digested step blocks (WindNerd: ten 1-minute and twelve 5-minute steps), refreshed by the live stream's `summaries` frames and drawn by `RecentSummaries` / `<meteo-recent-summaries>` | The panels render nothing. The blocks can't be derived client-side, because the samples ring covers only ~10 minutes |
+| `history` | `WindHistoryChart`, `TrendChart`, `Sparkline`, `DailyPattern` | Charts return hidden so `StationCard` omits the chart slot instead of drawing an empty frame; `Sparkline` requires at least two points and `DailyPattern` has nothing to aggregate |
+| `live` | `/live` SSE stream, `useStationLive` / `createStationLiveStore`, `WindSampleStrip`, `CompassFan` | `/live?station=` returns **404**, live hooks stay disconnected, and live-only components have no input |
+| `conditions` | `AirMatrix` columns, pressure and extended air readouts | Station adds no column and readouts stay hidden |
+| `temperature` | Temperature readouts and temperature trend series | Hidden |
+| `gustLull` | Gust and lull flanks on strips and current readouts | Hidden |
+| `battery` | `telemetry.batteryVoltage` on the wire | No built-in component reads it today; exposed for custom consumers |
+| `recentSummaries` | Source-maintained rolling step blocks (WindNerd: ten 1-minute and twelve 5-minute steps), updated by live `summaries` frames and rendered by `RecentSummaries` / `<meteo-recent-summaries>` | Component renders nothing; clients cannot derive these from the ~10-minute sample ring |
 
-Two of these affect how you plan a page.
+## Layout notes
 
-The card in the docs' figures shows a history chart. If your station
-declares `history: false` (Tempest, Ecowitt), your `StationCard` renders
-the dial and readouts with no chart, as declared. Pair a history-less
-station with one that has history, or accept the shorter card.
-
-Only WindNerd declares `live` today. The streaming APIs apply per station,
-so it is safe to leave them wired for a mixed fleet. A Tempest-only or
-Ecowitt-only page should not reach for `useStationLive`.
+- **Stations without `history` (Tempest, Ecowitt):** `StationCard` renders the
+  dial and readouts without a chart panel. Pair them with a history-capable
+  station if you want a full-width card, or plan for the compact layout.
+- **Stations without `live`:** Only WindNerd declares `live` today. Live
+  streaming applies per station, so mixed fleets can enable it selectively;
+  Tempest-only or Ecowitt-only pages should not call `useStationLive`.

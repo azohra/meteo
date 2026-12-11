@@ -1,35 +1,33 @@
 import { p50 } from "../../derive/ensemble.js";
 import type { Context } from "./shared.js";
 
-/** One entry in the dataCaveats honesty layer — all threshold-free. */
+/** Threshold-free caveat describing missing data, null derived hours, step cadence, or timezone fallback. */
 export type DataCaveat =
   | {
-      /** Quantity families never published in this document — absence means "not published", never zero; the `"smoke"` token means no smoke block and no joined smoke statement, so no finding in the analysis accounts for smoke. */
+      /** Fields never published in this document (absent means unpublished, not zero). `"smoke"` indicates neither profile smoke data nor a joined smoke document matched, so findings do not account for smoke. */
       caveat: "absentQuantities";
       quantities: string[];
     }
   | {
-      /** Hours where a derived nullable series is null — a real forecast of "none", not a gap. */
+      /** Count of hours where a nullable derived series is null (indicating no lift or boundary layer, not missing data). */
       caveat: "derivedNullHours";
       quantity: "usableLiftTopM" | "boundaryLayerTopM";
       hoursNull: number;
       ofHours: number;
     }
   | {
-      /** Multi-hour steps: timing finer than the cadence is interpolation, not forecast; `stepHours` is the document's widest adjacent gap. */
+      /** Present when the forecast cadence exceeds 1 hour; `stepHours` is the widest gap between adjacent forecast hours. */
       caveat: "stepCadence";
       stepHours: number;
     }
   | {
-      /** The document declares no site.timeZone and no override was given,
-       * so every local field in this analysis reads in UTC. */
+      /** Present when neither `site.timeZone` nor an option override was provided, so local fields are formatted in UTC. */
       caveat: "timesAreUtc";
     };
 
 /**
- * What this document cannot say: quantity families it never publishes,
- * derived-null hours, cadence-interpolation notes. Threshold-free by
- * definition — these are declarations, not judgments.
+ * Threshold-free summary of unpublished fields, null derived hours,
+ * multi-hour cadence, and UTC timezone fallback for this document.
  */
 export interface DataCaveatsFinding {
   kind: "dataCaveats";
@@ -39,7 +37,7 @@ export interface DataCaveatsFinding {
 export function findDataCaveats(
   context: Context,
   timeZoneSource: "document" | "override" | "utcFallback",
-  /** Whether any smokeImpact finding was emitted — a supplied smoke document that never matches still leaves the analysis smoke-blind. */
+  /** True if at least one `smokeImpact` finding was emitted; an unmatched smoke document still records `"smoke"` as absent. */
   smokeStated: boolean,
 ): DataCaveatsFinding {
   const { profile } = context;

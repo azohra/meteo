@@ -3,11 +3,10 @@ title: Getting started
 description: Install @azohra/meteo.station, serve your stations as one feed, and render a live station card on your page.
 ---
 
-This page takes you from a weather station and a website to a live wind
-card on that website. You mount a feed handler on your server, check that
-it answers, then render components against it. [Adapters](/docs/station/adapters/),
+Mount a feed handler on your server, verify its responses, and render live
+station components against it. [Adapters](/docs/station/adapters/),
 [theming](/docs/station/theming/), [React](/docs/station/react/), and the
-[wire contract](/docs/station/wire-contract/) all build on these steps.
+[wire contract](/docs/station/wire-contract/) build on these four steps.
 
 ## 1. Install the package
 
@@ -17,14 +16,14 @@ pnpm add @azohra/meteo.station
 
 ## 2. Mount the feed handler
 
-List your stations and create a handler. Each entry names its vendor, and
-the matching [adapter](/docs/station/adapters/) reads that hardware and
-converts its readings to the wire contract.
+List your stations and create a handler. Each entry selects a vendor
+[adapter](/docs/station/adapters/) that normalizes that hardware into the wire
+contract.
 
 ```ts
 import { createStationFeedHandler } from "@azohra/meteo.station/server";
 
-// Every station below is fictional — substitute your own identifiers.
+// Fictional stations — substitute your own identifiers.
 const handler = createStationFeedHandler({
   stations: [
     { vendor: "windnerd", id: "bluff", name: "Bluff Launch",
@@ -43,15 +42,14 @@ const handler = createStationFeedHandler({
   cors: true,
 });
 
-// Mount anywhere that speaks web-standard Request/Response — Node 22+,
-// workers, Deno, or a framework route. Routing is by pathname suffix, so
-// this page mounts everything under /api/wind — the same MOUNT BASE every
-// render example below passes.
-export default { fetch: handler }; // e.g. a Cloudflare worker
+// Mount on any runtime with web-standard Request/Response (Node 22+,
+// Cloudflare Workers, Deno, or a framework route). Routing matches by
+// pathname suffix; the examples below mount the handler at /api/wind.
+export default { fetch: handler }; // e.g. a Cloudflare Worker
 ```
 
-Each vendor's page lists every field its entry takes and the quirks its
-adapter handles: [WindNerd](/docs/station/adapters/windnerd/),
+See each vendor reference for config options and adapter quirks:
+[WindNerd](/docs/station/adapters/windnerd/),
 [Tempest](/docs/station/adapters/tempest/),
 [Campbell](/docs/station/adapters/campbell/), and
 [Ecowitt](/docs/station/adapters/ecowitt/).
@@ -59,14 +57,13 @@ adapter handles: [WindNerd](/docs/station/adapters/windnerd/),
 ## 3. Check that the feed answers
 
 ```sh
-curl 'https://your.host/api/wind/feed'               # every station + history
-curl 'https://your.host/api/wind/feed?hours=2'       # narrower window (≤ the ceiling)
+curl 'https://your.host/api/wind/feed'                   # every station + history
+curl 'https://your.host/api/wind/feed?hours=2'           # narrower window (≤ maxHistoryHours)
 curl 'https://your.host/api/wind/current?station=summit' # one station, reading only
 ```
 
-`/feed` returns a `StationFeed`. It holds every configured station in one
-document, whether or not that station's upstream answered. In this
-abbreviated example, `…` marks omitted fields; the field names are real.
+`/feed` returns a `StationFeed` containing every configured station, whether
+its upstream responded or not (`…` marks omitted fields):
 
 ```json
 {
@@ -87,13 +84,12 @@ abbreviated example, `…` marks omitted fields; the field names are real.
 }
 ```
 
-The `meadow` entry shows a failed upstream. The station keeps its place in
-the feed with `"status": "unavailable"` and a machine-readable `reason`, and
-the other stations are unaffected.
+When an upstream fails (`meadow` above), that entry stays in the feed with
+`"status": "unavailable"` and a machine-readable `reason`, leaving the other
+stations unaffected.
 
-`?hours=2` returns the same shape with `history` cut to the last two hours.
-`/current` returns a `StationCurrent`, which holds one station's reading and
-a null `history`:
+`?hours=2` narrows `history` to the last two hours. `/current` returns a
+`StationCurrent` with one station's latest reading and `history: null`:
 
 ```json
 {
@@ -106,26 +102,26 @@ a null `history`:
 }
 ```
 
-A third route, `/live`, streams raw samples for stations that declare the
-`live` capability. [What your hardware shows](/docs/station/what-your-hardware-shows/)
-lists which vendors have it. The [wire contract](/docs/station/wire-contract/)
-describes every field, and `station/schema/` holds annotated examples.
+Stations that declare the `live` capability also expose `/live` for streaming
+raw samples ([What your hardware shows](/docs/station/what-your-hardware-shows/)).
+The [wire contract](/docs/station/wire-contract/) documents every field, and
+`station/schema/` contains annotated examples.
 
 ## 4. Render a station card
 
-Import the default styles and the React components, poll the handler's
-mount base, and render the card and table inside a provider:
+Import the default stylesheet and React components, poll the handler's mount
+base, and render inside `StationFeedProvider`:
 
 ```tsx
-import "@azohra/meteo.station/styles.css"; // the default skin (an intentional side effect)
+import "@azohra/meteo.station/styles.css"; // loads the default stylesheet
 import {
   StationFeedProvider, useStation, StationCard, StationTable,
 } from "@azohra/meteo.station/react";
 
 function LiveWind() {
-  // The argument is the MOUNT BASE — where the handler is mounted. The hook
-  // polls `${base}/feed` AND `${base}/current?station=summit`, folds the
-  // fast reading into the full feed, and applies the freshness clock rule.
+  // Pass the handler's mount base. useStation polls `${base}/feed` and
+  // `${base}/current?station=summit`, merges the faster reading into the
+  // feed, and applies the freshness clock rule.
   const { feed, receivedAtMs } = useStation("/api/wind", "summit", {
     fetchInit: { cache: "no-store" },
   });
@@ -135,41 +131,36 @@ function LiveWind() {
       <StationFeedProvider
         feed={feed}
         receivedAtMs={receivedAtMs}
-        thresholds={{ unit: "kmh", values: [12, 20, 28] }} // your wind vocabulary
-        unit="knots"                                       // what the numbers wear
+        thresholds={{ unit: "kmh", values: [12, 20, 28] }} // speed-band cutoffs
+        unit="knots"                                       // display unit
       >
-        <StationCard />     {/* the feed's primary station, provider-fed */}
-        <StationTable />  {/* the whole fleet, no props re-threaded */}
+        <StationCard />  {/* primary station from the provider */}
+        <StationTable /> {/* all stations from the provider */}
       </StationFeedProvider>
     </div>
   );
 }
 ```
 
-You should see a card for the primary station and a table of every station
-in the feed:
+This renders a card for the primary station and a table of every station in
+the feed:
 
 ![The station card for a synthetic station, Launch Ridge, with a wind dial beside a six-hour wind history chart.](figures/hero-light.svg)
 
-The history chart appears only for a station that declares `history`.
-WindNerd and Campbell do. Tempest and Ecowitt serve only the latest
-reading, so their cards show the dial and readouts without a chart.
-[What your hardware shows](/docs/station/what-your-hardware-shows/) maps
-each capability to the components that use it.
+Only stations that declare `history` (WindNerd and Campbell) render the
+history chart; Tempest and Ecowitt render the dial and readouts without a
+chart. [What your hardware shows](/docs/station/what-your-hardware-shows/)
+maps every capability to the surfaces it enables.
 
-`useStation` polls the feed and adds a lighter `/current` poll for the
-station you name. `useStationFeed(url)` polls the feed alone. Hooks,
-composition, and seeding the provider during server-side rendering are
-covered in
-[React](/docs/station/react/), and the tokens behind the default styles are
-in [Theming](/docs/station/theming/).
+`useStation` combines the full `/feed` poll with a faster `/current` poll for
+one station; `useStationFeed(url)` polls `/feed` alone. See
+[React](/docs/station/react/) for hooks, composition, and SSR seeding, and
+[Theming](/docs/station/theming/) for design tokens.
 
 ### Without React
 
-The [custom-elements binding](/docs/station/elements/) renders the same
-page with one module script and plain markup. `<meteo-station-feed>` polls
-the same endpoints through the same stores, and its children render the
-same DOM as the React components:
+The [custom-elements binding](/docs/station/elements/) renders identical DOM
+with plain HTML and one module import:
 
 ```html
 <script type="module">import "@azohra/meteo.station/elements/register";</script>
@@ -181,17 +172,16 @@ same DOM as the React components:
 
 ## Handler options
 
-`maxHistoryHours` defaults to 6. It sets both the default history window
-and the largest value `?hours=` accepts; the range and rejection rules are
-in [the HTTP protocol](/docs/station/wire-contract/#the-http-protocol).
-
-Routes match by pathname suffix by default. When several handlers are
-mounted side by side, pass `basePath: "/api/wind"` to match exact routes
-(`/api/wind/feed`, `/api/wind/current`) instead.
-
-Responses carry `Cache-Control` and a weak `ETag`, so a client revalidating
-an unchanged feed gets a 304. [The HTTP protocol](/docs/station/wire-contract/#the-http-protocol)
-explains how both are derived. To set your own caching for a CDN:
+- **`maxHistoryHours`** (default `6`) sets both the default history window and
+  the maximum accepted `?hours=` value
+  ([HTTP protocol](/docs/station/wire-contract/#the-http-protocol)).
+- **`basePath`** switches routing from pathname-suffix matching to exact
+  matching (e.g. `basePath: "/api/wind"` matches `/api/wind/feed` and
+  `/api/wind/current` only), useful when mounting multiple handlers side by
+  side.
+- **`cacheControl`** overrides the default `Cache-Control` header derived from
+  upstream TTLs (responses also emit a weak `ETag` for 304 revalidation; see
+  [the HTTP protocol](/docs/station/wire-contract/#the-http-protocol)):
 
 <!-- meteo-doc-fence: ignore — a handler-option fragment, not a standalone module -->
 ```ts
@@ -201,25 +191,23 @@ cacheControl: (route, maxAge) =>
 
 ### Load stations at request time
 
-`stations` can also be a function, such as a database or KV read. The
-handler calls it once each time it assembles a document, passing the
-`Request` when there is one:
+`stations` can be a function (such as a database or KV lookup). The handler
+calls it once per assembled document, passing the `Request` when present:
 
 <!-- meteo-doc-fence: ignore — one-line sketch; readStationsFromDb is the reader's own -->
 ```ts
 createStationFeedHandler({ stations: async (request) => readStationsFromDb(request) });
 ```
 
-A station whose config fails validation, or repeats another station's id,
-becomes `unavailable` with reason `not_configured`, and the zod issues are
-logged. A bad row never makes the feed return a 500. A static array gets
-the same check once, when the handler is created; it logs a warning and
-does not throw.
+A station entry that fails validation or duplicates an `id` degrades to
+`unavailable` (`not_configured`) and logs its zod issues rather than returning
+500. Static arrays run the same check once at handler creation, logging a
+warning without throwing.
 
 ### Call the data layer directly
 
-The handler is a thin HTTP wrapper. Cron jobs, static builds, and framework
-loaders can call the functions beneath it:
+Cron jobs, static builds, and framework loaders can call the server loaders
+without HTTP:
 
 <!-- meteo-doc-fence: ignore — `stations` is the config array from the mount example above -->
 ```ts
@@ -229,18 +217,17 @@ const feed = await loadStationFeed({ stations, historyHours: 3 });             /
 const current = await loadStationCurrent({ stations, stationId: "summit" });   // StationCurrent
 ```
 
-Both set `servedAt` and `schemaVersion`, and both contain failures the same
-way the handler does: an adapter that throws marks its own station
-unavailable and leaves the rest of the document intact.
+Both set `servedAt` and `schemaVersion` and contain adapter failures the same
+way the handler does.
 
 ## Where next
 
-| If you want to | Read |
+| Task | Page |
 |---|---|
-| Configure your vendor's station entry | Your vendor's page under [Adapters](/docs/station/adapters/) |
-| Find out why a station has no chart or column | [What your hardware shows](/docs/station/what-your-hardware-shows/) |
-| Build layouts beyond the card and table | [React](/docs/station/react/), or [custom elements](/docs/station/elements/) without a framework |
-| Match your site's colours | [Theming](/docs/station/theming/) |
-| Pull a season of WindNerd records at coarse record resolution | [Direct-adapter options](/docs/station/adapters/windnerd/#direct-adapter-options) |
-| Slice history yourself | [Client data](/docs/station/client-data/#slicing-history) |
-| See exactly what the handler sends | [Wire contract](/docs/station/wire-contract/) |
+| Configure a vendor station entry | [Adapters](/docs/station/adapters/) |
+| Check which components your hardware supports | [What your hardware shows](/docs/station/what-your-hardware-shows/) |
+| Build custom layouts beyond the card and table | [React](/docs/station/react/) or [Custom elements](/docs/station/elements/) |
+| Match your site's palette | [Theming](/docs/station/theming/) |
+| Pull a season of WindNerd records at coarse resolution | [Direct-adapter options](/docs/station/adapters/windnerd/#direct-adapter-options) |
+| Slice history client-side | [Client data](/docs/station/client-data/#slicing-history) |
+| Inspect the exact JSON shapes and HTTP rules | [Wire contract](/docs/station/wire-contract/) |

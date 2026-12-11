@@ -86,7 +86,7 @@ export function analyzeForecast(
     for (const extension of options.extensions) {
       if (names.has(extension.name)) {
         throw new Error(
-          `analyzeForecast: duplicate extension name (${extension.name}) — entries are keyed by name, so each extension in one call needs its own`,
+          `analyzeForecast: duplicate extension name (${extension.name}); each extension must have a unique name.`,
         );
       }
       names.add(extension.name);

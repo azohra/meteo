@@ -7,12 +7,13 @@ import ModelDisagreementLab from "../../site/src/components/labs/ModelDisagreeme
 import CapabilityMatrix from "../../site/src/components/docs/CapabilityMatrix.astro";
 import ModelHorizonChart from "../../site/src/components/docs/ModelHorizonChart.astro";
 
-Nine deterministic models publish through the same profile contract with different resolutions,
-lead times, pressure levels, optional capabilities, and field semantics. Two ensembles publish
-beside them, and [Ensemble values](/docs/briefing/ensemble-values/) covers their shape. Choose by
-lead time and required detail, then use disagreement between models to locate sensitivity in the day.
+Nine deterministic models publish through the same profile contract with
+different resolutions, lead times, pressure levels, and capabilities. Two
+ensembles publish beside them ([Ensemble values](/docs/briefing/ensemble-values/)).
+Choose models by lead time and required terrain detail, then compare them to
+spot where a day's forecast is sensitive.
 
-The slug in the first column is the string `--model` takes.
+Pass the slug in the first column to `--model`:
 
 | Slug | Grid | New run every | Horizon | Note |
 | --- | ---: | ---: | ---: | --- |
@@ -26,14 +27,13 @@ The slug in the first column is the string `--model` takes.
 | `gdps` | 15 km | 12 h | 240 h | |
 | `gfs` | 25 km | 6 h | 384 h | |
 
-The catalogue (`models.json`, shipped in the package and read as the
-[model catalogue document](/docs/briefing/catalogue/)) is the authority
-behind every cell; per-model publication times and transfer costs are in the
+`models.json` ([model catalogue](/docs/briefing/catalogue/)) is the authority
+for these fields; per-model publication times and transfer costs are in the
 [feed reference](/docs/forecast/forecast-model-feeds/).
 
 <ModelHorizonChart />
 
-## Choose by lead time and required terrain detail
+## Lead time and terrain detail
 
 | Question | Begin with | Then compare |
 | --- | --- | --- |
@@ -42,54 +42,55 @@ behind every cell; per-model publication times and transfer costs are in the
 | Is the weekend worth protecting? | RDPS, NAM 12 km, RRFS, GDPS | GFS trend |
 | Is next week worth watching? | GDPS / GFS | wait for shorter-range guidance |
 
-Both NAM entries carry a declared `sunset` in the catalogue (successor `rrfs`), so weigh that
-date before building anything durable on them. The
-[feed reference](/docs/forecast/forecast-model-feeds/) records the lifecycle details, and
-[adopting a retiring model](/logbook/adopting-a-retiring-model/) is the
-case study behind the `sunset` declaration.
+Both NAM entries declare a `sunset` in `models.json` (successor `rrfs`); check
+the [feed reference](/docs/forecast/forecast-model-feeds/) and
+[adopting a retiring model](/logbook/adopting-a-retiring-model/) before
+building durable workflows on them.
 
-A global model can identify a ridge or trough many days out. It cannot resolve the launch cycle on a
-particular mountain face. Use long-range guidance to decide where to pay attention. Do not use it to choose an hour.
+Global models resolve synoptic ridges and troughs days ahead, not local
+thermal timing on a single ridge — use them to flag promising windows, not to
+pick a launch hour.
 
-## Grid resolution controls terrain and local detail
+## Grid resolution
 
-Each grid cell averages terrain and atmosphere across its footprint. A finer grid can place model
-terrain elevation closer to a launch and represent smaller weather features. A coarser grid describes
-the regional setup. Neither resolution guarantees the right answer.
+Every grid cell averages terrain and atmosphere across its footprint. Finer
+grids place model terrain closer to launch and resolve smaller features, while
+coarser grids capture the broader synoptic pattern; neither guarantees
+accuracy.
 
-Model terrain elevation changes pressure-level filtering and every height derived from the surface
-parcel. The [Meteogram derivations](/docs/forecast/derivation-science/) define that dependency. Current
-grid spacing, domains, and verified model terrain elevations belong in the
-[forecast model feed reference](/docs/forecast/forecast-model-feeds/).
+Model terrain elevation feeds directly into pressure-level filtering and
+surface-parcel heights ([Meteogram derivations](/docs/forecast/derivation-science/)).
+Grid spacing, domains, and measured model terrain offsets are recorded in the
+[feed reference](/docs/forecast/forecast-model-feeds/).
 
-## Time steps and pressure levels limit chart detail
+## Time steps and vertical levels
 
-Some Meteograms contain hourly columns; others contain three-hourly columns. Their curves may look
-equally continuous, but the three-hourly charts carry fewer observations of the model state. A narrow
-peak between three-hour steps is interpolation and does not add a forecast sample.
+Hourly and three-hourly Meteograms can look equally smooth on screen, but a
+three-hourly curve interpolates between far fewer model samples and cannot
+resolve narrow peaks between steps.
 
-Vertical sampling imposes the same limit. Missing or widely spaced pressure levels reduce the detail
-available for lapse rate, wind shear, parcel crossings, and cloud layers. Compare the structure and
-sample positions behind a line before treating two smooth traces as equivalent evidence.
+Vertical sampling imposes the same limit: fewer or wider-spaced pressure
+levels reduce detail in lapse rates, wind shear, parcel crossings, and cloud
+layers. Check each model's declared step interval and pressure levels before
+treating two curves as equivalent evidence.
 
 <CapabilityMatrix />
 
-## Use model disagreement to locate forecast sensitivity
+## Reading model disagreement
 
-Similar traces support the conclusion that the large-scale setup is straightforward. Separated traces
-identify sensitivity to timing, moisture, initialization, terrain, or model physics. A majority of models
-is not automatically correct. Related systems can share errors, and a coarse model can reach the right
-answer for the wrong local reason.
+Close agreement across models suggests a straightforward synoptic setup;
+divergence highlights sensitivity to timing, moisture, initialization,
+terrain, or physics. Consensus is not proof — related models can share
+biases, and a coarse model can match locally for the wrong reason.
 
-Use the comparison to locate the split.
-
-| Pattern | First suspect |
+| Divergence pattern | First suspect |
 | --- | --- |
-| early timing split | boundary-layer development |
-| persistent vertical offset | model terrain elevation or moisture |
-| late-day fan | cloud development or collapsing surface heat |
+| Early timing split | Boundary-layer development |
+| Persistent vertical offset | Model terrain elevation or moisture |
+| Late-day fan | Cloud development or collapsing surface heat |
 
-The interactive timing comparison shifts development timing while holding its shape steady. Use the
-shared hour lens to expose the displacement, then inspect each model's published profile.
+The interactive comparison below shifts development timing while holding shape
+fixed; move the shared hour lens to see the displacement, then inspect each
+model's published profile.
 
 <ModelDisagreementLab />

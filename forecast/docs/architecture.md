@@ -17,29 +17,27 @@ Inside the builder stage, each step belongs to one module.
 
 | Area | Repository home | Responsibility |
 | --- | --- | --- |
-| CLI and scoped paths | `forecast/src/cli.ts`, `forecast/src/config.ts` | Select model(s), validate site and output paths, cap forecast steps (`--max-steps` caps every model, GOES granules included), and dispatch safely. Configuration is passed explicitly and is not held in ambient state |
-| Site catalogue | `sites.ts` | Load the versioned, identity-only site envelope and reject shapes the loader does not speak |
-| Provider transport plumbing | `providers/transport.ts` | One User-Agent, one request timeout, and the download telemetry that manifests publish |
-| Provider clients | `providers/datamart.ts`, `providers/noaa.ts`, and the workspace's `@azohra/meteo.grib` decoder | Fetch, range-read, decode, sample, and account for transport work |
-| Published-dataset reads | `dataset.ts` | Read what is already published (public HTTPS via `METEO_DATA_BASE`, or the bucket directly when upload credentials are present) to gate rebuilds and seed history |
-| Builder registry | `builders/registry.ts` | Maps each catalogued model slug to an options-only build entry, in exact model-catalogue order. Each factory imports its builder module (dynamic `import()`) only when a build runs |
-| Builder helpers | `builders/common.ts` | The code every build uses the same way: forecast-slot timestamps, the bounded fetch pool, and source-hour and level skeletons |
-| Builders | `builders/*.ts` | Verify run completeness, request declared fields, preserve absence, and assemble source hours |
-| Shared field science | `sentinel.ts`, and the moisture functions imported from `@azohra/meteo.briefing/derive` | Inverse-Magnus dew-point depression for models that publish only RH, and masking of ECCC's "not computed" CAPE/CIN sentinels |
-| Derivation | `derive.ts` | Produce published profile blocks and model-dependent derived values. The usable-lift derivation is imported from `@azohra/meteo.briefing/derive` and stored at the 1 m/s sink |
-| Ensemble aggregation | `ensemble.ts` | Aggregate member profiles, including circular wind and censored counts |
-| Publication | `publish.ts` | Round contract fields, write JSON, append gzip history, and build the run index |
-| History mechanics | `history.ts` | Split gzip members and recompute each month's [sidecar byte-offset index](/docs/briefing/history-archives/#the-sidecar-index) after every append |
-| Site context | `terrain.ts` | One-shot `site-context.json` enrichment (elevation, slope/aspect, relief, land cover). The geospatial stack loads only when the `terrain` command runs |
-| Teaching scenarios | `scenario/` | Generate fixed inputs through the same derivation authority. This is source-checkout tooling and is not part of the engine surface |
+| CLI and scoped paths | `forecast/src/cli.ts`, `forecast/src/config.ts` | Select model(s), validate site and output paths, cap steps (`--max-steps` applies to every model, GOES granules included), and dispatch with explicit configuration rather than ambient state |
+| Site catalogue | `sites.ts` | Load the versioned, identity-only `sites.json` envelope and reject unknown fields or unsupported schema versions |
+| Provider transport plumbing | `providers/transport.ts` | Shared User-Agent, request timeout, backoff, and download telemetry recorded in manifests |
+| Provider clients | `providers/datamart.ts`, `providers/noaa.ts`, and `@azohra/meteo.grib` | Fetch, byte-range read, decode, sample sites, and record transport counters |
+| Published-dataset reads | `dataset.ts` | Read published manifests and history (over HTTPS via `METEO_DATA_BASE`, or S3 directly when credentials are set) to skip current runs and seed history appends |
+| Builder registry | `builders/registry.ts` | Maps each catalogued model slug to an options-only entry in `models.json` order, dynamically importing each builder only when invoked |
+| Builder helpers | `builders/common.ts` | Shared forecast-slot timestamps, bounded concurrency pool, and source-hour/level skeletons |
+| Builders | `builders/*.ts` | Probe run completeness, fetch declared fields, preserve absence, and assemble source hours |
+| Shared field science | `sentinel.ts` and moisture helpers from `@azohra/meteo.briefing/derive` | Inverse-Magnus dew-point depression for RH-only feeds, and masking of ECCC CAPE/CIN sentinels |
+| Derivation | `derive.ts` | Compute published profile blocks and model-dependent derived values, calling `usableLiftTopM` from `@azohra/meteo.briefing/derive` at 1 m/s sink |
+| Ensemble aggregation | `ensemble.ts` | Aggregate per-member profiles into percentiles, including circular wind and censored-member counts |
+| Publication | `publish.ts` | Round contract fields, write JSON, append gzip history, and build `runs.json` |
+| History mechanics | `history.ts` | Split gzip members and recompute each month's [sidecar byte-offset index](/docs/briefing/history-archives/#the-sidecar-index) on every append |
+| Site context | `terrain.ts` | One-shot `site-context.json` measurement (elevation, slope/aspect, relief, land cover); geospatial dependencies load only when `terrain` runs |
+| Teaching scenarios | `scenario/` | Generate deterministic fixture profiles through the same derivation code (source-checkout tooling only, not part of the CLI surface) |
 
 ## Authority boundary
 
-The [project overview](/docs/#who-owns-each-value) defines which quantities
-the forecast engine owns and which belong to `@azohra/meteo.briefing`,
-including the one parameterized exception. The
-[Meteogram derivations](/docs/forecast/derivation-science/) define the
-engine's equations, constants, fallbacks, and renderer-only transformations.
-
-The [builder contract](/docs/forecast/builder-contract/) defines the required
-inputs, validation, and publication behaviour for model modules.
+The [project overview](/docs/#who-owns-each-value) divides value ownership
+between `@azohra/meteo.forecast` and `@azohra/meteo.briefing`.
+[Meteogram derivations](/docs/forecast/derivation-science/) document the
+equations, constants, fallbacks, and renderer-side transforms, and the
+[builder contract](/docs/forecast/builder-contract/) specifies the invariants
+every model module must preserve.

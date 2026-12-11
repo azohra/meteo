@@ -15,23 +15,22 @@ const windowWords = scene.rows.map((row) => {
 
 <section class="bf-board" aria-labelledby="briefing-board-title">
   <div class="bf-board-inner section-inner">
-    <h2 id="briefing-board-title">Every model on one clock</h2>
+    <h2 id="briefing-board-title">Multi-model compare board</h2>
     <p class="bf-section-lede">
-      The compare board draws every model's day on one shared time axis.
-      Each row shows the thermal window as a bar, with the hours past your
-      wind ceilings marked beneath it and cap break and rain onset at their
-      hours. The launch, aloft, top, and storm numbers sit beside the row.
-      Timing differences line up down the column. Where a model cannot
-      state a value, the board shows a dash instead of a blank. <a href="/docs/briefing/compare-board/">Compare board</a> documents
-      the scene and its SVG serializer.
+      The compare board aligns each model on a shared local time axis, plotting thermal
+      windows as bars with wind exceedances below and cap-break or rain markers at their
+      forecast hours. Launch wind, aloft wind, lift top, and storm summaries appear beside
+      each row; unavailable values render as a dash rather than a blank cell. See the
+      <a href="/docs/briefing/compare-board/">compare board reference</a> for the scene graph
+      and SVG serializer.
     </p>
 
     <Figure
       id="briefing-board-figure"
-      title="Two development timings, one axis"
+      title="Comparing two timings on one axis"
       lesson={earlier.lesson}
       description={`Compare board with two model rows on a shared ${String(scene.axis.dayStartHour).padStart(2, "0")}:00–${scene.axis.dayEndHour}:00 local axis; each row draws its thermal window as a bar with launch, gust, aloft, top, and storms cells beside it.`}
-      caption={`Read down the column: ${windowWords.join(" against ")}, the same development two hours apart.`}
+      caption={`Both rows share one time axis: ${windowWords.join(" vs. ")}, two hours apart.`}
       units="time local · winds m/s · altitude m MSL"
       scenario={earlier}
       headingLevel="h3"

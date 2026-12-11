@@ -22,7 +22,7 @@ const hourLabel = (i: number) =>
     minute: "2-digit",
     timeZone: scenario.timeZone,
   });
-const metres = (m: number) => `${Math.round(m).toLocaleString("en-US")} m`;
+const metres = (m: number) => `${Math.round(m).toLocaleString("en-CA")} m`;
 /* The convective-cycle scenario is deterministic, so every stated derived
    value is a plain number; an ensemble's percentile object reads as absent. */
 const num = (v: unknown): number | null => (typeof v === "number" ? v : null);
@@ -167,7 +167,7 @@ const drawings = [
 ];
 
 const description =
-  `A convective day from a test scenario, ${hourLabel(0)} to ${hourLabel(hours.length - 1)}. ` +
+  `A sample convective forecast, ${hourLabel(0)} to ${hourLabel(hours.length - 1)}. ` +
   `The boundary layer and cloud base rise to a mid-afternoon peak and fall back by evening` +
   (typeof peakM === "number"
     ? `, and usable lift above the ${metres(launch.elevationM)} launch peaks at ${metres(peakM)} at ${hourLabel(peakIndex)}.`
@@ -235,7 +235,7 @@ const description =
   }
   </div>
   <figcaption>
-    One convective day from a committed test scenario, drawn from its published heights. The full Meteogram of the same day is further down the page.
+    Boundary-layer top, usable-lift top, and cloud base across a sample convective forecast.
   </figcaption>
 </figure>
 

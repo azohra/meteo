@@ -1,6 +1,6 @@
 ---
 title: "Why usable lift can sit above the boundary layer"
-summary: "The solid usable-lift line often rides above the dashed boundary-layer line; the two answer different questions, and the trail to why runs through Dr Jack's own caveats, a 1980 aircraft campaign, and a coefficient choice in canadarasp's source"
+summary: "Why the solid usable-lift line can exceed the dashed boundary-layer top: Dr Jack's Hcrit caveats, Lenschow and Stephens (1980), and canadarasp's strongest-core coefficient"
 section: "Lift definitions"
 kind: "method"
 published: 2026-08-08
@@ -18,56 +18,28 @@ import LiftProfileDiagram from "../../components/logbook/LiftProfileDiagram.astr
 
 # Why usable lift can sit above the boundary layer
 
-The solid usable-lift line on the charts often rides above the dashed boundary-layer line.
-If both lines meant "thermal top," one of them would have to be wrong. Neither is; they answer
-different questions, and the trail to why runs through Dr Jack's own caveats, a 1980 aircraft
-campaign over the ocean, and a coefficient choice made in canadarasp's source.
+On a Meteogram, the solid usable-lift line often rises above the dashed boundary-layer line. That is not a contradiction, because the two lines compute different things: one finds where a dry surface parcel stops being buoyant, while the other estimates how high the strongest thermal core still beats a 1 m/s sink rate.
 
 ## "Hcrit" names a family of methods, not one number
 
-Dr. John "Dr Jack" Glendening's BLIPMAP documentation defines **Hcrit** as the height where an
-*average dry updraft* falls below 225 ft/min (about 1.14 m/s) and presents it as a practical
-maximum thermalling height over flat ground. He also flags the limits himself: the assumptions lack
-quantitative validation, and boundary-layer top may work better over complex terrain.
+Dr. John "Dr Jack" Glendening's BLIPMAP documentation defines **Hcrit** as the height where an *average dry updraft* falls below 225 ft/min (about 1.14 m/s) and presents it as a practical maximum thermalling height over flat ground. Glendening notes its limits explicitly: the assumptions lack quantitative validation, and boundary-layer top may be more useful over complex terrain.
 
-canadarasp inherits the name and the idea of a sink threshold, but its meteogram code asks a different
-question: how high might the **strongest core** still beat a 1 m/s sink rate? That is the number I
-ported. Same name, different quantity. Neither is a portable value that every forecast system
-computes identically.
+canadarasp uses the same name and sink-threshold idea, but its meteogram code calculates a different quantity: the height where the **strongest core** still beats a 1 m/s sink rate. That is the formula meteo ported. Because forecast systems use "Hcrit" for different definitions, values are not directly interchangeable across tools.
 
 ## How much the strongest-core choice matters
 
-Lenschow and Stephens fitted a normalized mean-updraft shape from aircraft observations. canadarasp
-applies its strongest-core variant before finding the sink-threshold crossing. The
-[forecast derivations](/docs/forecast/derivation-science/) define the current formula, constants,
-fallback, and cloud cap. Below, one atmosphere runs against three sink thresholds: the 1.0 m/s
-panel reproduces the published series, and the other two show how much the top owes to that single
-parameter.
+Lenschow and Stephens (1980) fitted a normalized mean-updraft profile from aircraft measurements. canadarasp scales that profile to a strongest-core variant before solving for the sink crossing. The [forecast derivations](/docs/forecast/derivation-science/) document the formula, constants, fallback, and cloud cap. Below, one atmosphere is evaluated against three sink thresholds; the 1.0 m/s panel reproduces the published series, showing how sensitive the top is to that single parameter.
 
 <LiftProfileDiagram />
 
 ## Two crossings, two kinds of physics
 
-The boundary-layer line is a thermodynamic crossing: lift a dry surface parcel and find where it is no
-longer warmer than the model environment. The usable-lift line is a kinematic crossing: evaluate a
-modelled core until its vertical speed falls to the sink threshold. A strong core carries momentum
-into the entrainment zone and the canadarasp curve is evaluated beyond `z/D = 1`, so its threshold can
-land above the parcel-derived boundary-layer top. Smoothing cloud base and usable-lift top separately
-can also change the hour-to-hour gap.
+The boundary-layer line marks a thermodynamic crossing: lift a dry surface parcel and find where it is no longer warmer than the model environment. The usable-lift line marks a kinematic crossing: evaluate the modelled core profile until its vertical speed falls to the sink threshold. Because a strong core overshoots into the entrainment zone and canadarasp's curve is evaluated past `z/D = 1`, its sink crossing can land above the parcel-derived boundary-layer top. Smoothing cloud base and usable-lift top independently can also widen or narrow the hour-to-hour gap.
 
-So the crossing is not a contradiction, but the solid line is not "more correct" either. The 4.0
-coefficient is a pragmatic extrapolation from an average profile. The underlying 1980 observations
-came from aircraft legs over the ocean during AMTEX, not from paragliders centring thermals in a
-mountain valley. The code is precise; the physical transfer is an assumption.
+Neither line is "more correct". The 4.0 strongest-core coefficient is a practical extrapolation from an average profile, and the underlying 1980 observations came from aircraft legs over the ocean during AMTEX rather than paragliders thermalling in mountain valleys. While the arithmetic is exact, applying it to mountain soaring remains an untested assumption.
 
 ## What remains uncalibrated
 
-Neither coefficient establishes a calibrated flight ceiling for mountain soaring. The archive can be
-paired with IGC tracks to measure bias by site, hour, wind regime, and pilot population; I have not
-done that study. The chart therefore names the ported quantity **usable-lift top**, not predicted maximum
-altitude. [Reading a Meteogram](/docs/briefing/reading-a-meteogram/) keeps the boundary-layer and usable-lift lines as
-different questions.
+Neither line is a calibrated flight ceiling for mountain flying. Comparing the forecast archive against IGC flight tracks would measure bias by site, hour, wind regime, and pilot population, but I have not run that study. The chart therefore labels the ported quantity **usable-lift top** rather than predicted maximum altitude, and [Reading a Meteogram](/docs/briefing/reading-a-meteogram/) treats the boundary-layer and usable-lift lines as separate questions.
 
-Primary trail: [Dr Jack's BLIPMAP parameter documentation](https://www.drjack.info/BLIP/INFO/parameter.html),
-[Lenschow & Stephens (1980), DOI 10.1007/BF00122351](https://doi.org/10.1007/BF00122351), and the
-[canadarasp implementation](https://github.com/ajberkley/canadarasp/blob/master/continental-test/plot-generation/windgram-continental.ncl#L377-L408).
+Primary sources: [Dr Jack's BLIPMAP parameter documentation](https://www.drjack.info/BLIP/INFO/parameter.html), [Lenschow & Stephens (1980), DOI 10.1007/BF00122351](https://doi.org/10.1007/BF00122351), and the [canadarasp implementation](https://github.com/ajberkley/canadarasp/blob/master/continental-test/plot-generation/windgram-continental.ncl#L377-L408).

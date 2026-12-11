@@ -10,13 +10,13 @@ vendor iframe.
 ## Surface
 
 | Entry point | What it is |
-|---|---|
-| `@azohra/meteo.station` | Runs on server and client. The wire contract (zod); the separate connectivity contract, `StationConnectivity`, which reports cellular backhaul health on the operator's own routes and is never part of the public feed; pure derivations (period stats, compass, freshness, unit and threshold conversion); chart and instrument geometry; and the display rules both bindings share (strings, formatting, air sentences, display resolution, merge policy). |
-| `@azohra/meteo.station/client` | The framework-free client data layer: `createJsonPoller` and the station stores (`createStationFeedStore`, `createStationCurrentStore`, `createStationStore`) every binding subscribes to. It runs only in the browser but is safe to import anywhere. |
-| `@azohra/meteo.station/server` | Vendor adapters plus the custom-adapter interface and `defineStationAdapter`, data-level `loadStationFeed()` / `loadStationCurrent()`, the Hologram connectivity loader (`loadHologramConnectivity`), and the mountable feed handler. It is server-only, so it cannot end up in a client bundle. |
-| `@azohra/meteo.station/react` | `StationFeedProvider`, polling hooks (`useStation`, `useStationFeed`, `useStationCurrent`), the component set (`StationCard`, `CurrentConditions`, `WindHistoryChart`, `WindSampleStrip`, `TrendChart`, `WindRose`, `DailyPattern`, `StationTable`, `StationStrip`, `AirMatrix`, `FreshnessBadge`), and an atoms layer of inline primitives (`Speed`, `Gust`, `Lull`, `Temperature`, `Pressure`, `Direction`, `UpdatedAt`, `BandChip`, `Dial`, `Sparkline`, `Readout`) for composing your own layouts. |
-| `@azohra/meteo.station/elements` | The same surface as light-DOM custom elements (`<meteo-station-feed>`, `<meteo-station-card>`, `<meteo-station-table>`, the charts, the atoms…), with the same features as the React binding and no framework. A parity suite keeps the two byte-identical. Import `/register` to define every element. |
-| `@azohra/meteo.station/styles.css` | The default skin (an intentional side effect), shared by both bindings. |
+| --- | --- |
+| `@azohra/meteo.station` | Server- and client-safe core: the wire contract (Zod), the separate operator-only `StationConnectivity` backhaul contract, pure derivations (period stats, compass, freshness, unit and threshold conversion), chart geometry, and shared display helpers. |
+| `@azohra/meteo.station/client` | Framework-free client data layer: `createJsonPoller` and stores (`createStationFeedStore`, `createStationCurrentStore`, `createStationStore`). Safe to import anywhere; runs in the browser. |
+| `@azohra/meteo.station/server` | Server-only adapters and `defineStationAdapter`, data loaders (`loadStationFeed`, `loadStationCurrent`, `loadHologramConnectivity`), and the mountable feed handler. Cannot enter a client bundle. |
+| `@azohra/meteo.station/react` | `StationFeedProvider`, polling hooks (`useStation`, `useStationFeed`, `useStationCurrent`), composite components (`StationCard`, `WindHistoryChart`, `WindRose`, `StationTable`, and others), and inline atoms (`Speed`, `Gust`, `Direction`, `Dial`, `Sparkline`, `Readout`, and others). See [`docs/`](docs/) for the full list. |
+| `@azohra/meteo.station/elements` | Matching light-DOM custom elements (`<meteo-station-feed>`, `<meteo-station-card>`, `<meteo-station-table>`, charts, and atoms) with no framework dependency, kept byte-identical to React by a parity suite. Import `/register` to define all elements. |
+| `@azohra/meteo.station/styles.css` | Default stylesheet shared by both bindings. |
 
 ## Example
 

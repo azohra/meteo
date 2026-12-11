@@ -238,7 +238,7 @@ describe("the measured AOT strip's provenance", () => {
 
     const svg = renderMeteogramSvg(scene, { idPrefix: "aot-prov" });
     expect(svg).toContain("goes18-aod · measured to 2026-08-09 22:10Z");
-    expect(svg).toContain("beside this model — not in its physics");
+    expect(svg).toContain("other sources · outside this model's physics");
   });
 
   it("orders stably beside the Sun strip: both measured, Sun first, both below the divider", () => {

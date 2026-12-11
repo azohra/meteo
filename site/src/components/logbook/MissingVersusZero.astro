@@ -23,8 +23,8 @@ if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== f
   id="missing-versus-zero"
   title="Zero is a value; absence is a capability statement"
   lesson="A decoder must preserve the difference between a supported field that reports zero and a field the source does not publish."
-  description={`${scenario.accessibilityDescription} All ${precipitation.length} hours explicitly publish precipitationMmHr as zero. No hour carries windGustMps, and the scenario capability declares gust false.`}
-  caption="The two states come directly from the validated scenario document. A missing windGustMps field is never replaced with 0 m/s."
+  description={`${scenario.accessibilityDescription} All ${precipitation.length} hours explicitly publish precipitationMmHr as zero. No hour includes windGustMps, and the scenario capability declares gust false.`}
+  caption="Rendered from the sample profile: a missing windGustMps field stays absent rather than defaulting to 0 m/s."
   units="precipitation mm/h · gust m/s when published"
   {scenario}
 >

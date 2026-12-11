@@ -195,7 +195,7 @@
 <path d="M60,163.5 C63.67,163.5 71,163.67 82,163.5 C93,163.33 111.33,163 126,162.5 C140.67,162 155.33,161.42 170,160.5 C184.67,159.58 199.33,158.33 214,157 C228.67,155.67 243.33,154 258,152.5 C272.67,151 287.33,149.42 302,148 C316.67,146.58 331.33,145.17 346,144 C360.67,142.83 375.33,141.67 390,141 C404.67,140.33 419.33,140.08 434,140 C448.67,139.92 467,140.42 478,140.5 C489,140.58 496.33,140.5 500,140.5" class="meteo-gram-strip-smoke" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="52" y="151" text-anchor="end" class="meteo-gram-strip-name">Smoke</text>
 <text x="52" y="162" text-anchor="end" class="meteo-gram-strip-unit">µg/m³</text>
-<text x="66" y="149" class="meteo-gram-strip-source">this model's forecast · not in its physics</text>
+<text x="66" y="149" class="meteo-gram-strip-source">this model's forecast · outside its radiation scheme</text>
 <text x="508" y="148" class="meteo-gram-strip-scale meteo-gram-mono">250</text>
 <text x="508" y="165" class="meteo-gram-strip-scale meteo-gram-mono">0</text>
 <rect x="60" y="170" width="440" height="25" class="meteo-gram-strip-frame" stroke-width="0.7"/>

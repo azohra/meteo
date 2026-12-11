@@ -39,13 +39,15 @@ const { scene } = renderSyntheticMeteogram(scenario, { overlays }, idPrefix);
 
 <section class="bf-plate" aria-labelledby="briefing-plate-title">
   <div class="bf-plate-inner section-inner">
-    <h2 id="briefing-plate-title">When the answer should be a chart</h2>
+    <h2 id="briefing-plate-title">Rendering a Meteogram</h2>
     <p class="bf-section-lede">
-      The Meteogram draws the same forecast the findings read. The package
-      lays the profile out as a scene graph that no renderer depends on,
-      then serializes it to SVG. The chart is one subpath of the package. <a href="/docs/briefing/reading-a-meteogram/">Reading a Meteogram</a> explains
-      every mark, and <a href="/docs/briefing/render-first-meteogram/">Render
-      your first Meteogram</a> gets you to this chart from a URL.
+      The Meteogram renders the same profile analyzed above. The package
+      builds a renderer-independent scene graph from the forecast and
+      serializes it to SVG under a dedicated subpath.
+      <a href="/docs/briefing/reading-a-meteogram/">Reading a Meteogram</a>
+      explains each visual layer, and
+      <a href="/docs/briefing/render-first-meteogram/">Render a first Meteogram</a>
+      walks through generating this chart from a published URL.
     </p>
 
     <div class="bf-plate-frame">
@@ -54,7 +56,7 @@ const { scene } = renderSyntheticMeteogram(scenario, { overlays }, idPrefix);
         title={scenario.label}
         lesson={scenario.lesson}
         description={scenario.accessibilityDescription}
-        caption={`Usable lift stays at the ${segment.evidence.cloudBaseM} m cloud base all afternoon while the boundary layer rises far above it, to ${segment.evidence.boundaryLayerTopM} m at the peak-lift hour. This is the liftCeiling finding drawn as a chart.`}
+        caption={`Usable lift stays capped at the ${segment.evidence.cloudBaseM} m cloud base all afternoon while the boundary layer rises to ${segment.evidence.boundaryLayerTopM} m at the peak-lift hour.`}
         units="altitude m and ft · wind km/h · temperature °C · precipitation mm · w* m/s"
         {scenario}
         headingLevel="h3"

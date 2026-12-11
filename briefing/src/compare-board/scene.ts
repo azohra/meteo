@@ -63,29 +63,29 @@ export function buildCompareBoardScene(
     const member = comparisonMemberKey(analysis.model, analysis.run.referenceTime);
     if (analysis.vocabularyVersion !== ANALYZE_VOCABULARY_VERSION) {
       throw new Error(
-        `buildCompareBoardScene: vocabulary version skew — member ${member} carries vocabularyVersion ${analysis.vocabularyVersion}, this package reads vocabulary ${ANALYZE_VOCABULARY_VERSION}; re-analyze the forecast with this package`,
+        `buildCompareBoardScene: vocabulary version skew: member ${member} has vocabularyVersion ${analysis.vocabularyVersion}, expected ${ANALYZE_VOCABULARY_VERSION}; re-analyze with the current @azohra/meteo.briefing.`,
       );
     }
     if (analysis.site.id !== siteId) {
       throw new Error(
-        `buildCompareBoardScene: mixed sites (${siteId} vs ${analysis.site.id}) — one board, one site`,
+        `buildCompareBoardScene: mixed sites (${siteId} vs ${analysis.site.id}); all members must be for the same site.`,
       );
     }
     if (analysis.timeZone !== timeZone) {
       throw new Error(
-        `buildCompareBoardScene: member ${member} was analyzed in ${analysis.timeZone}, the board reads ${timeZone} — day keys pair only in one zone`,
+        `buildCompareBoardScene: timezone mismatch: member ${member} uses ${analysis.timeZone}, expected ${timeZone}.`,
       );
     }
     if (byMember.has(member)) {
       throw new Error(
-        `buildCompareBoardScene: duplicate member (${member}) — the same run twice is an error`,
+        `buildCompareBoardScene: duplicate member (${member}); each (model, referenceTime) run may appear only once.`,
       );
     }
     byMember.set(member, analysis);
   }
   if (comparison && comparison.timeZone !== timeZone) {
     throw new Error(
-      `buildCompareBoardScene: the comparison reads ${comparison.timeZone}, the board ${timeZone} — one zone for both`,
+      `buildCompareBoardScene: timezone mismatch: comparison uses ${comparison.timeZone}, expected ${timeZone}.`,
     );
   }
 
@@ -96,7 +96,7 @@ export function buildCompareBoardScene(
     for (const member of byMember.keys()) {
       if (!ledgerMembers.has(member)) {
         throw new Error(
-          `buildCompareBoardScene: member ${member} is not in the comparison's ledger — board the comparison's own analyses, or pass comparison null`,
+          `buildCompareBoardScene: member ${member} is not in the comparison ledger; pass the comparison's analyses or set comparison to null.`,
         );
       }
     }
@@ -162,9 +162,9 @@ function buildRow(
     };
   };
 
-  /* Windows touching the day — a midnight-spanning window draws its
-     in-day part and confesses its home day via viaWindowFrom; structurally
-     the same electorate windowAgreement counts. */
+  /* Windows touching the day: a midnight-spanning window renders its
+     in-day span and records its start date via `viaWindowFrom`, matching
+     `windowAgreement`'s day membership. */
   const windows: CompareBoardWindow[] = [];
   let touchesDay = false;
   for (const finding of analysis.findings) {
@@ -468,10 +468,8 @@ function buildVote(
   if (!analysis.coveredDays.includes(day.dateKey)) {
     return { kind: "abstained", reason: "outOfHorizon" };
   }
-  /* Unreachable by the vocabulary's construction: every covered day
-     without a window carries a quietDay. Reaching here means the
-     vocabulary changed under this module. */
+  /* Every covered day without a thermal window emits a quietDay finding. */
   throw new Error(
-    `buildCompareBoardScene: member ${analysis.model} covers ${day.dateKey} yet states neither a window nor a quiet day — the analyze vocabulary changed under compare-board`,
+    `buildCompareBoardScene: member ${analysis.model} covers ${day.dateKey} with neither a thermalWindow nor a quietDay finding.`,
   );
 }

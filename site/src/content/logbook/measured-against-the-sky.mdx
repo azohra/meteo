@@ -1,6 +1,6 @@
 ---
 title: "Measured against the sky"
-summary: "GOES-18's downward shortwave and aerosol optical depth arrive as observation models; on their first live day, four sites read 554–623 W/m² under a BC plume that thinned from AOT 3.0 to 1.4 in under two hours"
+summary: "GOES-18 downward shortwave and aerosol optical depth arrive as observation models; on their first live day, four sites read 554–623 W/m² under a BC plume that thinned from AOT 3.0 to 1.4 in under two hours"
 section: "Smoke and radiation"
 kind: "case-study"
 published: 2026-08-14
@@ -13,58 +13,16 @@ thumbnail: "observed-sky"
 
 # Measured against the sky
 
-The w* smoke correction in
-[Smoke and thermals](/logbook/smoke-and-thermals/) runs on constants I'd
-cited from papers but never checked against a real sky. The August 2026
-BC smoke event was the first chance: GOES-18 measuring, from orbit, the
-same sky the forecast models describe.
+The w* smoke correction in [Smoke and thermals](/logbook/smoke-and-thermals/) relies on transmittance constants taken from published studies rather than local measurements. The August 2026 British Columbia smoke event was the first chance to compare those curves with GOES-18 satellite observations over the same sites.
 
 ## Measured irradiance
 
-The engine's catalogue carries GOES-18's satellite-measured downward
-shortwave as an observation model (`goes18-dsr`), publishing ten-minute
-[observation documents](/docs/briefing/observation-document/) for
-whatever sites an operator serves. On the capability's first live day,
-the four sites I serve read 554–623 W/m², all quality-good, in one
-smoky late morning \[observed 2026-08-10]. That
-fits: a cloudless sky delivers ~650–700 W/m², and the plume overhead
-took the rest. Measured irradiance beside a smoke document's optical
-depth is exactly the comparison exp(−0.16·τ) was fitted from. Any
-operator publishing both datasets keeps that comparison running.
+The catalogue includes GOES-18 satellite-measured downward shortwave radiation as an observation model (`goes18-dsr`), publishing ten-minute [observation documents](/docs/briefing/observation-document/) for each configured site. On the first live day, all four sites read 554–623 W/m² (all quality-good) during a smoky late morning \[observed 2026-08-10], compared with roughly 650–700 W/m² under a clear sky at that hour. Pairing measured irradiance with smoke optical depth tests the same relationship that exp(−0.16·τ) approximates, and any operator publishing both datasets builds an ongoing record of it.
 
-## The third opinion: measured smoke
+## Measured smoke optical depth
 
-The optical depth itself is measured too. GOES-18's aerosol optical
-depth is the catalogue's second observation model (`goes18-aod`), so a
-Meteogram can hold three independent statements about the same smoke
-side by side: RAQDPS's forecast AOT, HRRR's physics-felt smoke, and
-GOES-18's measured AOT. Same quantity, same 550 nm wavelength, same
-field name. They draw as neighbouring strips with one haze encoding:
-the measured strip's tint is the forecast smoke strip's own, so one key
-chip explains both and the eye compares them directly. Like every
-measurement, the strip renders below the provenance divider. Its gaps
-carry meaning: it is a daytime product, and an absent instant means no
-accepted retrieval, never clear air.
+GOES-18 aerosol optical depth (`goes18-aod`) is the catalogue's second observation model. With it enabled, a Meteogram can show three independent smoke strips side by side: RAQDPS forecast AOT, HRRR's coupled smoke AOT, and GOES-18 measured AOT. All three report optical depth at 550 nm under the same field name and share one haze tint and key chip so they compare directly. Like other observations, the measured strip renders below the provenance divider. Because it is a daytime optical retrieval, gaps mean no valid retrieval was accepted, not clear air.
 
-Agreement between the forecast smoke strip and the measured strip is
-earned trust: the plume the
-[smoke-adjusted view](/logbook/smoke-and-thermals/#the-adjusted-view)
-derates w* with is
-really overhead, at about the stated thickness. Disagreement is the
-more valuable signal. It means the forecast plume is misplaced,
-mistimed, or mis-sized, and the adjusted view inherits that error, so
-read its derated thermals with the same skepticism. The measurement is
-authoritative for right now; only a forecast covers the hours ahead. I
-watched the measured strip's first live afternoon (the same BC event)
-track the plume over one of the four sites, thinning from AOT 3.0 to
-1.4 in under two hours \[observed 2026-08-10] — finally, a number the
-forecast strips beside it can be held to.
+Comparing forecast and measured smoke checks whether the plume the [smoke-adjusted view](/logbook/smoke-and-thermals/#the-adjusted-view) uses is overhead at the forecast thickness. When the two diverge, the forecast plume's position, timing, or density is off, and any smoke-adjusted thermal reading inherits that error. Satellite retrievals only cover up to the present, so forecasts still handle the hours ahead. During the strip's first live afternoon in the same BC smoke event, GOES-18 tracked the plume over one of the four sites thinning from AOT 3.0 to 1.4 in under two hours \[observed 2026-08-10].
 
-*The stamped observations re-ran from the append-only observation
-history of the reference operator,
-[`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts):
-the `goes18-dsr/history/<site>/2026-08.jsonl.gz` month archive and its
-`goes18-aod` twin, private data. The
-[sample dataset](https://meteo.azohra.com/data-sample/hrdps-continental/history/test-hill/2026-08.jsonl.gz)
-publishes the same month-archive convention, though its archives hold
-forecast profiles; no observation documents ship in the sample.*
+*The stamped observations come from the private append-only archives of [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts) (`goes18-dsr/history/<site>/2026-08.jsonl.gz` and its `goes18-aod` counterpart). The [sample dataset](https://meteo.azohra.com/data-sample/hrdps-continental/history/test-hill/2026-08.jsonl.gz) uses the same month-archive layout for forecast profiles, though it does not include observation documents.*

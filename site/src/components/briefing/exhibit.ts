@@ -109,7 +109,7 @@ export function findingRow(finding: ForecastFinding): FindingRow | null {
         const cause =
           segment.cause === "cloudCapped"
             ? `Cloud base caps the climb from ${clock(segment.start)} to ${clock(segment.end)}`
-            : `Updraft decay, not cloud, sets the top from ${clock(segment.start)} to ${clock(segment.end)}`;
+            : `Updraft decay limits the climb from ${clock(segment.start)} to ${clock(segment.end)}`;
         const boundaryLayer =
           evidence.boundaryLayerTopM === null
             ? ""
@@ -186,13 +186,13 @@ export function findingRow(finding: ForecastFinding): FindingRow | null {
       const parts = finding.caveats.map((caveat) => {
         switch (caveat.caveat) {
           case "absentQuantities":
-            return `this model never publishes ${caveat.quantities.join(", ")} — those read as absent, not zero`;
+            return `this model does not publish ${caveat.quantities.join(", ")} (omitted rather than set to zero)`;
           case "derivedNullHours":
-            return `${caveat.quantity} is null for ${caveat.hoursNull} of ${caveat.ofHours} hours — a forecast of none, not a gap`;
+            return `${caveat.quantity} is null for ${caveat.hoursNull} of ${caveat.ofHours} hours (no qualifying value forecast)`;
           case "stepCadence":
-            return `${caveat.stepHours} h steps — timing finer than the cadence is interpolation`;
+            return `${caveat.stepHours} h forecast steps (finer timing is interpolated)`;
           case "timesAreUtc":
-            return "no document timezone, so local times read in UTC";
+            return "no document timezone specified; times are shown in UTC";
         }
       });
       return {

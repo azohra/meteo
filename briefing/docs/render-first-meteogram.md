@@ -1,16 +1,12 @@
 ---
 title: Render a first Meteogram
-description: "A short tutorial: fetch a published forecast, validate it, and write a Meteogram and its key to SVG with one Node script."
+description: "Fetch a published forecast, validate it, and write a Meteogram and its key to SVG with one Node script."
 ---
 
-This tutorial renders a Meteogram from a real published forecast. You will
-write one script that fetches a [profile](/docs/glossary/#profile), validates
-it, and saves the chart and its key as SVG files. It needs Node 22 or
-later.
-
-The package ships ESM with types and needs no DOM, so the same code also runs
-in workers and browsers. Your chart will look like this one, drawn from the
-Synthetic Ridge teaching scenario:
+This guide fetches a published [profile](/docs/glossary/#profile) and site
+context from the live sample dataset, validates both, and writes a Meteogram
+and its scene-derived key to SVG files. It requires Node 22 or later; the same
+code runs in browsers and workers without a DOM.
 
 ![A ten-hour Meteogram of the Synthetic Ridge teaching scenario, with its key beneath.](figures/first-meteogram.svg)
 
@@ -22,9 +18,7 @@ pnpm add @azohra/meteo.briefing
 
 ## 2. Write the script
 
-Save this as `render-meteogram.mjs`. It fetches a profile and its site context
-from the live sample dataset, validates both, builds a scene, and writes the
-chart and its key.
+Save the following as `render-meteogram.mjs`:
 
 ```js title="render-meteogram.mjs"
 import { writeFileSync } from "node:fs";
@@ -66,18 +60,14 @@ writeFileSync("./meteogram-key.svg", renderKeySvg(buildKeySpec(scene), { idPrefi
 console.log(`rendered ${profile.site.name} at ${launchElevationM} m: meteogram.svg + meteogram-key.svg`);
 ```
 
-Three details in the script matter later:
+Three conventions in the script carry over to production code:
 
-- Each parser returns `null` instead of throwing when a document fails
-  validation, so the script checks the result before using it.
-- A forecast document covers a grid cell, not one launch. The launch
-  elevation comes from the site context and is passed to the renderer, which
-  draws it as the launch line.
-- Profiles store UTC instants, and `buildMeteogramScene` needs a timezone to
-  label the hours. The script uses the document's optional
-  [`site.timeZone`](/docs/briefing/profile-document/#run-site-and-semantics)
-  echo. If a profile has none, pass a zone you choose. Never infer it from a
-  name or a coordinate.
+- Contract parsers return `null` rather than throwing on invalid input.
+- Profiles cover a model grid cell rather than a single launch; pass launch
+  elevation from `site-context.json` at render time.
+- Profiles store UTC timestamps; pass
+  [`site.timeZone`](/docs/briefing/profile-document/#run-site-and-semantics) or
+  an explicit IANA fallback for older documents.
 
 ## 3. Run it
 
@@ -85,33 +75,22 @@ Three details in the script matter later:
 node render-meteogram.mjs
 ```
 
-You should see:
+Expected output:
 
 ```text
 rendered Test Hill at 1225.1 m: meteogram.svg + meteogram-key.svg
 ```
 
-Open `meteogram.svg` in a browser to see the chart, and `meteogram-key.svg`
-for its key.
-
-## 4. Put the chart in a page
-
-Each file holds a complete, self-contained `<svg>` document. Inline its text
-into any HTML page, template, or build output. It needs no runtime,
-stylesheet, or script beside it.
-
-The key is derived from the scene. If your page lets readers change the
-chart's options, rebuild the key each time you rebuild the scene.
+Open `meteogram.svg` and `meteogram-key.svg` in a browser, or inline the
+self-contained `<svg>` markup directly into HTML. Whenever chart options
+change, rebuild the key from the new scene.
 
 ## Next steps
 
-- Learn what each mark on the chart means in
+- Learn how to interpret every strip and overlay in
   [Reading a Meteogram](/docs/briefing/reading-a-meteogram/).
-- Make the chart respond to pointer and keyboard input with
+- Add pointer, touch, and keyboard readouts in
   [Wire an inspector](/docs/briefing/wire-an-inspector/).
-- Load documents in production with `loadForecast()` from
-  `@azohra/meteo.briefing/transport`. A bare `fetch` is fine for a first
-  render, but an application that reads a manifest and profiles from
-  separately cached static storage can get a mismatched pair. The
-  [transport guide](/docs/briefing/transport/) explains the consistent-pair
-  result, the `stale` flag, and how a miss is reported.
+- Replace raw `fetch` with `loadForecast` from
+  [`@azohra/meteo.briefing/transport`](/docs/briefing/transport/) in production
+  so separately cached manifests and profiles are checked for run consistency.

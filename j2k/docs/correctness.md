@@ -1,78 +1,71 @@
 ---
 title: "Two-ring correctness"
-description: "How @azohra/meteo.j2k is accepted: bit-exact against an independent codec oracle, end-to-end through @azohra/meteo.grib against ecCodes' recorded answers, and with region decode held bit-identical to the full decode."
+description: "How @azohra/meteo.j2k is verified: sample-for-sample equality against an independent codec oracle, end-to-end GRIB checks against ecCodes, and exact region decoding."
 ---
 
-The acceptance gate has two rings. Both run through `@azohra/meteo.grib`, so
-the gate lives in that package's suite
-([`grib/test/j2k-golden.test.ts`](https://github.com/azohra/meteo/blob/main/grib/test/j2k-golden.test.ts)).
-That keeps this package's own suite free of a grib dependency.
+The acceptance gate has two rings, both implemented in `@azohra/meteo.grib`
+([`grib/test/j2k-golden.test.ts`](https://github.com/azohra/meteo/blob/main/grib/test/j2k-golden.test.ts))
+so `@azohra/meteo.j2k`'s own test suite needs no GRIB dependency.
 
-## Ring one: bit-exact against an independent oracle
+## Ring one: independent codec oracle
 
-Every ≤16-bit fixture decodes sample-for-sample identical to
-`@azohra/meteo.grib/j2k-node` with `codec: "wasm"` pinned. This decoder is
-now that seam's default, so the oracle has to be the *other* codec. That
-codec is itself gated bit-for-bit against ecCodes. The check is integer
-equality on all 436k–3.3M samples per fixture. It allows no tolerance, so
-one mismatch is a decoder bug.
+Every ≤16-bit fixture must decode sample-for-sample identically to
+`@azohra/meteo.grib/j2k-node` with `codec: "wasm"`, which is itself
+verified against ecCodes. The assertion checks integer equality across all
+436k–3.3M samples per fixture with zero tolerance.
 
-The 20-bit RAQDPS fixture no longer has an in-process oracle, because
-OpenJPEG.js was retired in this decoder's favour. Ring two alone carries
-it.
+Because the WASM OpenJPEG build clamps samples wider than 16 bits, the
+20-bit RAQDPS fixture has no in-process codec oracle and is verified solely
+by ring two.
 
 ## Ring two: end-to-end through GRIB
 
-`decodeFieldValues` with this decoder injected reproduces the ecCodes
-sha256 recorded in every fixture's `.expect.json`, for every fixture at
-every depth. It also reproduces the recorded out-of-tree oracle answer for
-the [JasPer fixture](/docs/j2k/subset/#the-jasper-story) beside the corpus.
-[The ecCodes gate](/docs/grib/correctness/) documents the corpus itself
-and its provenance, which is frozen by design.
+Injecting this decoder into `decodeFieldValues` reproduces the ecCodes
+sha256 recorded in every fixture's `.expect.json` at every bit depth, as
+well as the recorded reference hash for the
+[JasPer fixture](/docs/j2k/subset/#jasper-codestreams).
+[The ecCodes gate](/docs/grib/correctness/) documents the corpus and its
+provenance.
 
-## Region decode is exact by contract
+## Exact region decoding
 
-`decodeJ2kRegion` promises bit-identity. Every value it returns equals
-`decodeJ2k(codestream).values[index]` for the same index. A derivation and
-a test hold that promise.
+`decodeJ2kRegion` returns the exact integer value
+`decodeJ2k(codestream).values[index]` produces at every requested index,
+backed by both a derivation and an automated sweep.
 
-The derivation starts from the fact that a windowed inverse 5/3 lift is
-bit-identical to the full lift at every output whose dependency cone lies
-inside the window. The region decoder's windows carry the full synthesis
-margin on every side that is not a true image boundary. Where the window
-meets the boundary, the lift's index clamping *is* the full decoder's
-boundary extension. The derivation is written out at the top of
+A windowed inverse 5/3 wavelet lift matches the full-image lift at every
+sample whose dependency cone fits inside the window. The region decoder
+pads every interior window edge by the full synthesis margin; along true
+image boundaries, its index clamping matches the full decoder's symmetric
+extension. The derivation is documented at the top of
 [`src/region.ts`](https://github.com/azohra/meteo/blob/main/j2k/src/region.ts).
 
-The test,
-[`test/region.test.ts`](https://github.com/azohra/meteo/blob/main/j2k/test/region.test.ts),
-holds region decode to integer equality with the full decode over every
-codestream flavor in the corpus. It covers 12- through 24-bit fields,
-corners, full border sweeps, adjacent clusters, and dense scatters of up
-to 5000 points.
+[`test/region.test.ts`](https://github.com/azohra/meteo/blob/main/j2k/test/region.test.ts)
+asserts integer equality between region and full decodes across every
+codestream flavour in the corpus (12- through 24-bit fields), covering
+corners, full border sweeps, adjacent clusters, and dense scatters up to
+5,000 points.
 
-The chain is transitive. The full decode is gated bit-for-bit against the
-codec oracle (ring one) and ecCodes' recorded answers (ring two). Region
-decode is held to integer equality with the full decode. So a
-region-decoded sample carries exactly the oracle's answer.
-`@azohra/meteo.grib` re-asserts the chain at its own seam. Its sampled
-worker path must reproduce the full decode's GRIB-scaled doubles at every
-requested point
+Because full decodes match both the codec oracle and ecCodes, and region
+decodes match full decodes at every sample, region-decoded samples agree
+with ecCodes end-to-end. `@azohra/meteo.grib` re-verifies this seam
+directly: its sampled worker path must reproduce full-decode GRIB-scaled
+doubles at every requested point
 ([`grib/test/production-codec-throughput.test.ts`](https://github.com/azohra/meteo/blob/main/grib/test/production-codec-throughput.test.ts),
 [`grib/test/j2k-configs.test.ts`](https://github.com/azohra/meteo/blob/main/grib/test/j2k-configs.test.ts)).
 
 ## The package's own suite
 
-This package's suite
-([`test/`](https://github.com/azohra/meteo/tree/main/j2k/test)) covers
-what needs no GRIB seam. It checks the marker walk and subset guards
-against every corpus fixture's header, the parallel plan's
-sample-for-sample equality with the serial decode, the region-decode
-exactness sweep, and the JasPer shape's raw-sample answers.
+The package's own tests
+([`test/`](https://github.com/azohra/meteo/tree/main/j2k/test)) cover
+everything that does not require GRIB: marker parsing and subset guards
+against every corpus header, sample-for-sample equality of the parallel
+codeblock plan against serial decoding, the region-decode sweep, and raw
+samples for the JasPer fixture.
 
-## Truncation would round-trip too
+## Truncated codestreams
 
-Tier-1 magnitudes follow OpenJPEG's midpoint convention. Coefficients
-carry a doubled half that is truncated away at the end. Lossless GRIB
-never ships a truncated codestream, but if one arrived it would still
-reconstruct bit-for-bit like the oracle.
+Tier-1 magnitudes follow OpenJPEG's midpoint convention, storing a doubled
+half-bit that is shifted off at the end. Lossless GRIB feeds do not ship
+truncated codestreams, but a truncated stream would still reconstruct
+identically to OpenJPEG.

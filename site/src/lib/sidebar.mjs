@@ -15,12 +15,12 @@ export const sidebar = [
     label: "Briefing",
     collapsed: true,
     items: [
-      { slug: "docs/briefing", label: "The read side" },
+      { slug: "docs/briefing", label: "Overview" },
       {
         label: "Guides",
         items: [
           { slug: "docs/briefing/render-first-meteogram", label: "Render a first Meteogram" },
-          { slug: "docs/briefing/reading-a-meteogram", label: "Reading a Meteogram" },
+          { slug: "docs/briefing/reading-a-meteogram", label: "Read a Meteogram" },
           { slug: "docs/briefing/run-an-ingest", label: "Run an ingest" },
           { slug: "docs/briefing/wire-an-inspector", label: "Wire an inspector" },
         ],
@@ -34,7 +34,7 @@ export const sidebar = [
           { slug: "docs/briefing/analyze", label: "Analyze a profile" },
           { slug: "docs/briefing/compare", label: "Compare profiles" },
           { slug: "docs/briefing/history", label: "History and convergence" },
-          { slug: "docs/briefing/sounding", label: "The sounding" },
+          { slug: "docs/briefing/sounding", label: "Sounding" },
           { slug: "docs/briefing/compare-board", label: "Compare board" },
           {
             label: "Meteogram internals",
@@ -49,8 +49,8 @@ export const sidebar = [
             collapsed: true,
             items: [
               { slug: "docs/briefing/profile-document", label: "Profile" },
-              { slug: "docs/briefing/smoke-document", label: "Smoke document" },
-              { slug: "docs/briefing/observation-document", label: "Observation document" },
+              { slug: "docs/briefing/smoke-document", label: "Smoke" },
+              { slug: "docs/briefing/observation-document", label: "Observations" },
               { slug: "docs/briefing/site-context-document", label: "Site context" },
               { slug: "docs/briefing/manifest", label: "Manifest" },
               { slug: "docs/briefing/catalogue", label: "Model catalogue" },
@@ -76,7 +76,7 @@ export const sidebar = [
           { slug: "docs/forecast/run-one-model", label: "Run one model" },
           { slug: "docs/forecast/environment", label: "Environment and credentials" },
           { slug: "docs/forecast/schedule-builds", label: "Schedule builds" },
-          { slug: "docs/forecast/tune-the-wire", label: "Tune the wire" },
+          { slug: "docs/forecast/tune-the-wire", label: "Transport tuning" },
           { slug: "docs/forecast/static-output", label: "Publish static output" },
         ],
       },
@@ -85,7 +85,7 @@ export const sidebar = [
         items: [
           { slug: "docs/forecast/architecture", label: "Forecast architecture" },
           { slug: "docs/forecast/derivation-science", label: "Meteogram derivations" },
-          { slug: "docs/forecast/the-mountain-the-model-sees", label: "The mountain the model sees" },
+          { slug: "docs/forecast/the-mountain-the-model-sees", label: "Model terrain vs launch" },
           { slug: "docs/forecast/model-capabilities", label: "Model capabilities" },
           { slug: "docs/forecast/forecast-model-feeds", label: "Forecast model feeds" },
           { slug: "docs/forecast/provider-transports", label: "Provider transports" },
@@ -138,8 +138,8 @@ export const sidebar = [
     items: [
       { slug: "docs/grib", label: "GRIB2 in pure TypeScript" },
       { slug: "docs/grib/coverage", label: "What it decodes" },
-      { slug: "docs/grib/correctness", label: "The ecCodes gate" },
-      { slug: "docs/grib/jpeg2000", label: "JPEG 2000 and the pool" },
+      { slug: "docs/grib/correctness", label: "ecCodes verification" },
+      { slug: "docs/grib/jpeg2000", label: "JPEG 2000 worker pool" },
     ],
   },
   {
@@ -147,7 +147,7 @@ export const sidebar = [
     collapsed: true,
     items: [
       { slug: "docs/j2k", label: "A T.800 decoder in TypeScript" },
-      { slug: "docs/j2k/subset", label: "The subset" },
+      { slug: "docs/j2k/subset", label: "Supported subset" },
       { slug: "docs/j2k/correctness", label: "Correctness" },
       { slug: "docs/j2k/performance", label: "Performance" },
     ],
@@ -156,8 +156,8 @@ export const sidebar = [
     label: "Core",
     collapsed: true,
     items: [
-      { slug: "docs/core", label: "The shared foundation" },
-      { slug: "docs/core/conventions", label: "Units, angles, one wind sign" },
+      { slug: "docs/core", label: "Overview" },
+      { slug: "docs/core/conventions", label: "Units, angles, and wind" },
       { slug: "docs/core/failures-and-schema", label: "Failures and schema artifacts" },
     ],
   },

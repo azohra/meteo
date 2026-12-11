@@ -20,7 +20,7 @@ const briefingLines = [
   },
   {
     term: "Lift ceiling",
-    statement: `${segment.evidence.peakUsableLiftTopM} m, pinned to cloud base, under a boundary layer reaching ${segment.evidence.boundaryLayerTopM} m`,
+    statement: `${segment.evidence.peakUsableLiftTopM} m, capped by cloud base, under a boundary layer reaching ${segment.evidence.boundaryLayerTopM} m`,
   },
   {
     term: "Wind check",
@@ -43,17 +43,15 @@ const DOC_LINKS = [
       <div class="bf-hero-copy">
         <h1 id="briefing-title">Turn published forecasts into briefings</h1>
         <p class="bf-lede">
-          Give <code>@azohra/meteo.briefing</code> a published forecast and
-          it answers what pilots want to know: when the day works, how high
-          it goes, and whether the wind crosses your limits. The answers are
-          typed data that your site renders its own way, and the Meteogram
-          draws them as a chart.
+          <code>@azohra/meteo.briefing</code> reads published forecast JSON and computes
+          typed findings — thermal windows, lift ceilings, and wind checks against your
+          own limits — alongside multi-model comparisons, run history, and SVG Meteograms.
         </p>
       </div>
       <figure class="bf-hero-panel" id="briefing-finding">
         <div class="bf-brief-card">
           <p class="bf-brief-card__title">
-            The briefing for a launch at {launchM} m
+            Sample briefing for a {launchM} m launch
           </p>
           <dl class="bf-brief-card__lines">
             {

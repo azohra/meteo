@@ -275,41 +275,41 @@ export function compareAnalyses(
     const member = comparisonMemberKey(analysis.model, analysis.run.referenceTime);
     if (analysis.site.id !== siteId) {
       throw new Error(
-        `compareAnalyses: mixed sites (${siteId} vs ${analysis.site.id}) — one comparison, one site`,
+        `compareAnalyses: mixed sites (${siteId} vs ${analysis.site.id}); all members must be for the same site.`,
       );
     }
     if (seen.has(member)) {
       throw new Error(
-        `compareAnalyses: duplicate member (${member}) — a member is one (model, referenceTime) run; two runs of one model are two members, the same run twice is an error`,
+        `compareAnalyses: duplicate member (${member}); each (model, referenceTime) run may appear only once.`,
       );
     }
     seen.add(member);
     if (analysis.vocabularyVersion !== ANALYZE_VOCABULARY_VERSION) {
       throw new Error(
-        `compareAnalyses: vocabulary version skew — member ${member} carries vocabularyVersion ${analysis.vocabularyVersion}, this package compares vocabulary ${ANALYZE_VOCABULARY_VERSION}; re-analyze the forecast with this package, or compare with the package that produced it`,
+        `compareAnalyses: vocabulary version skew: member ${member} has vocabularyVersion ${analysis.vocabularyVersion}, expected ${ANALYZE_VOCABULARY_VERSION}; re-analyze with the current @azohra/meteo.briefing.`,
       );
     }
     for (const field of ["thresholds", "deterministic", "coveredDays"] as const) {
       if (analysis[field] === undefined) {
         throw new Error(
-          `compareAnalyses: member ${member} lacks ${field} — an envelope from windgram (npm) versions before 0.22 does not self-describe; re-analyze the forecast with this package, or compare with the package that produced it`,
+          `compareAnalyses: member ${member} is missing required field "${field}"; re-analyze with the current @azohra/meteo.briefing.`,
         );
       }
     }
     if (analysis.timeZone !== reference.timeZone) {
       throw new Error(
-        `compareAnalyses: mixed timezones (${reference.timeZone} vs ${analysis.timeZone}) — day keys pair only in one zone`,
+        `compareAnalyses: mixed timezones (${reference.timeZone} vs ${analysis.timeZone}); all members must share one time zone.`,
       );
     }
     if (analysis.site.launchAltitudeM !== reference.site.launchAltitudeM) {
       throw new Error(
-        `compareAnalyses: mixed launches (${reference.site.launchAltitudeM} vs ${analysis.site.launchAltitudeM}) — launch-relative votes compare only against one launch`,
+        `compareAnalyses: mixed launches (${reference.site.launchAltitudeM} vs ${analysis.site.launchAltitudeM}); all members must use the same launch altitude.`,
       );
     }
     const differs = firstThresholdDifference(reference.thresholds, analysis.thresholds, "");
     if (differs) {
       throw new Error(
-        `compareAnalyses: threshold mismatch (${differs}) — one comparison, one threshold set`,
+        `compareAnalyses: threshold mismatch (${differs}); all members must use identical thresholds.`,
       );
     }
   }

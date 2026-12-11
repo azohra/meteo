@@ -1,14 +1,13 @@
 ---
 title: Load published documents
-description: Fetch published documents as consistent publications (pairs and whole site sets) with misses discriminated and staleness reported.
+description: Fetch published documents as consistent publications (pairs and site sets) with discriminated misses and staleness reporting.
 ---
 
-`@azohra/meteo.briefing/transport` fetches published documents and checks
-that they belong together. A model's manifest and its site documents are
-separately cached static files, so around a publish, a pair fetched together
-can describe two different runs. This is a torn read. `loadForecast()` runs
-the consistency check you would otherwise write by hand, and `loadSiteSet()`
-runs it across a whole set of sites.
+`@azohra/meteo.briefing/transport` fetches published static documents and
+verifies run consistency. Because manifests and site documents are cached
+separately, concurrent fetches around a publish can span two runs (a torn
+read). `loadForecast` checks a single manifest/profile pair, and `loadSiteSet`
+anchors a whole group of sites to one publication.
 
 ![A sequence diagram where loadForecast fetches the manifest and profile together, gets runs 06Z and 00Z from two separately cached entries, detects the torn pair, waits about 1.5 s and refetches once, followed by the three results the call can return.](figures/torn-read.svg)
 
@@ -34,144 +33,81 @@ export async function loadTestHill(): Promise<LoadedForecast | null> {
 }
 ```
 
-`loadForecast` fetches both documents, validates each with its contract guard,
-and compares them with `runsConsistent`. If they disagree, it waits and
-refetches the pair once. The wait is 1500 ms by default and can be configured
-or injected through `retry`. The call resolves to one of three shapes:
+`loadForecast` fetches both files, validates them with their contract guards,
+and compares runs via `runsConsistent` (also exported standalone for cached
+documents). On disagreement, it waits (`1500` ms by default, configurable via
+`retry`) and refetches once, resolving to:
 
-- `{ manifest, profile, stale: false }` is a consistent pair. Render it.
-- `{ manifest, profile, stale: true }` is the freshest complete pair seen,
-  still torn after the retry. A publish is in flight. Render it with a
-  "still syncing" note, or fall back to a pair you cached earlier. Do not
-  treat the two documents as one forecast.
-- A `DocumentMiss` means there is nothing to render. Its `miss` field says
-  why.
+- `{ manifest, profile, stale: false }`: a consistent pair ready to render.
+- `{ manifest, profile, stale: true }`: a pair still torn after retry because a
+  publish is mid-flight; display a syncing indicator or serve a cached pair
+  rather than treating the two files as one forecast.
+- `DocumentMiss`: nothing renderable (see [Miss handling](#miss-handling)).
 
-## Any run-stamped document
-
-`loadForecast` is the profile-typed wrapper around `loadDocument`.
-`loadDocument` runs the same check for any site document that carries the
-run stamp, meaning `model` plus `run.referenceTime` (the exported
-`RunStampedDocument` interface). Its `guard` parameter types the site
-document (`parseSiteForecastJson`, `parseSmokeDocumentJson`, …). The
-manifest side of the pair always uses the forecast-manifest guard, because
-one manifest shape anchors every forecast document kind. `loadSmoke` is the
-smoke-typed wrapper and behaves exactly as described above: the run check,
-a single retry, an explicit `stale`, and discriminated misses.
+`loadForecast` and `loadSmoke` wrap `loadDocument`, which runs the same check
+against the forecast-manifest guard for any `RunStampedDocument` (`model` +
+`run.referenceTime`) with a caller-supplied `guard`.
 
 ## Load a site set as one publication
 
-Two pairs can each be consistent and still come from two different runs. A
-consumer ingesting many sites therefore needs a stronger anchor than pair
-checks. `loadSiteSet({ fetch, baseUrl, modelSlug, siteSlugs, guard })`
-fetches the model's manifest once as the commit point, then every site
-document, and requires each document to carry that manifest's run. If a
-publish is mid-way and the runs are mixed, it retries once, refetching the
-manifest and only the documents that disagreed. The result discriminates on
-`syncing`:
+Pair checks do not prevent two sites from landing on different runs during a
+publish. `loadSiteSet({ fetch, baseUrl, modelSlug, siteSlugs, guard })` fetches
+the model manifest once as the commit point, requires every site document to
+match that run, and retries mismatched sites once:
 
-- `{ syncing: false, referenceTime, manifest, documents, misses }` is one
-  coherent publication. Every document in `documents` (site slug to
-  document) carries the manifest's run. Per-site misses are listed in
-  `misses` and do not spoil the set. A coherent set may be the *previous*
-  publication. A set that is entirely old counts as coherent, because it is
-  the newest complete forecast there is.
-- `{ syncing: true, runsSeen }` means the set still mixed runs after the
-  retry. A publish is mid-flight, and `runsSeen` lists the distinct
-  reference times seen. Ingest nothing; the next poll will read a coherent
-  set.
+- `{ syncing: false, referenceTime, manifest, documents, misses }`: one
+  coherent publication (possibly the previous run if a new publish has not
+  completed). Per-site misses appear in `misses` without invalidating the set.
+- `{ syncing: true, runsSeen }`: sites still mixed runs after retry; skip
+  ingest and wait for the next poll.
 
-A manifest miss returns that `DocumentMiss` directly. When the model
-publishes nothing, there are no per-site results to report. The
-store-and-serve loop built on this function is the
-[ingest recipe](/docs/briefing/run-an-ingest/).
+If the manifest itself misses, `loadSiteSet` returns that `DocumentMiss`
+directly. See [Run an ingest](/docs/briefing/run-an-ingest/) for the full
+polling loop.
 
-## Observations: one guarded fetch, no dance
+## Load observations
 
-`loadObservation({ fetch, baseUrl, modelSlug, siteSlug })` fetches one site's
-observation document on its own, with no manifest and no retry option. There
-is no pair to check, for three reasons:
+`loadObservation({ fetch, baseUrl, modelSlug, siteSlug })` performs one guarded
+fetch with no manifest check and no retry. Observation documents are
+self-contained rolling windows without a forecast run, and their manifest's
+`referenceTime` is the newest instant across all sites — see
+[Observation document](/docs/briefing/observation-document/). Misses report
+`"absent"` or `"invalid"` identically to forecast loaders.
 
-- An observation document has no run. It is a self-contained rolling window
-  of measured instants, identified by its own `observed` block. The
-  observation manifest's `referenceTime` is the newest instant across *all*
-  the dataset's sites (a maximum), so a manifest that disagrees with a
-  document is normal for every site except the newest.
-- The forecast-manifest guard cannot parse an observation manifest, so a
-  pair check would report every load as invalid.
-- The worst case is harmless and a retry would not help. The document is at
-  most one internally consistent granule behind, timestamped by
-  `observed.lastObservedAt`, and the next poll catches up. A retry cannot
-  get past the CDN's cache anyway.
+## Miss handling
 
-Misses report `absent` or `invalid` exactly as described below.
+Test misses with `"miss" in result`:
 
-## `absent` is routine; `invalid` is loud
-
-A `DocumentMiss` separates two situations that would otherwise both look like
-"no chart":
-
-| `miss` | Meaning | Treat it as |
+| `miss` | Meaning | Handling |
 | --- | --- | --- |
-| `"absent"` | HTTP 404: the model or site is not published at this root | Routine; a site outside a model's domain reads this way |
-| `"invalid"` | The document exists but failed its contract guard | Never routine. A contract break or prototype data; log the `url` loudly |
+| `"absent"` | HTTP 404 (model or site not published at this root) | Routine (for example a site outside a model's domain) |
+| `"invalid"` | Document exists but failed its contract guard | Contract break or malformed data; log `url` loudly |
 
-Test for a miss with `"miss" in result`. Any HTTP failure other than 404
-throws `TransportHttpError`, which carries `status` and `url`, so it cannot
-pass for absence. When both documents miss, the manifest's miss is returned,
-because a model that publishes nothing is why its site documents are missing
-too.
+Any HTTP error other than 404 throws `TransportHttpError` (with `status` and
+`url`). When both manifest and document miss, the manifest's miss is returned.
 
 ## Check freshness with `loadRuns`
 
-`loadRuns({ fetch, baseUrl })` fetches `runs.json` from the data root. This is
-the cross-model run index: each published model's current
-`(referenceTime, generatedAt)`, keyed by slug. It is a single document, so it
-cannot tear. The loader exists so run discovery reports misses the same way
-`loadForecast` does. Judge its entries with
-[`runFreshness`](/docs/briefing/derive/#judge-run-freshness) from
-`@azohra/meteo.briefing/derive`. The catalogue supplies `runIntervalHours` and
-`typicalPublicationLagHours`, and the caller supplies the boundaries between
-current, delayed and stale.
+`loadRuns({ fetch, baseUrl })` fetches `runs.json` — the single-file
+cross-model `(referenceTime, generatedAt)` index — with the same miss and error
+semantics. Grade entries against catalogue metadata with
+[`runFreshness`](/docs/briefing/derive/#judge-run-freshness).
 
-The pair check is exported as a pure function too. `runsConsistent(manifest,
-profile)` is true exactly when both documents name the same model and run.
-Use it when documents reach you through your own storage instead of these
-loaders.
+## Published path layout
 
-## The tree's layout is exported
+`documentPaths` exports the relative path builders used by every loader
+(`${baseUrl}/${documentPaths...}`): `manifest(model)`,
+`siteDocument(model, site)`, `history(model, site, month)`,
+`historyIndex(model, site, month)`, `models()`, `sites()`, `siteContext()`, and
+`runs()`. Object-store consumers can use the same keys directly; see
+[Downstream access](/docs/forecast/static-output/#downstream-access).
 
-`documentPaths` is the published tree's path layout. It has
-`manifest(model)`, `siteDocument(model, site)`, `history(model, site,
-month)` and `historyIndex(model, site, month)`, plus the dataset-root
-files `models()`, `sites()`, `siteContext()` and `runs()`. Each returns the
-document's path relative to the root. Every URL these loaders fetch is
-`${baseUrl}/${documentPaths...}`. The same keys address the tree where there
-is no URL at all, as in the object-store case that
-[Downstream access](/docs/forecast/static-output/#downstream-access)
-describes.
+## Fetch injection and caching
 
-## The caller owns fetch and storage
-
-You pass `fetch` in as a parameter. Use the runtime's own WHATWG-shaped fetch
-(browser, Node, workers, undici, or a test stub), which keeps this module
-independent of any runtime. The only other subpath that fetches is
-[`@azohra/meteo.briefing/history`](/docs/briefing/history/). It follows the
-same conventions (injected fetch, discriminated misses, `TransportHttpError`
-as the only throw) but runs server-side only, because its gzip reader needs
-`node:zlib`. Every other subpath of the package does no I/O. The `station/*`
-subpaths belong to a separate capability with its own
-[client/server split](/docs/station/client-data/).
-
-The transport does no caching and writes no storage, because no storage API
-works across every runtime. Cache keys, quotas, invalidation and the policy
-for a stale pair are up to you. The transport reports `stale`, and the caller
-decides what to do about it.
-`TransportResponse`, `TransportFetch`, `RetryOptions`,
-`RunStampedDocument`, `LoadDocumentOptions`/`LoadedDocument`,
-`LoadForecastOptions`/`LoadedForecast`, `LoadSmokeOptions`/`LoadedSmoke`,
-`LoadObservationOptions`, `LoadSiteSetOptions`/`LoadedSiteSet`, and
-`LoadRunsOptions` type these inputs and results.
-
-[Publish static output](/docs/forecast/static-output/) covers the operator's
-side: where these files come from and how they are deployed.
+Pass any WHATWG-compatible `fetch` (browser, Node, workers, or test stubs).
+Transport performs no caching or storage; caching policy and stale-pair
+handling belong to the caller. Type definitions for options and results are
+exported alongside the loaders. Only `transport` and server-side
+[`history`](/docs/briefing/history/) perform network I/O; every other briefing
+subpath is pure. See [Publish static output](/docs/forecast/static-output/) for
+the publishing side.

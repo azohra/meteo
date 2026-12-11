@@ -61,31 +61,27 @@ const cloudBase =
   fail("the sounding lost its cloud-base mark");
 const lcl = soundingScene.lcl ?? fail("the sounding lost its LCL marker");
 const caption =
-  `The tinted Meteogram column is ${hourLabel}, the hour of the day's strongest lift, and the sounding ` +
-  `draws that column vertically. The ${soundingScene.levelCount} dots on each trace are the model's ` +
-  `published levels. The straight segments between them are interpolation, not data. The dashed ` +
-  `parcel is the only derived trace, and its LCL at ${Math.round(lcl.altitudeM)} m sits just under the ` +
+  `The highlighted Meteogram column (${hourLabel}, peak lift) is plotted vertically in the sounding beside it. ` +
+  `Each of the ${soundingScene.levelCount} dots marks a published pressure level; straight lines connect them linearly. ` +
+  `The dashed line is the lifted dry parcel, with its LCL at ${Math.round(lcl.altitudeM)} m just below the ` +
   `${Math.round(cloudBase.altitudeM)} m cloud base.`;
 ---
 
 <section class="bf-sounding" aria-labelledby="briefing-sounding-title">
   <div class="bf-sounding-inner section-inner">
-    <h2 id="briefing-sounding-title">One hour, read vertically</h2>
+    <h2 id="briefing-sounding-title">Vertical soundings</h2>
     <p class="bf-section-lede">
-      A Meteogram covers the whole day, and a sounding covers one hour.
-      The <code>/sounding</code> subpath takes the same profile document
-      and a <code>validAt</code> time, and draws that hour's column as a
-      vertical profile that stops where the model's published levels end.
-      It shows temperature and dew point with one dot per published level,
-      a lifted parcel with its LCL (lifted condensation level), the derived
-      heights, and a ladder of wind barbs. <a href="/docs/briefing/sounding/">The sounding</a> is
-      the reference for the subpath.
+      While a Meteogram spans the day, the <code>/sounding</code> subpath plots one
+      <code>validAt</code> hour vertically up to the model's highest published pressure level.
+      It renders temperature and dew point at each published level, a lifted parcel with its
+      lifted condensation level (LCL), derived heights, and wind barbs by altitude. See the
+      <a href="/docs/briefing/sounding/">sounding reference</a> for options and layout details.
     </p>
 
     <div class="bf-sounding-frame">
       <Figure
         id="briefing-sounding-figure"
-        title={`${scenario.label}, and its ${hourLabel} sounding`}
+        title={`${scenario.label} and ${hourLabel} sounding`}
         lesson={scenario.lesson}
         description={`${scenario.accessibilityDescription} Beside the Meteogram, a sounding of the ${hourLabel} hour: temperature, dew point, and a lifted parcel against altitude, with wind barbs at each published level.`}
         caption={caption}

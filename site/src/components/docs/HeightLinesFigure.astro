@@ -24,11 +24,11 @@ const { scene } = renderSyntheticMeteogram(
 
 <Figure
   id="reading-height-lines"
-  title="Three heights answer three different questions"
-  lesson="Usable lift, the parcel-derived boundary-layer top, and cloud base can separate or meet because they encode different limits."
+  title="Three derived heights"
+  lesson="Usable lift, the parcel-derived boundary-layer top, and cloud base can separate or meet because each encodes a different limit."
   description={scenario.accessibilityDescription}
-  caption="The line geometry is serialized directly from the scene; this focused view changes visibility, not the scenario values."
-  units="altitude m and ft · height lines m ASL · time UTC"
+  caption="Focused view isolating the three derived height lines from the sample convective profile."
+  units="altitude m MSL and ft · time UTC"
   {scenario}
 >
   <MeteogramAnnotations {scenario} {scene} mode="lines" />

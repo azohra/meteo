@@ -31,8 +31,8 @@ const { scene } = renderSyntheticMeteogram(
   title="Pressure tendency is one clue in a sequence"
   lesson={scenario.lesson}
   description={scenario.accessibilityDescription}
-  caption="Point pressure falls ahead of thickening cloud, stronger wind, and precipitation. Its G values are instantaneous gust diagnostics, as declared by the profile, not hour maxima. The trace is not a spatial pressure-gradient map."
-  units="pressure kPa · instant precipitation rate mm/h · cloud % · wind and instantaneous gust km/h · altitude m and ft"
+  caption="Sea-level pressure falls ahead of thickening cloud, stronger wind, and precipitation. Gust values (G) show instantaneous diagnostics as declared by the profile rather than hourly maxima."
+  units="pressure kPa · instant precipitation rate mm/h · cloud % · wind and instantaneous gust km/h · altitude m MSL and ft"
   {scenario}
 >
   <MeteogramAnnotations {scenario} {scene} mode="pressure" />

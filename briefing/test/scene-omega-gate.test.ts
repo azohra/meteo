@@ -39,7 +39,7 @@ describe("omega honesty gate", () => {
       {
         key: "verticalVelocity",
         reason:
-          "1 of 2 declared omega levels inside the altitude window; fewer than 3 cannot outline an honest band",
+          "1 of 2 declared omega levels inside the altitude window; fewer than 3 are too sparse to contour",
       },
     ]);
     expect(renderMeteogramSvg(scene, { stylesheet: null })).not.toContain("meteo-gram-omega-");

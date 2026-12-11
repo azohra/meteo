@@ -1,112 +1,108 @@
 ---
 title: "The mountain the model sees"
-description: "Why model terrain sits far from the real launch, and what relief and land cover add"
+description: "Why model terrain differs from the real launch, and what relief and land cover add"
 ---
 
 import ElevationLadderFigure from "../../site/src/components/docs/ElevationLadderFigure.astro";
 import LandCoverFractionsFigure from "../../site/src/components/docs/LandCoverFractionsFigure.astro";
 import ReliefPercentileFigure from "../../site/src/components/docs/ReliefPercentileFigure.astro";
 
-Two elevations describe the same place, and they live in different documents on purpose. The
-[site context document](/docs/briefing/site-context-document/) carries the measured launch
-elevation, its `elevation` pick, sampled from ground observations at the catalogued coordinates.
-Every profile carries `site.modelElevationM`, the elevation of the model's own terrain at that grid
-point. At catalogued launches the two routinely disagree by tens to hundreds of metres. That
-disagreement is a fact to read rather than an error to fix. This page covers where the gap comes from
-and what the context document adds about the real mountain, meaning the relief the launch sits in
-and the ground its thermals feed on.
+Two elevations describe every launch, stored in separate documents by design.
+The [site context document](/docs/briefing/site-context-document/) records
+the measured launch elevation (`elevation`), sampled from bare-earth ground
+data at the catalogued coordinates. Each profile records
+`site.modelElevationM`, the model's smoothed terrain height at that grid cell.
+At mountain launches, the two routinely differ by tens to hundreds of metres.
+This page explains why that gap exists and what relief and land cover add to a
+profile.
 
-## Why the model's mountain is smoother than yours
+## Why model terrain is smoother than the ridge
 
-A weather model does not know your launch. It knows one terrain height per grid cell, and a
-2.5–10 km cell averages the ridge into the valleys beside it, so a launch on a summit almost always
-sits above the model's terrain. The effect comes from resolution rather than model quality.
-Elevation datasets show the same smoothing. The 90 m Copernicus DEM already reads ridge-top
-launches lower than its 30 m sibling, and a weather grid a hundred times coarser smooths far harder.
-The reference page's
-[source facts](/docs/briefing/site-context-document/#sources-and-licences--verified-2026-08-10)
-give the measured sizes of those effects.
+A weather model represents terrain as one average height per grid cell. A
+2.5–10 km cell averages a ridge together with its adjacent valleys, so a
+summit launch almost always lies above `site.modelElevationM`. This smoothing
+is a consequence of grid resolution, not model quality: even the 90 m
+Copernicus DEM reads ridge-top launches lower than its 30 m sibling, and a
+weather grid a hundred times coarser smooths far more. See the measured
+offsets in
+[Sources and licences](/docs/briefing/site-context-document/#sources-and-licences).
 
-The real mountain is known within metres. For each catalogued launch, independent measurements land
-on a scale where a few metres are visible. They are
-[`site-context.json`'s elevation pick](/docs/briefing/site-context-document/) from bare-earth lidar
-or the national DTM, and the 30 m Copernicus surface model.
+Measured launch elevation is known within a few metres from bare-earth lidar
+or the national 30 m DTM in
+[`site-context.json`](/docs/briefing/site-context-document/), compared below
+against the 30 m Copernicus surface model.
 
 <ElevationLadderFigure />
 
-The model's number is missing from that ladder. `site.modelElevationM` is live data that changes
-with the model you pick, so it stays in the profiles. Open any current
-[profile document](/docs/briefing/profile-document/) and compare its `site.modelElevationM` with the
-ladder. That distance is the smoothing for that model at your launch.
+`site.modelElevationM` is omitted from this ladder because it varies with the
+model you choose. Compare any current
+[profile document](/docs/briefing/profile-document/)'s `site.modelElevationM`
+against the measured launch elevation to see that model's terrain smoothing at
+your site.
 
-## What the gap means on a Meteogram
+## Reading the gap on a Meteogram
 
-A Meteogram draws the measured launch and the model's ground on one altitude axis, and the gap sits
-between them.
+A Meteogram plots both the measured launch and the model's ground on one
+altitude axis:
 
-The launch marker is the measured launch, which is the ladder's diamond and site-context's
-`elevation` pick. The renderer draws it from the consumer-supplied `MeteogramOptions.launch`. The
-profile document itself carries no launch, because one grid sample serves every launch its cell
-covers.
+- **Launch marker:** the measured elevation (`site-context.json`'s `elevation`
+  pick), passed by the consumer via `MeteogramOptions.launch`. Profiles omit
+  it because one grid cell can cover multiple launches at different altitudes.
+- **Model surface:** surface temperature, heat fluxes, w\*, 10 m wind, and
+  gusts all refer to `site.modelElevationM`, which can lie hundreds of metres
+  below the launch marker. Pressure-level filtering and parcel derivations
+  also use model elevation
+  ([Meteogram derivations](/docs/forecast/derivation-science/)).
 
-"Surface" means the model's ground. Surface temperature, heat fluxes, w\*, surface wind, and gusts
-are all referenced to the model's smoothed terrain at `site.modelElevationM`, which can be hundreds
-of metres below the marker. The forecast engine also uses model elevation instead of launch
-elevation for pressure-level filtering and the model-column derivations
-([why](/docs/forecast/derivation-science/)).
-
-So "usable lift reaches the launch marker" is a statement that crosses the gap. The model's thermal
-column starts at model ground and must grow tall enough to pass a launch the model cannot see.
-[Reading a Meteogram](/docs/briefing/reading-a-meteogram/) builds the full checklist on that basis.
+Checking whether usable lift reaches launch therefore spans that gap: a
+modelled thermal column starts at `site.modelElevationM` and must climb high
+enough to reach the real launch altitude.
+[Reading a Meteogram](/docs/briefing/reading-a-meteogram/) builds the full
+checklist on this basis.
 
 ## Relief percentile: trigger and topology
 
-The launch's elevation does not tell you what the launch sits on. The context document's relief
-discs rank the launch against all terrain within 1, 3, and 10 km. Read together, the percentiles
-give a compact description of the topology.
+Elevation alone does not show whether a launch is on a summit, a shoulder,
+or a valley floor. The site context ranks the launch elevation against all
+terrain within 1, 3, and 10 km discs:
 
 <ReliefPercentileFigure />
 
-The three catalogued sites show the range of readings.
+The three sample sites span the main shapes:
 
-- `test-hill` (73 / 60 / 52) is a local high point inside bigger country. It ranks high within its
-  own kilometre and ordinary against everything within 10 km. Its top is gentle (2.7° of slope), so
-  its recorded `aspectDeg` of 14° is low-confidence, because ground that barely falls away barely
-  has a downslope direction. The
-  [reference caveats](/docs/briefing/site-context-document/#reading-caveats--verified-2026-08-10)
-  measure how ambiguous it is.
-- `test-ridge` (64 / 52 / 75) reads the other way round. It is mid-pack against its own ridgeline
-  at 1 and 3 km, yet above three quarters of the terrain within 10 km, which makes it an alpine
-  shoulder on a massif that stands over its region. Here the downslope bearing is trustworthy,
-  because a real 9.9° slope falls away west-southwest (251°). The trigger is the heated slope below
-  the launch rather than the launch itself.
-- `test-valley` (60 / 43 / 12) is the valley floor. It is a modest rise inside its own flat
-  kilometre, and nearly everything within 10 km stands higher. Nothing about the site itself
-  triggers, and the walls around it organize the day.
+- `test-hill` (73 / 60 / 52) is a local high point inside larger terrain —
+  high within 1 km, mid-pack within 10 km. Because its top slopes only 2.7°,
+  the recorded `aspectDeg` (14°) is low-confidence
+  ([Reading caveats](/docs/briefing/site-context-document/#reading-caveats)).
+- `test-ridge` (64 / 52 / 75) is the inverse: mid-slope on its immediate
+  ridgeline at 1–3 km, yet above three quarters of the terrain within 10 km —
+  an alpine shoulder standing over its region. Its 9.9° slope gives a reliable
+  west-southwest aspect (251°), pointing to the heated slope below launch as
+  the primary trigger.
+- `test-valley` (60 / 43 / 12) lies on the valley floor — a slight local
+  rise surrounded by higher walls within 10 km that govern local circulation.
 
-## Land cover: what the thermal catchment is made of
+## Land cover: thermal catchment character
 
-The ground sets how readily a catchment produces thermals. Forest canopies hold heat back;
-clearcut, rock, and grass release it readily; and water kills it. The context document measures
-that character as class fractions of the 1 and 3 km discs around each launch.
+Surface cover controls how quickly a catchment heats: forest canopies delay
+heating; clearcut, rock, and grass release heat quickly; water suppresses
+thermals. The context document measures land-cover fractions across 1 km and
+3 km discs around each launch.
 
 <LandCoverFractionsFigure />
 
-`test-valley` is the clearest example in the catalogue. Its launch pixel reads built-up, while the
-1 km disc around it is nearly half grassland, with forest behind and 6.5% water crossing the
-catchment. That water is a cold surface that suppresses whatever tries to build over it, at a scale
-no 2.5 km wind profile resolves. This is why the disc fractions outrank the single launch pixel. One
-10 m pixel tells you what is under the ramp, and the fractions tell you what feeds the climb. The
-other two sites bracket the range of catchment character. `test-hill`'s 1 km disc is 95% tree
-cover, a canopy that holds the morning's heat back, while `test-ridge`'s alpine mosaic of bare
-ground, forest, grass, and moss releases it readily.
+`test-valley` illustrates why disc fractions matter more than the launch
+pixel. Its 10 m launch pixel reads `builtUp`, while the surrounding 1 km disc
+is nearly half grassland, backed by forest and crossed by 6.5% water — a cold
+surface suppressing lift at a scale no 2.5 km model resolves. The other two
+sites bracket the range: `test-hill`'s 1 km disc is 95% forest canopy, whereas
+`test-ridge` is an open alpine mix of bare ground, forest, grass, and moss.
 
 ## Known limits
 
-The context is static geography from open data, and each source has its licence and its measured
-error. The surface model includes canopy, the land-cover map is 76.7% accurate globally, vertical
-datums differ by decimetres, and summit aspects are ambiguous. The
-[site context reference](/docs/briefing/site-context-document/) states all of it with dated
-verification stamps, along with the document's shape and the code to join it to a profile by slug.
-The context cannot change with the weather. It describes the mountain, and the Meteogram shows what
-today's atmosphere does with it.
+Site context is static open data with documented limits: the GLO-30 surface
+model includes canopy, ESA WorldCover has 76.7% global accuracy, vertical
+datums differ by decimetres, and summit aspects are noisy. The
+[site context reference](/docs/briefing/site-context-document/) records
+sources, licences, verification dates, and the code to join context to a
+profile by slug.

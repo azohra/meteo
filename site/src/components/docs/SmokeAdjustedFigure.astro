@@ -32,16 +32,16 @@ const label = adjusted.scene.smokeAdjustment
 
 <Figure
   id="smoke-adjusted-comparison"
-  title="The same afternoon, before and after the smoke correction"
+  title="Before and after the smoke correction"
   lesson={scenario.lesson}
   description={scenario.accessibilityDescription}
-  caption="Both panels draw one scenario profile; only the render options differ. The base panel is the smoke-blind read (no plume drawn, full-strength w*) even though the model publishes the smoke it cannot feel. The adjusted panel draws that plume and derates: its w* bump sits visibly lower under the severe afternoon smoke. The correction is deliberately gentle (cube-root), because diffuse light still drives thermals under smoke."
+  caption="Both panels render the same forecast profile. The base panel omits the smoke plume and keeps unadjusted w*; the adjusted panel draws the plume and scales w* by the cube root of surface transmittance."
   units="altitude m and ft · w* m/s · smoke µg/m³ · haze tint = optical depth"
   {scenario}
 >
   <div class="smoke-compare">
     <div>
-      <p class="smoke-panel-label">Base view, the smoke-blind read: no plume drawn, full-strength thermals</p>
+      <p class="smoke-panel-label">Base view (no plume drawn, unadjusted w*)</p>
       <Fragment set:html={base.svg} />
     </div>
     <div>

@@ -4,72 +4,63 @@ description: "Theme the station components with CSS tokens, covering .meteo-root
 ---
 
 Every colour the components paint comes from a CSS custom property with a
-built-in light fallback. Import the default skin once.
+built-in light fallback. Import the default stylesheet once:
 
 <!-- meteo-doc-fence: ignore — a CSS side-effect import; there are no type declarations to check -->
 ```ts
 import "@azohra/meteo.station/styles.css";
 ```
 
-Then wrap your markup in `.meteo-root` to get the token set. To change the
-theme, override any token on any ancestor.
+Wrap your markup in `.meteo-root` to apply the token set, and override any
+token on `.meteo-root` or an ancestor.
 
 ## Scoping and layering
 
-`.meteo-root` carries the tokens and `color-scheme`. Components outside a
-`.meteo-root` still render with the light fallbacks. Inside one, every token
-can be themed.
+`.meteo-root` defines the CSS custom properties and `color-scheme`. Components
+outside `.meteo-root` still render with light fallbacks; inside it, every
+token can be overridden.
 
-The whole sheet ships inside `@layer meteo`, so your unlayered CSS always
-takes precedence over it without higher specificity or `!important`.
+The entire stylesheet lives inside `@layer meteo`, so your unlayered CSS takes
+precedence without specificity escalation or `!important`.
 
 ## Light, dark, and the toggle
 
-Each token is defined once with `light-dark()`, and the root sets
-`color-scheme: light dark`, so the system preference picks the theme without
-duplicate token blocks. A manual toggle sets `data-theme="dark"` (or
-`"light"`) on `.meteo-root`. That attribute sets `color-scheme` in one line
-and overrides the system preference.
+Each token is declared once with `light-dark()`, and `.meteo-root` sets
+`color-scheme: light dark`, so the system preference chooses the theme without
+duplicated token blocks. To force a mode, set `data-theme="dark"` or
+`data-theme="light"` on `.meteo-root`:
 
 ```html
 <div class="meteo-root" data-theme="dark">…</div>
 ```
 
-Remove the attribute (or set any other value) to follow the system again.
-Both the light and dark values of every token are always declared, so a
-theme switch is instant and complete, with no partially themed state.
+Removing `data-theme` (or setting any other value) returns to the system
+preference. Because both light and dark values are always defined, theme
+switches apply across every token immediately.
 
 ## The vocabulary
 
-Every class and token the platform ships starts with `meteo-`, so one grep
-of your page finds all of them. Names under that prefix fall into three
-tiers.
+Every class and token starts with `meteo-`, grouped into three tiers:
 
-- Bare `meteo-*` names are the shared skin and the generic parts any
-  capability may use: surfaces, ink, `meteo-grid-line`, `meteo-tick`,
+- **Shared skin (`meteo-*`):** surfaces, ink, `meteo-grid-line`, `meteo-tick`,
   `meteo-cursor`, `meteo-hit`, `meteo-microlabel`, the freshness badge, and
-  the value and unit spans.
-- `meteo-band-*` names are speed grading, and they are platform-wide on
-  purpose. Today the station components use `meteo-band-0..n`, and any
-  future capability that grades wind speeds will use the same tokens.
-- `meteo-<family>-*` names are scoped to a component family. The
-  `meteo-wind-*` names appear only where wind is drawn: the dial, the rose,
-  the wind history chart, vanes, and the lull–gust band. Station-level parts
-  use station-scoped names (`meteo-station-card-*`, `meteo-station-table-*`,
-  `meteo-current-*`, `meteo-summary-*`) because a station is a weather
-  station rather than a wind station. The other families are
-  `meteo-air-*`, `meteo-sample-*`, `meteo-trend-*`, `meteo-strip-*`, and
-  `meteo-sparkline-*`. The Meteogram renderer already follows the same
-  pattern (`meteo-gram-*`, themed on the
-  [SVG renderer page](/docs/briefing/svg/)), and future capabilities will
-  continue it (`meteo-sounding-*`).
+  value/unit spans.
+- **Speed grading (`meteo-band-*`):** platform-wide wind-speed bands
+  (`meteo-band-0..n`), shared with any future wind-grading capability.
+- **Component families (`meteo-<family>-*`):** `meteo-wind-*` marks wind
+  drawings (dial, rose, wind history chart, vanes, lull–gust band);
+  station-level layout parts use `meteo-station-card-*`,
+  `meteo-station-table-*`, `meteo-current-*`, and `meteo-summary-*`; other
+  families are `meteo-air-*`, `meteo-sample-*`, `meteo-trend-*`,
+  `meteo-strip-*`, and `meteo-sparkline-*`. The Meteogram renderer uses the
+  same pattern (`meteo-gram-*` on the
+  [SVG renderer page](/docs/briefing/svg/)).
 
 ## Hook-only classes
 
-The default skin paints nothing on the classes below. They exist as stable
-handles for your own styling, on parts the skin leaves alone. They are
-versioned API like every other class, and a test checks the list against
-both the source and the stylesheet.
+The default stylesheet defines no rules for the classes below. They are stable
+selectors for custom styling, and tests verify this list against both source
+and CSS.
 
 <!-- Kept in sync by hand with station/test/hook-only-classes.ts (the
      committed allowlist station/test/class-contract.test.ts enforces);
@@ -82,7 +73,7 @@ both the source and the stylesheet.
 | `meteo-tick` | Axis tick marks in the SVG charts |
 | `meteo-wind-gap` | The dropout gap group in the wind charts |
 | `meteo-wind-vane-calm` | A calm hour's vane glyph |
-| `meteo-wind-vane-unknown` | The vane glyph of a windy hour whose direction the source does not know |
+| `meteo-wind-vane-unknown` | The vane glyph of a windy hour whose direction is unknown |
 | `meteo-wind-dial` | The dial's SVG root |
 | `meteo-wind-dial-bezel` | The dial's bezel ring |
 | `meteo-wind-needle` | The dial's direction needle |
@@ -93,12 +84,9 @@ both the source and the stylesheet.
 | `meteo-air-corner` | The air matrix's corner cell |
 | `meteo-compass-fan` | The compass fan's wrapper, beside its styled state classes |
 
-You can style these classes from your own CSS or leave them alone, and
-the default look does not depend on them. The SVG text classes
-(`meteo-grid-label`, `meteo-tick`) still render styled text. Their font,
-size, and ink come from the chart's base `.meteo-*-svg text` rule, and the
-class itself has no rule to replace. To restyle them, override the base
-rule instead of adding rules per class.
+SVG text classes (`meteo-grid-label`, `meteo-tick`) inherit font, size, and
+ink from the chart's base `.meteo-*-svg text` rule rather than declaring
+per-class rules. Override the base rule to restyle them.
 
 ## Token reference
 
@@ -114,11 +102,11 @@ rule instead of adding rules per class.
 | `--meteo-muted` | Secondary text, axis labels |
 | `--meteo-border` | Card and table borders |
 | `--meteo-grid` | Chart gridlines |
-| `--meteo-accent` | The accent (ungraded traces, links, emphasis) |
+| `--meteo-accent` | Accent colour (ungraded traces, links, emphasis) |
 | `--meteo-gap` | Dropout hatching in charts |
-| `--meteo-cursor` | The chart inspector cursor |
-| `--meteo-freshness-live` / `-aging` / `-stale` | The freshness badge states |
-| `--meteo-font` | Font stack for all component text (incl. SVG) |
+| `--meteo-cursor` | Chart inspector cursor |
+| `--meteo-freshness-live` / `-aging` / `-stale` | Freshness badge states |
+| `--meteo-font` | Font stack for all component text (including SVG) |
 | `--meteo-radius` | Corner radius |
 | `--meteo-shadow` | Card shadow |
 
@@ -132,27 +120,22 @@ rule instead of adding rules per class.
 
 | Token | Role |
 |---|---|
-| `--meteo-wind-band-fill` | The lull–gust envelope fill |
-| `--meteo-wind-mean` | The mean trace when ungraded |
+| `--meteo-wind-band-fill` | Lull–gust envelope fill |
+| `--meteo-wind-mean` | Mean trace when ungraded |
 | `--meteo-wind-vane` | Vane glyphs in the direction row |
-| `--meteo-wind-compare` | The day-over-day compare overlay trace |
-| `--meteo-wind-favorable` / `--meteo-wind-unfavorable` | The favorable and unfavorable verdicts: the rose's and dial's rings, vane tints, the direction fragment, the favorable-share stat |
+| `--meteo-wind-compare` | Day-over-day comparison overlay trace |
+| `--meteo-wind-favorable` / `--meteo-wind-unfavorable` | Favourable and unfavourable direction verdicts (rose and dial rings, vane tints, direction fragment, favourable-share stat) |
 
 ## Speed bands and your palette
 
-`thresholds` ([React](/docs/station/react/#thresholds)) grades traces, dial
-arcs, and rose petals into `meteo-band-0..n` classes. Your CSS decides what
-each band means and what colour it gets. Three thresholds make four bands.
-Add `--meteo-band-*` overrides to use your own colours, and add rules for
-higher indices if you declare more thresholds.
+`thresholds` ([React](/docs/station/react/#thresholds)) maps traces, dial
+arcs, and rose petals onto `meteo-band-0..n` classes. Three thresholds produce
+four bands. Override `--meteo-band-*` to set your palette, and define rules
+for higher indices if you declare more than four thresholds.
 
 ## Dark-mode notes
 
-- The site's theme toggle on the
-  [component gallery](/docs/station/component-gallery/) uses only this
-  mechanism, `data-theme` on `.meteo-root`.
-- If your page also sets `color-scheme` globally, the root's own
-  declaration wins inside `.meteo-root`. The components stay consistent even
-  when the page around them uses a different scheme.
-- README images are generated from these same tokens, so the docs always
-  match the palette.
+- The theme toggle on the [component gallery](/docs/station/component-gallery/)
+  uses `data-theme` on `.meteo-root`.
+- `.meteo-root` sets its own `color-scheme`, so components stay consistent
+  even if the surrounding page sets a different global `color-scheme`.

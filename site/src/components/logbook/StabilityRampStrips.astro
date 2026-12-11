@@ -13,7 +13,7 @@ import Figure from "../figure/Figure.astro";
    same authority pattern as Base.astro's --stab-* generation); the
    canadarasp palette is the article's cited lineage. Each is drawn as a
    contiguous swatch strip on the surface it was designed against, with a
-   luminance-matched grayscale row beneath — what a grayscale print or a
+   luminance-matched greyscale row beneath — what a greyscale print or a
    fully desaturated display keeps of each design. */
 
 const LEFT = 168;
@@ -24,8 +24,8 @@ const ramps = [DEFAULT_RAMP, CANADARASP_RAMP].map((ramp) => {
   const lightness = ramp.hexes.map(oklabLightness);
   return {
     ...ramp,
-    grays: ramp.hexes.map(luminanceGray),
-    surfaceGray: luminanceGray(ramp.surface),
+    greys: ramp.hexes.map(luminanceGray),
+    surfaceGrey: luminanceGray(ramp.surface),
     monotone: lightness.every((value, i) => i === 0 || value < lightness[i - 1]),
   };
 });
@@ -46,10 +46,10 @@ const description = ramps
   .map(
     (ramp) =>
       `The ${ramp.name} strip runs ${ramp.hexes.join(", ")} on its design surface ${ramp.surface}; ` +
-      `its luminance-matched grays are ${ramp.grays.join(", ")}, ` +
+      `its luminance-matched greys are ${ramp.greys.join(", ")}, ` +
       (ramp.monotone
-        ? "strictly darkening from most unstable to most stable, so the grayscale row keeps the class order."
-        : "which do not darken in class order, so the grayscale row loses the sequence."),
+        ? "strictly darkening from most unstable to most stable, so the greyscale row keeps the class order."
+        : "which do not darken in class order, so the greyscale row loses the sequence."),
   )
   .join(" ");
 ---
@@ -57,13 +57,13 @@ const description = ramps
 <Figure
   id="stability-ramp-strips"
   title="A background palette and its lineage"
-  lesson="A quiet field spends its lightness budget on the chart content drawn above it; the key and readouts carry class order."
+  lesson="Keeping the background ramp pale preserves contrast for wind barbs, isotherms, and height lines drawn on top."
   {description}
-  caption="The shipped ramp comes from the package export; the canadarasp row records its cited lineage. Neither grayscale row preserves class order, so hue, the key, readouts, and field geometry carry that meaning."
-  units="sRGB colours and luminance-matched grayscale"
+  caption="Comparison of the shipped stability ramp against its canadarasp lineage. Neither greyscale row is strictly monotonic in lightness, so hue, the key, and readouts establish class order."
+  units="sRGB colours and luminance-matched greyscale"
 >
 
-  <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable comparison of the two stability palettes with grayscale rows">
+  <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable comparison of the two stability palettes with greyscale rows">
     <svg
       viewBox={`0 0 1040 ${svgHeight}`}
       role="img"
@@ -71,12 +71,12 @@ const description = ramps
     >
       <title id="ramp-strips-svg-title">
         The default stability ramp and the historical canadarasp palette as swatch strips, each above its
-        luminance-matched grayscale row
+        luminance-matched greyscale row
       </title>
       <desc id="ramp-strips-svg-desc">
         Eight stability classes from very unstable to strong inversion, left to right. {description}
         In the canadarasp strip the stable swatch matches the design surface exactly, in colour and
-        in grayscale.
+        in greyscale.
       </desc>
 
       {labelLines.map((lines, column) =>
@@ -111,19 +111,19 @@ const description = ramps
               y={top + 24 + SWATCH_H + 2 * PAD + 3}
               width={RIGHT - LEFT + 28}
               height={GRAY_H + 2 * PAD}
-              fill={ramp.surfaceGray}
+              fill={ramp.surfaceGrey}
               class="rs-backing"
             />
             <text x={LEFT - 22} y={swatchTop + SWATCH_H / 2 + 4} class="rs-rowlabel">colour</text>
-            <text x={LEFT - 22} y={grayTop + GRAY_H / 2 + 4} class="rs-rowlabel">grayscale</text>
+            <text x={LEFT - 22} y={grayTop + GRAY_H / 2 + 4} class="rs-rowlabel">greyscale</text>
             {ramp.hexes.map((hex, column) => (
               <rect x={LEFT + column * COL} y={swatchTop} width={COL} height={SWATCH_H} fill={hex}>
                 <title>{`${CLASS_LABELS[CLASS_NAMES[column]]}: ${hex} on ${ramp.surface}`}</title>
               </rect>
             ))}
-            {ramp.grays.map((gray, column) => (
-              <rect x={LEFT + column * COL} y={grayTop} width={COL} height={GRAY_H} fill={gray}>
-                <title>{`${CLASS_LABELS[CLASS_NAMES[column]]} as grayscale: ${gray}`}</title>
+            {ramp.greys.map((grey, column) => (
+              <rect x={LEFT + column * COL} y={grayTop} width={COL} height={GRAY_H} fill={grey}>
+                <title>{`${CLASS_LABELS[CLASS_NAMES[column]]} as greyscale: ${grey}`}</title>
               </rect>
             ))}
             {ramp.hexes.map((hex, column) => (

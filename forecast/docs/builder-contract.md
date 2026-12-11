@@ -3,82 +3,74 @@ title: Builder contract
 description: The invariants every deterministic and ensemble model builder must preserve.
 ---
 
-This page is for someone writing or reviewing a builder module. An
-operator running the CLI does not need it. The errors a failed build prints
-are quoted in [Run one model](/docs/forecast/run-one-model/#when-a-build-fails).
+This page is for contributors writing or reviewing a builder module; CLI
+operators do not need it.
 
-A builder translates one verified provider feed into the shared source shape,
-then hands profile derivation and publication to shared code. It does not
-redefine the public JSON shape or renderer behaviour.
+A builder translates one verified provider feed into the shared source-hour
+shape, then delegates derivation and publication to shared code. Builders do
+not alter the published JSON schema or renderer behaviour.
 
 ## Required invariants
 
-1. The builder agrees with the catalogue. The slug, kind, levels, cadence,
-   horizon, capability presence, and field semantics match `models.json`.
-2. The builder selects only complete runs. It selects a provider run only
-   after the run's declared final product is available, and it skips an
-   already-published `referenceTime` without rewriting output.
-3. The builder is honest about its domain. A sample too far from a site
-   signals out-of-domain clamping, and the build fails instead of publishing
-   a boundary value.
-4. Units and directions are normalized. Source values are converted to the
-   profile contract's units and meteorological FROM-direction before
-   publication.
-5. Absence stays absent. Missing records, masked sentinels, and unsupported
-   optional fields are omitted. They are not converted to zero.
-6. Semantics are supplied by the builder and are not inferred. The verified
-   builder passes gust, precipitation, and (where the model carries smoke)
-   smoke semantics into `deriveSiteForecast`.
-7. Derived values have one authority. Builders supply source fields, and
-   `forecast/src/derive.ts` supplies `derived.*`.
-8. Publication is deterministic at the edge. Shared rounding and JSON
-   writers own precision and serialized shape.
+1. **Catalogue agreement:** slug, kind, levels, cadence, horizon, capability
+   flags, and field semantics match `models.json`.
+2. **Complete runs only:** select a provider cycle only after its final
+   declared product is available, and skip an already-published
+   `referenceTime` without rewriting output.
+3. **Domain bounds:** check nearest-gridpoint distance and fail on
+   out-of-domain sites instead of publishing a clamped boundary sample.
+4. **Normalized units and wind:** convert all values to the profile contract's
+   units and meteorological FROM-direction before publication.
+5. **Preserve absence:** omit missing records, masked sentinels, and
+   unsupported optional fields instead of substituting zero.
+6. **Explicit semantics:** pass verified gust, precipitation, and (where
+   present) smoke semantics into `deriveSiteForecast` rather than inferring
+   them.
+7. **Single derivation authority:** builders supply source fields;
+   `forecast/src/derive.ts` computes all `derived.*` fields.
+8. **Deterministic serialization:** shared rounding and JSON writers control
+   output precision and key layout.
 
-## The shared machinery
+## Shared machinery
 
-A builder implements only what is specific to its model (field tables, URLs,
-and provider quirks). For the steps every build shares, it uses
-`builders/common.ts`, which exports the following.
+Builders implement only model-specific URLs, field tables, and provider
+quirks, delegating common steps to `builders/common.ts`:
 
-- `BuilderHour` and `BuilderLevel` are the source-hour and level shapes.
-  `emptyHour(validAt)` seeds every numeric field with NaN, so a fetch task
-  that never ran leaves a value the serializer refuses.
-  `isCompleteLevel(level)` requires all six level fields before a level
-  publishes.
+- `BuilderHour` and `BuilderLevel` define source hours and pressure levels.
+  `emptyHour(validAt)` initializes numeric fields to `NaN` so an unpopulated
+  field is rejected at serialization; `isCompleteLevel(level)` checks that all
+  six level fields are present.
 - `requiredValue(provider, value, fieldName, site)` and
-  `memberRequiredValue(value, field, site, member)` reject a missing or
-  non-finite required sample by name.
-- `withDewPointDepression(level)` swaps a level's relative humidity for
-  the derived dew-point depression.
+  `memberRequiredValue(value, field, site, member)` throw named errors on
+  missing or non-finite required samples.
+- `withDewPointDepression(level)` converts level relative humidity to
+  dew-point depression.
 - `validTime(referenceTime, forecastHour)`, `manifestInstant()`, and
-  `profileInstant()` produce the shared timestamp forms.
-- `runConcurrent(tasks, maxWorkers)` is the bounded fetch pool.
-- `parseCycleStamp(referenceTime, runHours, name)` validates a pinned cycle,
-  and `runReferenceTime(run)` is its inverse.
-- `KELVIN` and the `NamedSite` type complete the module.
+  `profileInstant()` format shared timestamps.
+- `runConcurrent(tasks, maxWorkers)` bounds concurrent work.
+- `parseCycleStamp(referenceTime, runHours, name)` and `runReferenceTime(run)`
+  validate and format pinned cycle stamps.
+- `KELVIN` and `NamedSite` provide shared constants and types.
 
-Publication authority lives in `derive.ts`, `publish.ts`, and
-`builders/publication.ts`. Every run builder hands its model-specific parts
-to `publishRun`, which resolves the run, applies the already-published gate,
-and owns the profile, history, and manifest writes. A builder does not
-write these itself.
+`derive.ts`, `publish.ts`, and `builders/publication.ts` handle derivation and
+output. Each run builder passes its model-specific hooks to `publishRun`,
+which resolves the run, checks whether it is already published, and writes
+profiles, history archives, and `manifest.json`.
 
-A semantics declaration (invariant 6) is computed from the model descriptor.
-`modelSemantics` in `forecast/src/builders/eccc.ts` reads the gust pairing
-and precipitation transport from the descriptor's fields, and each builder's
-contract test pins the result against `models.json`. HRDPS West, for
-example, resolves to `{ gust: "hourMax", precipitation: "instantRate" }`
-because its descriptor names a gust-max variable and carries precipitation
-as a plain surface rate (PRATE) instead of an accumulation.
+Semantics declarations (invariant 6) derive from the model descriptor:
+`modelSemantics` in `forecast/src/builders/eccc.ts` inspects the descriptor's
+gust and precipitation fields, and contract tests pin the result against
+`models.json`. For example, HRDPS West resolves to
+`{ gust: "hourMax", precipitation: "instantRate" }` because its descriptor
+reads a gust-max field and instantaneous precipitation rate (`PRATE`).
 
-## What failure looks like
+## Failure behaviour
 
-An invariant violation fails the build, and no document is published. The
-exact error strings an operator sees are quoted in
+Any invariant violation fails the build without writing documents; the exact
+CLI error strings are listed in
 [Run one model](/docs/forecast/run-one-model/#when-a-build-fails). Optional
-declared-capability fields are the one sanctioned absence. They stay absent
-only where the catalogue declaration and builder behaviour agree
-(invariant 5).
+declared-capability fields may be omitted only where `models.json` and the
+builder agree (invariant 5).
 
 ## Source hour versus published hour
 
@@ -90,20 +82,18 @@ heat fluxes + sampled levels   ├─→ derived.*
 optional provider fields       └─→ optional surface/level fields
 ```
 
-The source hour is internal and may carry provider-facing intermediate
-names such as dew-point depression. The published contract is the stable
-boundary. Do not expose a builder intermediate only to skip an appropriate
-derivation.
+The source hour is internal and may use provider-facing intermediates such as
+dew-point depression; keep those out of the published contract rather than
+bypassing derivation.
 
-## Ensemble additions
+## Ensemble builders
 
-Ensemble builders derive every member independently, then aggregate matching
-numeric positions. `run.members` is total membership.
-`EnsembleValue.members` counts contributors at that position and can be lower
-when null or censored member values are excluded. Wind direction uses circular
-aggregation. Height censoring uses `ceiledMembers` only on positions where the
-forecast engine records a column ceiling.
+Ensemble builders derive each member independently and aggregate matching
+numeric positions. `run.members` records total ensemble size;
+`EnsembleValue.members` records contributing members at that position and may
+be smaller when null or censored members are excluded. Wind direction uses
+circular aggregation, and `ceiledMembers` appears only where the derivation
+hits the column ceiling.
 
-Focused builder tests should use committed fixtures or injected transport
-responses. They must not require live provider access. Verification establishes
-facts, and tests make behaviour repeatable.
+Builder unit tests should use committed fixtures or injected transports so
+they run without live provider access.

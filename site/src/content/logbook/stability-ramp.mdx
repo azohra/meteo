@@ -1,6 +1,6 @@
 ---
 title: "The stability ramp, measured"
-summary: "Colour-vision floors, a defect every reviewing eye missed, and the lineage behind the shipped ramp"
+summary: "Colour-vision floors, a defect found by OKLab validation, and how the shipped ramp adapts Canada RASP's palette"
 section: "Palette design"
 kind: "experiment"
 published: 2026-08-08
@@ -17,85 +17,38 @@ import StabilityRampStrips from "../../components/logbook/StabilityRampStrips.as
 
 # The stability ramp, measured
 
-The stability field is the first thing a pilot reads on a Meteogram: one glance at the colour says
-what kind of day it is, and every line that matters (usable lift, cloud base, the wind barbs, the
-markers) is drawn on top of it. Its palette therefore holds two jobs at once: loud enough to call
-the day, quiet enough that everything drawn over it stays legible. Here is how the shipped
-eight-class ramp resolves that tension, and the one measured defect in its lineage that a validator
-caught where every reviewing eye had signed off.
+The stability field fills the background behind every Meteogram, underneath usable lift, cloud base, wind barbs, and markers. Its eight colours have to read at a glance without overwhelming the lines on top. This note explains the shipped default ramp and the colour-vision defect an OKLab validator caught in the Canada RASP palette it came from.
 
-Colour difference is ΔE, Euclidean distance in the OKLab colour
-space scaled by 100, with colour-vision deficiency simulated by the Machado–Oliveira–Fernandes
-(2009) matrices at full severity: protanopia and deuteranopia, the two axes this article's
-validator simulates. Lightness spans are CIE L*.
+In the numbers below, colour difference (ΔE) is Euclidean distance in OKLab scaled by 100, and lightness spans are in CIE L*. Colour-vision deficiency is simulated at full severity using the Machado–Oliveira–Fernandes (2009) matrices for protanopia and deuteranopia.
 
-## What the field owes the lines above it
+## Figure-ground contrast first
 
-Figure-ground contrast comes first. Every point of saturation a field palette spends on itself is
-taken from the legibility of the content above it, so the whole ramp lives in a pale register:
-just under twenty points of lightness, all of it near the paper. Salience still works, because
-salience is relative: with the field quiet, the warm unstable classes are the loudest thing on the
-chart without spending any ink mass, and the classes that dominate an ordinary summer field
-(conditional instability, stable air) recede instead of shouting.
+Overlaid lines come first. Saturated fills compete with wind barbs and lift curves, so all eight fills stay within a pale 19.6 L* span near the background. Warm unstable classes still stand out against the muted conditional and stable cells that cover most summer charts; the palest cells are near 2:1 contrast against the background by design.
 
-The register has a price: 19.6 L* points of lightness across eight classes
-cannot also carry a grayscale-survivable ordering, so none is claimed. Class *identity* rides hue;
-class *order* rides the channels the chart already has: the key names every cell in plain words,
-the cursor readouts state the class at any point, and the field's own geometry orders it (stable
-air sits where stable air sits). The palest cells stand near 2:1 against the surface because the
-point is for them to recede into the page.
+A 19.6 L* lightness span across eight classes cannot hold a greyscale-ordered ramp, so none is claimed. Hue distinguishes the classes, while the key, cursor readouts, and vertical column structure identify them without relying on lightness order.
 
-Both palettes are below (the shipped ramp and its ancestor), with grayscale rows showing exactly
-what ordering the register gives up.
+Both the shipped ramp and its Canada RASP predecessor are shown below, with greyscale rows showing the lightness ordering traded away.
 
 <StabilityRampStrips />
 
-## The lineage, and the pivot that does not transfer
+## The Canada RASP origin
 
-The hues descend from [canadarasp](https://github.com/ajberkley/canadarasp), the project these
-Meteograms gratefully descend from: warm reds and oranges for instability, pink and lavender for the
-conditional middle, a tan pivot, blue for stable, greys for inversion. Two details from its source
-are worth keeping on the record. It fills nine lapse-rate bands where this project draws
-eight classes, but the extra −0.5 °C per 1,000 ft boundary paints the same colour on both sides,
-so there were eight visible bands all along, and their boundaries are exactly the classes these
-charts draw. And its colormap file states its design's pivot in six words: "matching the
-background is stable". Stable air disappears into canadarasp's blue page, and everything painted
-is signal. That pivot is brilliant on its own page and does not transfer: these charts sit on
-paper, so this palette keeps stable air *pale* rather than invisible, and owes no debt to a
-background it does not have.
+The hue sequence comes from [canadarasp](https://github.com/ajberkley/canadarasp): warm reds and oranges for instability, pink and lavender for conditional instability, a tan middle, blue for stable air, and greys for inversions.
 
-## Measured, not eyeballed
+Two details from its source are worth noting. First, its code defines nine lapse-rate bands where meteo draws eight classes, but the extra −0.5 °C per 1,000 ft boundary paints the same colour on both sides, so the chart always had eight visible bands on the same boundaries meteo uses. Second, its colormap file notes "matching the background is stable". On canadarasp's blue page, stable air blends into the background; on meteo's light surface, stable air stays pale rather than invisible.
 
-The ramp's direct ancestor is the canadarasp palette itself (the eight fills its lapse-rate panel
-paints, straight from `windgram-continental-colormap.ncl`), and it carried a defect nobody saw: its
-two conditional purples (`#ff96ff`, `#ccbfff`) sat at adjacent ΔE 11.8 to a normal eye, and 1.8
-under deuteranopia, where roughly 6 is the floor for telling adjacent fills apart and 1.8 is one
-colour. The most common form of colour-vision deficiency erased the boundary between
-conditional-strong and conditional instability, a boundary the chart exists to draw. The defect
-lived below the threshold of design-by-eye and above the threshold of measurement. Once a palette
-is measurable, "looks right" stops being the acceptance test.
+## Measured against colour-vision deficiency
 
-The shipped default, [`STABILITY_TOKEN_DEFAULTS`](https://github.com/azohra/meteo/blob/main/briefing/src/svg/theme.ts), is that
-ancestry re-set into the pale register: I kept the hue architecture and moved every one of the
-eight values (per-class ΔE 6.8 to 14.8 from its ancestor). The failing purples are pulled apart (ΔE 1.8
-to 7.0 under deuteranopia), the grey tail is internally light-ordered from stable through strong
-inversion, and every adjacent pair now clears the 6.0 colour-vision floor under both simulated
-deficiencies: adjacent-pair ΔE minima of 7.8 normal, 7.8 protanopic, 7.0 deuteranopic. I found the
-repairs the same way I found the defect: a validator over OKLab with CVD simulation.
+Testing the original canadarasp palette (`windgram-continental-colormap.ncl`) in OKLab caught a defect visual review missed. Its two conditional purples (`#ff96ff` and `#ccbfff`) had an adjacent ΔE of 11.8 in normal vision, but dropped to 1.8 under simulated deuteranopia. Around ΔE 6 is the practical floor for telling adjacent fills apart; at 1.8, the two classes merge into one colour, erasing the boundary between conditional-strong and conditional instability for the most common form of colour-vision deficiency.
 
-*Ancestor provenance: canadarasp's `windgram-continental.ncl` paints its lapse panel with colormap
-indices 11, 10, 7, 8, 3, 2, 13, 14 of `windgram-continental-colormap.ncl`: most unstable first,
-the index-2 purple-blue repeated across the invisible −0.5 boundary.*
+The shipped default, [`STABILITY_TOKEN_DEFAULTS`](https://github.com/azohra/meteo/blob/main/briefing/src/svg/theme.ts), keeps the hue layout while shifting all eight colours into the pale lightness band (per-class ΔE 6.8 to 14.8 from the canadarasp fills). Pulling the conditional purples apart raised their deuteranopic ΔE from 1.8 to 7.0, and the grey tail is ordered by lightness from stable through strong inversion. Every adjacent pair now clears 6.0 across all three vision modes, with minima of 7.8 normal, 7.8 protanopic, and 7.0 deuteranopic.
 
-The boundary chart below shows bars for a normal eye and dots for simulated deuteranopia, both
-palettes side by side.
+*Source provenance: canadarasp's `windgram-continental.ncl` paints its lapse panel with colormap indices 11, 10, 7, 8, 3, 2, 13, and 14 of `windgram-continental-colormap.ncl` (most unstable first, with index 2 repeated across the −0.5 boundary).*
+
+The chart below compares adjacent-pair ΔE for normal vision (bars) and simulated deuteranopia (dots) across both palettes.
 
 <RampAdjacentDeltaE />
 
-## One look
+## One default palette
 
-The package ships this palette and no theme catalogue. Anything a consumer legitimately wants
-different is a token: the eight `--meteo-gram-stab-*` custom properties restyle the field without forking
-the renderer, which is precisely how the palette's own ancestor was built and tuned. Defaults are
-argued on claims anyone can re-run: figure-ground first, worst-reader floors on the boundaries the
-register can hold, and the residue documented rather than pretended away.
+The package ships one default palette rather than a theme catalogue; consumers can override the eight `--meteo-gram-stab-*` CSS custom properties without forking the renderer.

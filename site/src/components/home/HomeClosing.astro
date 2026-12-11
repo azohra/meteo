@@ -7,12 +7,12 @@ import MeteoMark from "../MeteoMark.astro";
   <div class="home-closing__inner">
     <div class="home-closing__band">
       <div class="home-closing__mark" aria-hidden="true"><MeteoMark /></div>
-      <h2 id="home-closing-title">Built for free flight</h2>
+      <h2 id="home-closing-title">Open meteorology for free flight</h2>
       <p class="home-closing__mission">
-        Clubs and pilots can publish their own forecasts and station pages with open tools
-        they can inspect and reuse.
+        Open-source forecasting and station tools that clubs and pilots can inspect, self-host,
+        and adapt.
       </p>
-      <nav class="home-closing__links" aria-label="Project lineage and neighbours">
+      <nav class="home-closing__links" aria-label="Project lineage and related links">
         <span class="home-closing__links-group">
           <span class="home-closing__links-label">Lineage</span>
           <a href="https://github.com/ajberkley/canadarasp#readme">canadarasp</a>
@@ -30,9 +30,6 @@ import MeteoMark from "../MeteoMark.astro";
         Made with <span class="home-closing__heart" aria-hidden="true">♥</span><span
           class="sr-only">love</span
         > by Justin Watts.
-      </p>
-      <p class="home-closing__maturity">
-        0.x · one maintainer · <a href="/about/">learning in public</a>
       </p>
       <div class="home-closing__legal"><AttributionLine /></div>
     </div>
@@ -138,27 +135,6 @@ import MeteoMark from "../MeteoMark.astro";
 
   .home-closing__heart {
     color: #7fd7ec;
-  }
-
-  .home-closing__maturity {
-    margin: 0.55rem 0 0;
-    color: color-mix(in srgb, #e7f3f7 88%, #0c5b72);
-    font: 0.84rem/1.6 var(--sans);
-  }
-
-  .home-closing__maturity a {
-    color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 0.18em;
-  }
-
-  .home-closing__maturity a:hover {
-    color: #7fd7ec;
-  }
-
-  .home-closing__maturity a:focus-visible {
-    outline: 2px solid #7fd7ec;
-    outline-offset: 2px;
   }
 
   .sr-only {

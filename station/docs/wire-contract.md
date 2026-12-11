@@ -4,51 +4,50 @@ description: The document shapes, semantics, evolution rules, HTTP protocol, and
 ---
 
 This page defines the contract between a station feed handler and its
-clients. The source of truth is the zod schema in
-[`station/src/contract.ts`](https://github.com/azohra/meteo/blob/main/station/src/contract.ts),
-exported from `@azohra/meteo.station`. JSON Schema and annotated examples
-generated from it ship in the package under
+clients. The authoritative zod schema lives in
+[`station/src/contract.ts`](https://github.com/azohra/meteo/blob/main/station/src/contract.ts)
+and is exported from `@azohra/meteo.station`; generated JSON Schema and
+annotated examples ship in
 [`schema/`](https://github.com/azohra/meteo/tree/main/station/schema).
 
 ## The documents
 
 `StationFeed` is `{ schemaVersion, servedAt, primaryStationId, stations[] }`.
-Each station is a union on `status`, and it carries its identity and
-declared capabilities in both arms.
+Each station entry is discriminated on `status` and includes its identity and
+declared capabilities in both variants:
 
-- With `status: "ok"`, the station has a `reading` (windowed average,
-  gust/lull, direction, temperature, and optional extended `conditions`),
-  plus `history` when the station keeps one. Two nullish blocks come with
-  this arm when the source serves them. `telemetry` holds device health,
-  which today is `batteryVoltage` in volts. `samples` is
-  `{ intervalSeconds, points }` of instantaneous `LiveSample`s.
-- With `status: "unavailable"`, the station has a machine `reason` code, and
-  `reading` and `history` are null. The codes are
+- **`status: "ok"`** includes a `reading` (windowed average, gust/lull,
+  direction, temperature, and optional extended `conditions`) plus `history`
+  when available. Two optional blocks appear when the source supplies them:
+  `telemetry` (device health, currently `batteryVoltage` in volts) and
+  `samples` (`{ intervalSeconds, points }` of instantaneous `LiveSample`
+  records).
+- **`status: "unavailable"`** includes a machine-readable `reason` code with
+  `reading: null` and `history: null`. The codes are
   [core's four upstream-failure codes](/docs/core/failures-and-schema/#the-failure-vocabulary)
-  plus two that belong to station (`UNAVAILABLE_REASONS` in `contract.ts`):
-  `not_configured`, and `not_reporting` when the source answers but holds
-  nothing recent from the station.
+  plus two station-specific values (`UNAVAILABLE_REASONS` in `contract.ts`):
+  `not_configured`, and `not_reporting` when the source responded with no
+  recent records.
 
-`StationCurrent` is `{ schemaVersion, servedAt, station }`. It holds one
-station with its reading only, and history is null. It reuses the station
-shape, so clients need one decoder.
+`StationCurrent` (`{ schemaVersion, servedAt, station }`) returns one station
+with `history: null`, reusing the same station schema so clients share one
+decoder.
 
-`StationLiveFrame` is the unit of the `/live` stream. Each SSE data event
-carries one JSON document, discriminated on `type`.
+`StationLiveFrame` is the JSON payload of each SSE `data` event on `/live`,
+discriminated on `type`:
 
-| Frame | Carries | Cadence |
+| Frame | Payload | Cadence |
 |---|---|---|
-| `init` | `{ schemaVersion, servedAt, station }`: the station, with its sample ring when ok | on connect, and again when a station that was `not_reporting` reports |
-| `samples` | `{ stationId, samples }`: the newest batch of instantaneous samples | as the source batches them |
-| `reading` | `{ stationId, servedAt, reading, telemetry }`: a fresh reading | as the source digests |
-| `summaries` | `{ stationId, servedAt, summaries }`: the source's pre-digested step blocks, whole | with each digest, when the source keeps them |
-| `ping` | `{ servedAt }`: keepalive; feeds the client's idle watchdog | ~20 s |
-| `unavailable` | `{ stationId, reason }`: terminal; the stream closes after it | on failure |
+| `init` | `{ schemaVersion, servedAt, station }`: station state with its sample ring when `ok` | On connect, and again when a `not_reporting` station resumes |
+| `samples` | `{ stationId, samples }`: newest batch of instantaneous samples | As the source batches them |
+| `reading` | `{ stationId, servedAt, reading, telemetry }`: refreshed reading | As the source digests |
+| `summaries` | `{ stationId, servedAt, summaries }`: full set of source-maintained rolling step blocks | With each digest, when supported |
+| `ping` | `{ servedAt }`: keepalive feeding the client's idle watchdog | ~20 s |
+| `unavailable` | `{ stationId, reason }`: terminal failure; the stream closes after it | On failure |
 
-This station entry from the committed example
+This entry from
 [`schema/example-feed.json`](https://github.com/azohra/meteo/blob/main/station/schema/example-feed.json)
-shows the `unavailable` arm. Its identity and capabilities are intact, and
-`reading` and `history` are null.
+shows the `unavailable` variant with identity and capabilities intact:
 
 ```json
 {
@@ -75,136 +74,124 @@ shows the `unavailable` arm. Its identity and capabilities are intact, and
 }
 ```
 
-The contract ships parse helpers. `parseStationFeed(Json)`,
-`parseStationCurrent(Json)`, and `parseStationLiveFrame(Json)` return the
-typed document or null, and they never throw.
+The parse helpers `parseStationFeed(Json)`, `parseStationCurrent(Json)`, and
+`parseStationLiveFrame(Json)` return the typed document or `null` without
+throwing.
 
 ## Semantics
 
-- Capabilities are declared, never inferred from the data. A station that
-  carries no thermometer says so in `capabilities`, and a thermometer that
-  is dark right now reports null. These are different facts, and the
-  contract can represent both. Capabilities gate the structure of the
-  client UI, and a dark sensor keeps its UI structure.
-- A missing quantity is null and is never sent as zero. `windGustMps: null`
-  means "not measured" and does not mean "no gust".
-- Calm carries no direction. Below the WMO calm threshold (0.5 m/s,
-  `CALM_THRESHOLD_MPS`), `windDirectionDeg` is null, because a vane parked
-  below its start-up torque, or a sonic head reading thermal drift, would
-  fabricate a bearing. The measured speed is still sent. A null direction
-  on a blowing reading means the direction is unknown, such as a missing or
-  faulty vane. It is never counted or labelled as calm.
-- A dropout is an absent record. Gaps in `history.points` carry no points,
-  and no zeroed records fill them. `periodMinutes` is on the wire because
-  wind run, vane thinning, and dropout detection all depend on it. A client
-  has to treat 1-minute records and 5-minute logger records differently.
-- A `LiveSample` is an instant. `HistoryPoint.windAvgMps` is contractually
-  a period mean, and `LiveSample.windMps` is a single anemometer sample. The
-  two shapes are separate types, so one cannot be used as the other. The
-  calm and dropout rules apply to both.
-- Telemetry is device health and holds no weather. `batteryVoltage` sits in
-  its own block beside the reading, gated by the `battery` capability, and
-  never appears inside `conditions`. As with every sensor field, a declared
-  battery that reports nothing is null, and its structure stays present.
-- Declared favorable sectors are data. `declaredFavorableDirections` on the
-  meta carries what the *source* declares about the spot. Null or absent
-  means nothing is knowable, and `[]` means explicitly none. No component
-  reads it. A consumer adopts it explicitly
-  (`favorableDirections={declaredFavorableDirections(station) ?? ownArcs}`),
-  so a vendor's opinion never becomes a judgment default. The optional
-  `broadcastDelaySeconds` states the source's own live-playback delay.
-- The `recentSummaries` block, gated by the capability of the same name,
-  carries the source's own pre-digested rolling step windows. They are
-  reused `HistoryPoint`s, oldest first, and an empty step is absent. A
-  client cannot derive them itself, because the samples ring covers only
-  about 10 minutes. The block travels whole, and a merge never mixes two
-  sources' steps.
-- History points may carry per-period extremes and the vector mean.
-  `windVectorAvgMps`, `temperatureMinC`/`temperatureMaxC`, and
-  `seaLevelPressureMinHpa`/`seaLevelPressureMaxHpa` are additive and
-  nullish. Absent or null reads as "not published here" and never as zero.
-  The vector mean is at most `windAvgMps` and is the correct input for
-  further vector re-aggregation.
-- The wire carries no prose. Failures carry a reason code, and directions
-  are degrees instead of compass words. Display language, units, and colours
-  belong to the client.
-- Units are SI. Speeds are m/s and are converted for display with
-  `speedFromMps`. Everything else keeps its conventional unit: °C, hPa, mm,
-  km (lightning distance), W/m², and degrees.
-- The `conditions` block is extensible, and not every station fills it.
-  It is WeatherFlow-shaped, with a pressure-trend enum, a
-  one-hour lightning bucket, and station-local "today" fields. The
-  [Tempest adapter](/docs/station/adapters/tempest/) fills every field of
-  it. Every field is nullable. Null means "not reported here" and does not
-  distinguish a missing sensor from a dark one. The station-level
-  capability flag gates the block.
+- **Declared capabilities:** Capabilities are declared from hardware config,
+  not inferred from a response. A station without a thermometer declares
+  `temperature: false`, while an offline thermometer reports `null`.
+  Capabilities control which UI slots are rendered; an offline sensor keeps
+  its slot and renders an absent value.
+- **Absence is `null`, not zero:** Missing quantities are `null` (`windGustMps:
+  null` means "not measured", not "0 m/s gust").
+- **Calm has no direction:** Below the WMO calm threshold (0.5 m/s,
+  `CALM_THRESHOLD_MPS`), `windDirectionDeg` is `null` because a stalled vane
+  or thermal drift on a sonic sensor produces a spurious bearing; the measured
+  speed is still reported. A `null` direction on a non-calm reading means the
+  direction is unknown (for example, a missing or faulty vane) and must not be
+  labelled as calm.
+- **Dropouts are omitted records:** Gaps in `history.points` have no entries
+  and are not zero-filled. `periodMinutes` is required on the wire because
+  wind run, vane thinning, and gap detection depend on whether points are
+  1-minute or 5-minute records.
+- **Instantaneous samples vs period means:** `HistoryPoint.windAvgMps` is a
+  period mean; `LiveSample.windMps` is a single anemometer sample. Separate
+  types prevent mixing them; both follow the calm and dropout rules.
+- **Device telemetry stays separate:** `batteryVoltage` lives in `telemetry`,
+  gated by the `battery` capability, rather than inside `conditions`. When a
+  declared battery sensor stops reporting, its value is `null`.
+- **Declared favourable sectors are opt-in data:** `declaredFavorableDirections`
+  on station metadata records what the upstream source publishes for the spot
+  (`null` or absent means unknown; `[]` means explicitly none). Components do
+  not read it automatically; pass it explicitly
+  (`favorableDirections={declaredFavorableDirections(station) ?? ownArcs}`) so
+  vendor metadata does not become an implicit site rating. The optional
+  `broadcastDelaySeconds` records the source's own playback delay.
+- **Pre-digested step blocks:** `recentSummaries` (gated by the
+  `recentSummaries` capability) holds source-maintained rolling step windows
+  as `HistoryPoint` arrays, oldest first, with empty steps omitted. Clients
+  cannot derive these from the ~10-minute sample ring. The block is replaced
+  as a unit so merges do not mix steps from different sources.
+- **Optional per-period extremes and vector mean:** `windVectorAvgMps`,
+  `temperatureMinC`/`temperatureMaxC`, and
+  `seaLevelPressureMinHpa`/`seaLevelPressureMaxHpa` are additive and nullish
+  (absent or `null` means not published). `windVectorAvgMps` is at most
+  `windAvgMps` and is the proper input for further vector re-aggregation.
+- **No UI prose on the wire:** Failures use machine reason codes and bearings
+  use numeric degrees. Display labels, units, and colours belong to the
+  client.
+- **SI and conventional units:** Wind speeds are in m/s (converted for display
+  with `speedFromMps`). Other quantities use °C, hPa, mm, km (lightning
+  distance), W/m², and degrees.
+- **Extended `conditions` block:** The `conditions` shape matches WeatherFlow
+  (pressure-trend enum, one-hour lightning bucket, and station-local "today"
+  totals) and the [Tempest adapter](/docs/station/adapters/tempest/) populates
+  every field. Every field is nullable (`null` means not reported here); the
+  station-level `conditions` capability gates whether the block is present.
 
 ## Evolution rules
 
-These rules are normative. They apply to `STATION_SCHEMA_VERSION` the same
-additive and breaking pattern that [Compatibility](/docs/compatibility/)
-states for the forecast document families.
+These rules are normative and follow the same additive/breaking policy as
+[Compatibility](/docs/compatibility/):
 
-- An additive change, such as a new field, never bumps
-  `STATION_SCHEMA_VERSION`. New fields arrive nullable, with null meaning
-  what absence meant before. Readers ignore unknown keys. The schemas parse
-  in strip mode, and the additive rule depends on that.
-- New capability keys must arrive nullish (null = undeclared = false). A
-  required boolean would brick every already-published document that
-  predates the key.
-- `STATION_SCHEMA_VERSION` bumps only when an existing field changes
-  meaning, unit, or shape, or is removed. A reader that then rejects the
-  unrecognized version is behaving as intended.
-- Because parsing strips unknown keys, parse-then-reserialize is lossy. A
-  proxy must pass bodies through verbatim.
+- Additive changes (such as new fields) do not bump `STATION_SCHEMA_VERSION`.
+  New fields are nullable (with `null` matching prior absence), and schemas
+  parse in strip mode so readers ignore unknown keys.
+- New capability flags must be nullish (`null` or absent means undeclared /
+  `false`) so existing documents remain valid.
+- `STATION_SCHEMA_VERSION` bumps only when an existing field changes meaning,
+  unit, or shape, or is removed; older readers reject the unrecognized version
+  as intended.
+- Because parsing strips unknown keys, parse-then-reserialize is lossy;
+  proxies must forward response bodies verbatim.
 
 ## The HTTP protocol
 
-A mounted handler serves five routes. They are suffix-matched by default
-and exact-matched under `basePath`.
+A mounted handler serves five routes, suffix-matched by default or
+exact-matched when `basePath` is set:
 
 | Route | Document | Notes |
 |---|---|---|
-| `GET …/feed` | `StationFeed` | Every station + history. `?hours=` narrows the window; it must be in `(0, maxHistoryHours]` (default 6), out of range is a 400; valid values snap to quarter-hour steps. |
-| `GET …/current?station=<id>` | `StationCurrent` | One station, reading only: the light poll. |
-| `GET …/live?station=<id>` | `StationLiveFrame` stream | SSE (`text/event-stream`), one frame per data event. `?hours=` is ignored; live carries no history. |
-| `GET …/history?station=<id>&from=<iso>&to=<iso>&period=<min>` | `StationHistory` | One requested archive window, used for pan and zoom. 400 on a bad window, a period the vendor cannot serve, or a window over the point budget; 404 on a vendor with no archive. A fully-past window caches 6 hours, because records can be deleted. |
-| `GET …/climatology?station=<id>` | `StationClimatology` | The [multi-year cube](/docs/station/climatology/); 404 unless the host mounted its judgment thresholds. |
+| `GET …/feed` | `StationFeed` | All stations plus history. `?hours=` narrows the window within `(0, maxHistoryHours]` (default 6); out-of-range values return 400, and valid values snap to quarter-hour steps. |
+| `GET …/current?station=<id>` | `StationCurrent` | Single station, latest reading only (`history: null`). |
+| `GET …/live?station=<id>` | `StationLiveFrame` stream | SSE (`text/event-stream`), one JSON frame per event. Ignores `?hours=`. |
+| `GET …/history?station=<id>&from=<iso>&to=<iso>&period=<min>` | `StationHistory` | Requested archive window for pan/zoom. Returns 400 for an invalid window, unsupported period, or exceeded point budget; 404 if the vendor has no archive. Fully past windows cache for 6 hours because historical records can be deleted. |
+| `GET …/climatology?station=<id>` | `StationClimatology` | [Multi-year cube](/docs/station/climatology/); returns 404 unless the host configured climatology speed thresholds. |
 
-Feed and current responses carry `Cache-Control` derived from upstream cache
-TTLs and a weak `ETag` computed over station content excluding `servedAt`, so
-unchanged upstreams revalidate to 304. One broken station degrades to a
-reason code, and the rest of the feed is still served. A handler returns 500
-only when it cannot produce a document at all.
+`/feed` and `/current` emit `Cache-Control` derived from upstream TTLs and a
+weak `ETag` hashed over station content excluding `servedAt`, enabling 304
+revalidation. A single failing station degrades to a reason code while the
+rest of the feed still succeeds; the handler returns 500 only when it cannot
+assemble a document at all.
 
-The live route never caches (`Cache-Control: no-cache, no-store`, no ETag).
-Errors before the stream opens are JSON with a status. The route returns 400
-with no `?station=`, 404 for an unknown station or a station whose vendor has
-no live arm, and 502 with `{ error, reason }` when the upstream connect
-fails. After the stream opens, a failure sends a terminal `unavailable` frame
-and closes the stream. The client reconnects, and the fresh `init` frame is
-how it resumes, because there are no SSE ids. Each client connection holds
-one upstream connection, because the handler does not multiplex. A host that
-expects many concurrent viewers of one station handles fan-out in its own
-infrastructure, using the exported `openWindnerdLive` and
-`encodeStationLiveSse` functions.
+`/live` disables caching (`Cache-Control: no-cache, no-store`, no ETag).
+Pre-stream errors return JSON with an HTTP status: 400 when `?station=` is
+missing, 404 for an unknown station or a vendor without live support, and 502
+with `{ error, reason }` when the upstream connect fails. After the stream
+opens, a failure emits a terminal `unavailable` frame and closes; clients
+reconnect without SSE event IDs and resynchronize from the next `init` frame.
+The handler does not multiplex upstream streams: each client holds one upstream
+connection. Hosts serving many concurrent viewers should fan out in their own
+infrastructure using `openWindnerdLive` and `encodeStationLiveSse`.
 
 ## Freshness: the servedAt anchor
 
-The client judges freshness against the server's clock. The wire carries
-each reading's `observedAt` and the document's `servedAt` (the server clock
-at response time). The client records when it received the response
-(`receivedAtMs`) and computes
+Clients judge freshness against the server clock rather than the browser
+clock. Each reading includes `observedAt`, each document includes `servedAt`,
+and the client records `receivedAtMs` on arrival to compute:
 
 ```
 age = (servedAt − observedAt) + (now − receivedAtMs)
 ```
 
-so a wrong client clock cannot declare a live station stale (or a dead one
-live). `freshness()` in `@azohra/meteo.station` grades that age into
-`"live" | "aging" | "stale"`. `stationFreshnessThresholds()` scales the
-cutoffs to the station's own cadence. Ten minutes of silence is routine for
-a five-minute logger and means a dead feed for a three-second one.
+A skewed client clock therefore cannot mark a live station stale or a stale
+station live. `freshness()` in `@azohra/meteo.station` grades that age as
+`"live" | "aging" | "stale"`, and `stationFreshnessThresholds()` scales the
+cutoffs to each station's cadence (ten minutes of silence is normal for a
+5-minute logger and broken for a 3-second feed).
 
 ![A reading is stamped by the station, served by the server, and received by a client whose clock is 4 minutes fast, and two same-clock differences of 15 s and 30 s add up to a 45 s age.](figures/freshness-clocks.svg)
 

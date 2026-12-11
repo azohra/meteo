@@ -28,10 +28,10 @@ const { scene: initialScene, svg: initialSvg } = renderEnsembleSpreadChart(
 
 <Figure
   id="ensemble-spread-lab"
-  title="Spread and censoring are different signals"
-  lesson="Switch among controlled ensembles that are tightly grouped, widely grouped, or capped by the published column."
+  title="Spread and column censoring"
+  lesson="Compare narrow spread, wide spread, and a profile where members reach the top of the published pressure column."
   description="An interactive ensemble Meteogram comparing narrow and wide percentile bands with a separately counted column-censored case."
-  caption="The reference scene draws the p25–p75 bands and p50 lines stored in each validated ensemble profile."
+  caption="Draws p25–p75 interquartile bands and p50 medians from each ensemble profile. Column censoring is reported separately as a member count — a narrow band pinned at the column ceiling is not evidence of a resolved top."
   units="height m MSL · percentile positions p25, p50, p75 · members count"
   scenario={tight}
 >
@@ -66,11 +66,6 @@ const { scene: initialScene, svg: initialSvg } = renderEnsembleSpreadChart(
         set:html={initialSvg}
       />
     </div>
-    <p class="meteo-gram-lab__conclusion">
-      <strong>Conclusion.</strong> Percentile-band width describes the retained positions, while
-      column censoring is separate member-accounting metadata; a narrow line at the column ceiling
-      is not evidence of a resolved top.
-    </p>
   </div>
 
   <Legend

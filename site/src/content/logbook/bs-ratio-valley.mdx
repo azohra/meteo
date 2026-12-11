@@ -1,6 +1,6 @@
 ---
 title: "B/S does not transfer to the valley"
-summary: "Why surface-to-boundary-layer shear can fail at mountain sites"
+summary: "Why surface-to-boundary-layer shear fails at mountain sites, and how the package documents the assumption"
 section: "Terrain diagnostics"
 kind: "case-study"
 published: 2026-08-09
@@ -16,83 +16,32 @@ import WindShearLab from "../../components/labs/WindShearLab.astro";
 
 # B/S does not transfer to the valley
 
-A classic light-wind summer Sunday at Red Mountain (flyable nine to six, cloud base near
-4,000 m), and the buoyancy/shear ratio condemned it three times over: 0.53, 0.60, 0.65, all deep in
-the zone where flatland doctrine says organized shear tears thermals apart before a glider can work
-them. The ratio has a long pedigree: divide the boundary layer's convective velocity scale W* by
-the vector wind difference between the surface and the boundary-layer top, and low values warn of
-broken lift. I compute it exactly as its predecessors plot it, so pilots can compare
-numbers directly, which is how the assumption hiding inside the ratio finally surfaced at a
-mountain site.
+The buoyancy/shear (B/S) ratio divides the boundary layer's convective velocity scale W* by the vector wind difference between 10 m and the boundary-layer top. On flat ground, low values warn that shear is breaking thermals apart. meteo computes B/S the same way existing soaring charts do so pilots can compare numbers directly, but at mountain valley sites the ratio flags calm, flyable summer days as heavily sheared.
 
 ## The trace
 
-The reading is a production consumer's: hrdps-continental at Red Mountain, a 1,537 m Kootenays
-valley site, run 2026-08-08T18Z, valid the Sunday that followed, gusts under 24 km/h:
+This `hrdps-continental` forecast for Red Mountain (a 1,537 m Kootenays valley site) from run `2026-08-08T18Z`, valid the next day, was a flyable 9 a.m. to 6 p.m. summer Sunday with cloud base near 4,000 m and gusts under 24 km/h:
 
-| hour    | W*  | BL top  | 10 m wind      | BL-top wind (interpolated) | vector shear | B/S  |
-|---------|-----|---------|----------------|----------------------------|--------------|------|
-| 11 a.m. | 2.8 | 3,941 m | 6 km/h @ 138°  | 18 km/h @ 229°             | 5.3 m/s      | 0.53 |
-| 1 p.m.  | 3.1 | 4,177 m | 9 km/h @ 180°  | 19 km/h @ 249°             | 5.1 m/s      | 0.60 |
-| 3 p.m.  | 2.9 | 4,178 m | 10 km/h @ 193° | 17 km/h @ 258°             | 4.4 m/s      | 0.65 |
+| hour | W* | BL top | 10 m wind | BL-top wind (interpolated) | vector shear | B/S |
+| --- | --- | --- | --- | --- | --- | --- |
+| 11 a.m. | 2.8 | 3,941 m | 6 km/h @ 138° | 18 km/h @ 229° | 5.3 m/s | 0.53 |
+| 1 p.m. | 3.1 | 4,177 m | 9 km/h @ 180° | 19 km/h @ 249° | 5.1 m/s | 0.60 |
+| 3 p.m. | 2.9 | 4,178 m | 10 km/h @ 193° | 17 km/h @ 258° | 4.4 m/s | 0.65 |
 
-The BL-top wind column is the strip's own input (the wind interpolated component-wise at the
-boundary-layer top, which is what the shear term actually subtracts, not the nearest published
-level's barb), so the two wind columns reproduce the shear column. Every wind in that table is
-light, and the two ends cross at 65–91°: much of the "shear" is the angle between two different
-wind systems. By the flatland reading, where the strip's 0–5 axis puts anything under 1 deep in
-the broken zone, this stellar day is condemned three times over, and so is essentially every good
-summer day at sites like it.
+BL-top wind is interpolated component-wise at the boundary-layer top (the strip's exact input, not the nearest level's barb). Every wind is light, yet the endpoints cross at 65–91°, producing 4.4–5.3 m/s of vector difference and B/S values of 0.53–0.65 — below 1 on the 0–5 scale, where flatland charts indicate broken thermals.
 
-*Source: a production forecast (hrdps-continental, run 2026-08-08T18Z, hours 18Z/20Z/22Z, Red
-Mountain) from the month archives of the reference operator,
-[`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts), whose forecast
-data is private; the
-[sample dataset](https://meteo.azohra.com/data-sample/hrdps-continental/history/test-hill/2026-08.jsonl.gz)
-publishes the same archive shape. Shear and ratio recomputed with the package's
-`surfaceToBoundaryLayerShearMps` and `buoyancyShearRatio`, the functions behind the production
-strip.*
+*Source: production forecast (`hrdps-continental`, run `2026-08-08T18Z`, hours 18Z/20Z/22Z, Red Mountain) from the private month archives of [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts); the [sample dataset](https://meteo.azohra.com/data-sample/hrdps-continental/history/test-hill/2026-08.jsonl.gz) uses the same archive format. Shear and ratio were recomputed with `surfaceToBoundaryLayerShearMps` and `buoyancyShearRatio`.*
 
-## The assumption
+## Why the assumption breaks in valleys
 
-The ratio's shear term subtracts two wind vectors and calls the magnitude "shear", which measures
-something dynamical only when both vectors sample the same flow. On flat ground they do: the 10 m
-wind is the bottom of the boundary layer's own profile, and a large vector difference across the
-layer is a real gradient a thermal must climb through. In a mountain valley the model's 10 m wind
-is something else: thermally driven circulation, anabatic flow that rotates with the sun and is
-decoupled from the flow at boundary-layer top. Subtracting a valley breeze from a ridge-top wind
-does not measure a gradient any parcel experiences; it measures the angle between two different
-wind systems, and on the best days that angle is large by construction, because the valley wind
-follows the heating while the flow aloft follows the synoptics. The ratio is not noisy at such
-sites. It is structurally pinned to 0.3–0.7 precisely when conditions are best: a doctrine
-answering the wrong question.
+Subtracting two wind vectors measures dynamical shear only when both endpoints sample the same flow. Over flat ground, 10 m wind is the base of the boundary-layer profile. In a mountain valley, 10 m wind is usually thermally driven anabatic valley flow that rotates with solar heating and is decoupled from synoptic flow at the boundary-layer top. Subtracting a valley breeze from a ridge-top wind measures the angle between two separate wind systems rather than shear inside the lift column. On sunny, light-wind days, that angle pins B/S to 0.3–0.7 when conditions are best.
 
-The lab below interpolates the wind through the lift band and computes the shear with the same
-`@azohra/meteo.briefing/derive` calls the strip makes.
+The interactive lab below interpolates wind through the lift band and computes shear with the same `@azohra/meteo.briefing/derive` functions used by the strip.
 
 <WindShearLab />
 
-## What the package now says
+## Changes in the package
 
-Three dispositions, in the order the evidence supports them:
-
-1. **The assumption is documented at the quantity's home.** `surfaceToBoundaryLayerShearMps` and
-   `buoyancyShearRatio` in the [derivation API](/docs/briefing/derive/) now state
-   the same-air-mass assumption, carry this trace, and point terrain-driven consumers at the
-   height-resolved `windShear` field, which measures shear layer by layer *within* the column
-   and never straddles the decoupling, so it survives terrain the way launch-relative heights
-   survive elevation bias. No classed-cell treatment ("good/broken" doctrine) ships on B/S.
-2. **Unbounded is not missing.** Zero shear makes the ratio infinite (buoyancy fully unopposed,
-   the best possible reading), and the strip used to render it as the same gap as "no ratio
-   computable", which read as missing data. An unopposed hour now draws its own classed cell
-   (`meteo-gram-bs-unopposed`); the gap again means only what a gap should.
-3. **The tempting repair stays unproven.** Re-anchoring the shear vector's lower end above the
-   valley circulation (the first published level, or launch height) might restore the ratio's
-   meaning at mountain sites, and might not, and would quietly make the number model-dependent,
-   since models publish different lowest levels. That variant ships nothing until it is
-   prototyped against days pilots actually rated, the same bar every threshold in `analyze`
-   had to clear.
-
-The stability ramp taught the same thing from a different direction: a quantity ported from
-flatland practice carries its terrain assumptions silently, and the fix starts with writing the
-assumption down where the quantity is defined.
+1. **Document the assumption on the functions.** `surfaceToBoundaryLayerShearMps` and `buoyancyShearRatio` in the [derivation API](/docs/briefing/derive/) state the single-air-mass assumption, include this trace, and direct mountain-site consumers to layer-by-layer `windShear` inside the column. The B/S strip ships without "good" or "broken" class labels.
+2. **Separate zero shear from missing data.** Zero vector shear makes B/S unbounded (unopposed buoyancy). Previously those hours rendered blank like missing data; they now use `meteo-gram-bs-unopposed`, reserving blanks for missing values.
+3. **Leave re-anchored variants unshipped.** Anchoring the lower vector at the first published pressure level or launch height could reduce valley-breeze bias, but would make B/S model-dependent because models publish different lowest levels. No variant will ship until tested against pilot-rated flying days, matching the standard used for thresholds in `analyze`.

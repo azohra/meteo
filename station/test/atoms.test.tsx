@@ -217,6 +217,30 @@ describe("UpdatedAt", () => {
     expect(container.querySelector("time.meteo-updated")?.textContent).toBe("3 min ago");
   });
 
+  it("formats hour ages using the standard h abbreviation", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(BASE_MS));
+    const twoHoursOld = okStation({
+      reading: { ...okStation().reading, observedAt: iso(BASE_MS - 2 * 3_600_000) },
+    });
+    const { container } = render(
+      <UpdatedAt receivedAtMs={BASE_MS} servedAt={iso(BASE_MS)} station={twoHoursOld} />,
+    );
+    expect(container.querySelector("time.meteo-updated")?.textContent).toBe("2 h ago");
+  });
+
+  it("handles singular and plural default strings cleanly", () => {
+    expect(defaultStrings.dailyPatternSamples(1)).toBe("1 sample");
+    expect(defaultStrings.dailyPatternSamples(4)).toBe("4 samples");
+    expect(defaultStrings.dailyPatternCoverage(1, 50)).toBe("1 sample · 50%");
+    expect(defaultStrings.aria.air(1)).toBe("Air and precipitation readings from 1 station");
+    expect(defaultStrings.aria.air(3)).toBe("Air and precipitation readings from 3 stations");
+    expect(defaultStrings.aria.table(1)).toBe("Live readings from 1 station");
+    expect(defaultStrings.aria.table(2)).toBe("Live readings from 2 stations");
+    expect(defaultStrings.air.rainMinutes).toBe("Rain duration today");
+    expect(defaultStrings.toLabel).toBe("to");
+  });
+
   it("ticks in the overridden `updated` vocabulary, keys merging per key", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(RECEIVED_MS));

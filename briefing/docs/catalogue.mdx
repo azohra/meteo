@@ -5,9 +5,8 @@ description: Discover models and render their declared capabilities from the cat
 
 import { MODEL_CATALOGUE_SCHEMA_VERSION } from '@azohra/meteo.briefing/contract';
 
-`models.json` lists the models a dataset publishes and declares what each
-one can provide, in a form code can read. The provider facts behind those
-declarations are in the dated
+`models.json` lists the models a dataset publishes and declares their
+capabilities in machine-readable form. Upstream provider details live in the
 [forecast feed reference](/docs/forecast/forecast-model-feeds/).
 
 ## On the wire
@@ -18,34 +17,24 @@ declarations are in the dated
 | **Parse** | `parseModelCatalogueJson` from [`@azohra/meteo.briefing/contract`](/docs/briefing/contract/) |
 | **Zod authority** | `modelCatalogueSchema`, pinning `MODEL_CATALOGUE_SCHEMA_VERSION` (<code>{MODEL_CATALOGUE_SCHEMA_VERSION}</code>) |
 | **JSON Schema** | [`models.schema.json`](https://github.com/azohra/meteo/blob/main/briefing/schema/models.schema.json) |
-| **Discovery** | readers discover models from this document: `models`, plus the optional `smokeModels` and `observationModels` arrays |
+| **Discovery** | `models`, plus optional `smokeModels` and `observationModels` |
 
 ## Entry structure
 
-| Group | Fields | Consumer use |
+| Group | Fields | Purpose |
 | --- | --- | --- |
-| Identity | `slug`, `label`, `provider` | Path identity and reader-facing label |
-| Schedule | `stepHours`, `horizonHours`, `runIntervalHours`, `typicalPublicationLagHours` | Time sampling, horizon, publication cadence, and the upper end of normal publish lag |
+| Identity | `slug`, `label`, `provider` | Path identity and reader-facing name |
+| Schedule | `stepHours`, `horizonHours`, `runIntervalHours`, `typicalPublicationLagHours` | Finest published step, horizon, cadence, and normal publish delay |
 | Grid | `gridKm` | Declared horizontal resolution |
-| Lifecycle | `experimental`, optional `sunset` | Availability context and machine-readable retirement |
-| Kind | `deterministic` or `ensemble` | Document interpretation without a named-model branch |
-| Capabilities | levels, omega provenance, heat fluxes, gust/precipitation semantics, smoke coupling, convection, PBL and cloud fields | Declared feature presence and labels |
+| Lifecycle | `experimental`, optional `sunset` | Availability and machine-readable retirement date/successor |
+| Kind | `deterministic` or `ensemble` | Document shape without branching on model slugs |
+| Capabilities | levels, omega provenance, heat fluxes, gust/precipitation semantics, smoke coupling, CAPE/CIN, PBL, cloud fields | Declared field presence and semantics |
 
-`stepHours` declares the finest published step. It does not promise that
-step across the whole horizon. NAM drops from hourly to three-hourly output
-after 36 hours, and GEPS from three-hourly to six-hourly after 192 hours.
-The dated [forecast feed reference](/docs/forecast/forecast-model-feeds/)
-records each model's full cadence.
-
-`typicalPublicationLagHours` is the upper end of the normal delay between a
-run's `referenceTime` and *this dataset* publishing it. It is the provider's
-complete-availability time plus the operator's own overhead, rounded up.
-[`runFreshness`](/docs/briefing/derive/#judge-run-freshness) reads it to
-grade freshness. The values were seeded on 2026-08-10 from the dated
-`[verified]` availability times in the
-[forecast feed reference](/docs/forecast/forecast-model-feeds/). They are
-due to be re-verified against the accumulated run archive around
-September 2026.
+`stepHours` states the finest published step, not a uniform horizon cadence
+(for example, NAM widens from 1 h to 3 h after 36 h, and GEPS from 3 h to 6 h
+after 192 h). `typicalPublicationLagHours` records the upper bound of normal
+delay from `referenceTime` to dataset publication (provider availability plus
+pipeline overhead) for [`runFreshness`](/docs/briefing/derive/#judge-run-freshness).
 
 ## Discover models from the catalogue
 
@@ -62,41 +51,26 @@ export function modelLabels(text: string): string[] {
 }
 ```
 
-Datasets that are not profiles have their own arrays. The optional
-`smokeModels` array lists smoke-document models (RAQDPS today) with the same
-identity and cadence metadata as `models`, but no profile capabilities. They
-sit outside `models` because an entry without capabilities would fail every
-catalogue guard already deployed, while older guards strip an unknown
-top-level key harmlessly. If the array is absent, the catalogue predates
-smoke documents. The [smoke document reference](/docs/briefing/smoke-document/)
-covers them.
+Non-profile datasets live in separate optional top-level arrays so pre-existing
+catalogue parsers continue reading `models` unchanged:
 
-The optional `observationModels` array works the same way for observation
-datasets (GOES-18 DSR and AOD today). Each entry has identity, `gridKm`, and
-a `cadenceMinutes` value used to judge freshness, in place of run
-scheduling. The
-[observation document reference](/docs/briefing/observation-document/)
-covers them.
+- `smokeModels`: air-quality models (`raqdps`) with identity and cadence fields
+  and no profile capabilities ([smoke document](/docs/briefing/smoke-document/)).
+- `observationModels`: satellite observation feeds (`goes18-dsr`, `goes18-aod`)
+  with `gridKm`, `cadenceMinutes`, and optional `quantity`
+  ([observation document](/docs/briefing/observation-document/)).
 
-Adding a model to the catalogue needs no package enum change, because the package
-has no enum of models.
+Because the package has no hardcoded model enum, adding a catalogue entry
+requires no package change. Per-site terrain and elevation truth lives beside
+the catalogues in
+[`site-context.json`](/docs/briefing/site-context-document/).
 
-## Site context beside the catalogues
+## Capabilities and semantics
 
-`site-context.json` is published at the dataset root beside `models.json`
-and `sites.json`; the
-[site context reference](/docs/briefing/site-context-document/) defines it.
-
-## Absence and semantics are declarations
-
-Capability booleans state whether a family of fields exists. Gust and
-precipitation also declare what the value means, so readers must not label
-two different time windows as the same measurement. Vertical velocity
-declares where it comes from and which levels carry it.
-
-Show what the catalogue declares. Do not infer features from the provider,
-grid size, kind, slug, or another model in the same family.
-[Model capabilities](/docs/forecast/model-capabilities/) explains what each
-declaration means for reading a chart, and
-[Choose models](/docs/forecast/choosing-models/) helps you pick models for a
-task.
+Capability booleans declare whether a field family is published. Gust,
+precipitation, smoke, and vertical velocity also declare semantics and
+provenance (including `verticalVelocityLevels`) so consumers label distinct
+quantities accurately. Render from what the catalogue declares rather than
+inferring support from provider, grid size, or slug. See
+[Model capabilities](/docs/forecast/model-capabilities/) and
+[Choose models](/docs/forecast/choosing-models/).

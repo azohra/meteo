@@ -13,7 +13,7 @@ exact template number and the supported list.
 
 ## Grid templates (section 3)
 
-Each grid carries an analytic inverse mapping, so nearest-gridpoint
+Each grid defines an analytic inverse mapping, so nearest-gridpoint
 lookup is O(1) per point.
 
 | Template | Grid | Where it appears in the feeds |
@@ -24,11 +24,10 @@ lookup is O(1) per point.
 
 `nearestGridpoint` reports the great-circle distance alongside the
 index, because callers use the distance as the out-of-domain guard. It
-clamps and reports instead of throwing.
-[`src/grid.ts`](https://github.com/azohra/meteo/blob/main/grib/src/grid.ts)
-holds the inverses, and
-[`src/nearest.ts`](https://github.com/azohra/meteo/blob/main/grib/src/nearest.ts)
-holds the lookup.
+clamps and reports instead of throwing. The inverses are implemented in
+[`src/grid.ts`](https://github.com/azohra/meteo/blob/main/grib/src/grid.ts),
+and the lookup is in
+[`src/nearest.ts`](https://github.com/azohra/meteo/blob/main/grib/src/nearest.ts).
 
 ![A schematic globe with the rotated south pole and the HRDPS domain along the rotated equator, and a close-up of a launch where rotated gridlines cross the true graticule, showing toRotated mapping the launch to fractional grid coordinates and a storage index, and the great-circle residual that nearestGridpoint reports.](figures/rotated-grid.svg)
 
@@ -80,6 +79,6 @@ throws with the offending status.
 ## What the core never does
 
 The browser-safe barrel (`@azohra/meteo.grib`) contains no `node:` imports, no
-ambient I/O, and no WASM. Everything that needs a runtime (the JPEG
-2000 codecs, the worker pool) lives behind the Node-only
+ambient I/O, and no WASM. Everything that requires Node APIs (the JPEG
+2000 codecs and the worker pool) is isolated in the Node-only
 `@azohra/meteo.grib/j2k-node` subpath.

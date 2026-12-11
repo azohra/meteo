@@ -35,7 +35,7 @@ const loaded = await loadForecast({
 if ("miss" in loaded) throw new Error(\`no forecast: \${loaded.miss}\`);
 
 const { findings } = analyzeForecast(loaded.profile, {
-  launch: { elevationM: ${launchElevationM} }, // site-context.json's elevation pick
+  launch: { elevationM: ${launchElevationM} }, // elevation from site-context.json
 });
 const svg = renderMeteogramSvg(
   buildMeteogramScene(loaded.profile, { timeZone: "America/Vancouver" }),
@@ -46,9 +46,8 @@ const svg = renderMeteogramSvg(
   <div class="bf-surfaces-inner section-inner">
     <h2 id="briefing-surfaces-title">Start building</h2>
     <p class="bf-section-lede">
-      Install the package and give it a forecast URL to get findings and a
-      chart. This example reads a sample forecast hosted on this site, so it
-      runs as pasted.
+      Install the package and pass a published forecast URL to generate findings and a
+      Meteogram. This example reads the hosted sample forecast, so it runs as pasted.
     </p>
     <pre class="bf-code" tabindex="0"><code>{installCode}</code></pre>
     <pre class="bf-code" tabindex="0"><code>{readCode}</code></pre>

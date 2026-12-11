@@ -1,6 +1,6 @@
 ---
 title: "Seven forecast-data failures that passed parsing"
-summary: "HTTP 200, decoded cleanly, values a chart could draw, and wrong anyway; it took an independent witness to prove what each payload actually represented"
+summary: "Seven production failures where provider files returned HTTP 200 and decoded cleanly, and the cross-checks that caught them"
 section: "Data validation"
 kind: "case-study"
 published: 2026-08-08
@@ -19,37 +19,30 @@ import ValidationWitness from "../../components/logbook/ValidationWitness.astro"
 
 # Seven forecast-data failures that passed parsing
 
-Seven times, a forecast payload arrived looking like success: HTTP 200, decoded cleanly as GRIB or
-GeoTIFF, values a chart could draw. Seven times it was wrong anyway: about the place, the
-direction, the time interval, the model, or the run state. Parsing proved each payload was
-readable; it took an independent witness to prove what it actually represented.
+While building the forecast pipeline, seven provider failures slipped past HTTP status checks and file decoding. Each payload decoded as valid GRIB or GeoTIFF with plausible numbers, yet reported the wrong grid cell, wind direction, time window, model grid, or run state. Catching them required checking each decoded field against an independent source rather than relying on schema validation alone.
 
-Every incident has the same anatomy: what arrived looking fine, the witness that disagreed,
-and the rule the platform keeps.
+Each incident below lists what arrived, the independent check that caught the error, and the safeguard now in the pipeline.
 
 <FailureAtlas />
 
 ## A WCS crop sampled the wrong cells
 
 <Incident
-  arrived={'A correctly shaped terrain crop at the requested "native" resolution. The sampled RDPS elevation, 1,426 geopotential metres, was a perfectly plausible number for a mountain site.'}
-  witness="GeoMet's point query reported 1,168 gpm for the same model cell, and 2 m temperatures differed by up to 2.5 °C at half the test sites. A finely oversampled crop reproduced the point values; the fault was the crop's sampling, not the model."
-  rule="Nearest-cell sampling needs its own proof; a rendered crop can look right while sampling the wrong cells."
+  arrived={'A correctly shaped terrain crop at the requested "native" resolution. The sampled RDPS elevation, 1,426 geopotential metres, looked plausible for a mountain site.'}
+  witness="GeoMet's point query reported 1,168 gpm for the same model cell, and 2 m temperatures differed by up to 2.5 °C at half the test sites. A finely oversampled crop reproduced the point values, confirming the error was in the crop sampling rather than the model."
+  rule="Verify nearest-cell sampling against an independent point query instead of trusting crop georeferencing."
 >
-  While the pipeline read WCS, the builders compared several crop values with an independent point
-  query before trusting the georeferencing. The WCS transport is retired; the comparison check
-  stayed.
+  While the pipeline read WCS, builders compared sample crop values against GeoMet point queries before trusting the alignment. The WCS transport is retired, but the cross-check pattern stayed.
 </Incident>
 
 ## A broken WCS request returned valid zeros
 
 <Incident
-  arrived="DescribeCoverage advertised `long` and `lat` axes. Subsetting with those names returned HTTP 200 and a valid GeoTIFF, filled entirely with zeros."
-  witness="Zero sensible heat flux on a sunny afternoon implies no convection across the entire crop. That is not weather; it is a broken request. The shape actually required the undocumented `x`/`y` axes and an explicit `SUBSETTINGCRS=EPSG:4326`."
-  rule="Check physical plausibility wherever zero can mean either a measurement or a broken request."
+  arrived="DescribeCoverage advertised `long` and `lat` axes. Subsetting with those names returned HTTP 200 and a valid GeoTIFF filled with zeros."
+  witness="Zero sensible heat flux across the whole crop on a sunny afternoon is physically impossible. The endpoint required undocumented `x`/`y` axes and an explicit `SUBSETTINGCRS=EPSG:4326` parameter."
+  rule="Check physical plausibility wherever zero can mean either a real reading or a failed request."
 >
-  As true of a decoded GRIB field as of a rendered crop, and the same distinction the contract
-  keeps on the wire:
+  The same distinction applies to decoded GRIB fields and wire contracts, where missing data must never silently become zero:
 
   <MissingVersusZero />
 </Incident>
@@ -57,15 +50,11 @@ and the rule the platform keeps.
 ## Grid-relative winds were not rotated
 
 <Incident
-  arrived="U and V components decoded normally and produced realistic wind speeds."
-  witness="Speed is exactly the property rotation preserves, so a believable magnitude vouches for nothing about direction. In one REPS verification, the unrotated member read 261° where the transformed value was 236.6°, bracketed by deterministic forecasts at 250° and 238°. HRRR errors at these longitudes ran 10–15°."
-  rule="A correct magnitude does not prove a correct direction."
+  arrived="U and V components decoded cleanly and produced realistic wind speeds."
+  witness="Rotation leaves wind speed unchanged, so plausible speeds hide missing rotation. In one REPS check, an unrotated member read 261° where the rotated value was 236.6°, bracketed by deterministic models at 250° and 238°. HRRR errors at these longitudes ran 10–15°."
+  rule="Verify wind direction against grid projection metadata and sibling models; speed alone cannot catch unrotated vectors."
 >
-  HRRR's Lambert grid and REPS's rotated latitude–longitude grid define their components along grid
-  axes rather than true east and north. I checked the rotation three ways (ecCodes geolocation to
-  about 10⁻⁶ degrees, member-for-member speed against GeoMet, and directional comparison with
-  sibling models), and the builders now read each grid's vector convention from GRIB projection
-  metadata before deriving direction.
+  HRRR's Lambert grid and REPS's rotated latitude–longitude grid define U and V along grid axes rather than true east and north. I verified rotation three ways (ecCodes geolocation to about 10⁻⁶ degrees, member-for-member speed against GeoMet, and direction against sibling models), and builders now read each grid's vector convention from GRIB projection metadata before computing direction.
 
   <ValidationWitness mode="projection" />
 </Incident>
@@ -74,22 +63,20 @@ and the rule the platform keeps.
 
 <Incident
   arrived="A GEPS orography URL returned 4.3 MB of decodable GRIB."
-  witness="The grid inside was REPS-shaped. The one external tell: the body length disagreed with the server's declared Content-Length and ETag. An immediate retry returned the expected bytes; the upstream cause remains unknown."
-  rule="Decodable GRIB says nothing about which model produced it."
+  witness="The payload contained a REPS grid instead of GEPS. Its body length disagreed with the server's Content-Length and ETag headers. An immediate retry returned the expected GEPS file; the upstream cause remains unknown."
+  rule="Verify full response sizes against Content-Length and validate grid dimensions rather than assuming a URL matches its model."
 >
-  The download client now checks every full response against its declared length and retries
-  mismatches.
+  The download client now checks every full response against its declared length and retries on a mismatch.
 </Incident>
 
 ## Flux fields used different time intervals
 
 <Incident
-  arrived="Several models expose sensible heat flux in units reducible to W/m²: the same variable, the same unit, believable values everywhere."
-  witness="The shared unit hides three different clocks. HRRR and REPS publish instantaneous values; GFS publishes averages over growing windows that reset every six hours; GEPS publishes accumulations that require differencing. Treat all three as instantaneous and afternoon heating smears into the morning."
-  rule="The variable name and unit leave the time semantics unstated; read the product metadata."
+  arrived="Multiple models publish sensible heat flux reducible to W/m² with plausible values across the day."
+  witness="The same unit hides three time definitions. HRRR and REPS publish instantaneous values, GFS publishes averages over growing windows that reset every six hours, and GEPS publishes accumulations that must be differenced. Treating all three as instantaneous smears afternoon heating into the morning."
+  rule="Read product-definition and time-range metadata for every flux field rather than assuming instantaneous values from the unit."
 >
-  The builders read product-definition and time-range metadata, then test sequences across window
-  resets.
+  Builders inspect GRIB product-definition and time-range templates and test sequences across window resets.
 
   <ValidationWitness mode="time" />
 </Incident>
@@ -97,31 +84,25 @@ and the rule the platform keeps.
 ## A model run was only partly published
 
 <Incident
-  arrived="Early forecast hours for a new cycle downloaded cleanly while the provider was still publishing later hours."
-  witness="The final scheduled hour was absent. A build started then would have failed after thousands of requests."
-  rule="A run does not exist until its last expected product answers."
+  arrived="Early forecast hours for a new cycle downloaded cleanly while later hours were still publishing."
+  witness="The final scheduled forecast hour was still missing. Starting a build early caused it to fail after thousands of requests."
+  rule="Probe the final required forecast hour before starting a build so partial runs are skipped."
 >
-  The forecast engine probes the final required forecast hour first.
+  The forecast engine checks the last expected forecast hour first and waits until it is available.
 </Incident>
 
 ## Provider paths changed before their documentation
 
 <Incident
-  arrived="Documentation, examples, and old forum answers all pointed to layer families such as `GDPS.ETA_*`, `RDPS.ETA_*`, and legacy ensemble directory trees."
-  witness="The live capabilities and directory listings had moved on: some names returned 404; others survived as aliases with different availability."
-  rule="Provider identifiers are dated observations; verify against the live service rather than its documentation."
+  arrived="Documentation, examples, and forum posts still named layer families such as `GDPS.ETA_*`, `RDPS.ETA_*`, and legacy ensemble directory trees."
+  witness="Live capabilities and directory listings had moved on. Some legacy paths returned 404, while others stayed up as aliases with different availability."
+  rule="Verify provider URLs and layer names against the live service and record the verification date."
 >
-  The [forecast model feed reference](/docs/forecast/forecast-model-feeds/) records what was
-  live-verified and when.
+  The [forecast model feed reference](/docs/forecast/forecast-model-feeds/) records each live-verified path and when it was checked.
 </Incident>
 
 ## Beyond parsing
 
-Schema validation proves shape. Each trust boundary also compares the payload with an independent
-fact about identity, location, projection, or time semantics, and the check lives beside the code
-that crosses the boundary.
+Schema validation checks structure, not meaning. At each external boundary, the pipeline pairs parsing with an independent check on identity, location, projection, or time semantics alongside the code that reads that boundary.
 
-The provider's relevant vector warning is explicit in the
-[ECCC RDPS data specification](https://eccc-msc.github.io/open-data/msc-data/nwp_rdps/readme_rdps-datamart_en/):
-U and V must be resolved relative to the defined grid. The incident-specific countermeasures live in
-the builders and shared download clients.
+ECCC documents the grid-relative vector requirement explicitly in the [ECCC RDPS data specification](https://eccc-msc.github.io/open-data/msc-data/nwp_rdps/readme_rdps-datamart_en/). The checks for each incident above are implemented in the model builders and shared download clients.

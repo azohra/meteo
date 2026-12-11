@@ -93,7 +93,7 @@ one operator's deployment of it. The project ships only the engine.
 
 The **write side** is the engine, which derives and publishes documents.
 The **read side** is `@azohra/meteo.briefing`, which works only from what
-was published. [The read side](/docs/briefing/).
+was published. [Briefing overview](/docs/briefing/).
 
 ### Meteogram
 
@@ -185,11 +185,10 @@ fetches data from ECCC and NOAA on the write side.
 
 ### Wire
 
-Both senses come from the code. The station package's
-[**wire contract**](/docs/station/wire-contract/) is the shape of a live
-station document and its HTTP protocol. The engine's **`[wire]` report** is
-the transport summary every build prints.
-[Tune the wire](/docs/forecast/tune-the-wire/) explains how to read it.
+The station package's [**wire contract**](/docs/station/wire-contract/) is
+the shape of a live station document and its HTTP protocol. The engine's
+**`[wire]` report** is the transport summary printed by every build;
+[Transport tuning](/docs/forecast/tune-the-wire/) explains how to read it.
 
 ### Adapter
 
@@ -215,9 +214,8 @@ endpoint returns, with every configured station in one response
 provider's published data stream
 ([Forecast model feeds](/docs/forecast/forecast-model-feeds/)).
 
-### Absence is never zero
+### Absence vs zero
 
-This rule applies everywhere in the project. When an optional field is
-absent, it means *not published* or *not measured*, and a reader must never
-show it as zero. [Compatibility](/docs/compatibility/) states the rule
-formally.
+Across every contract in the project, an absent optional field means *not
+published* or *not measured*, never zero. [Compatibility](/docs/compatibility/)
+states the rule formally.

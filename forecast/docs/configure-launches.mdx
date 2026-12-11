@@ -6,20 +6,18 @@ description: Write the site catalogue, sites.json, that lists the launches the e
 import { Aside, Steps } from "../../site/src/components/docs/starlight";
 import { SITES_SCHEMA_VERSION } from "@azohra/meteo.briefing/contract";
 
-The engine builds forecasts for the launches listed in a site catalogue,
-`sites.json`. This page shows how to write one. A **launch** is the place you
-fly, and a **site** is that launch's record in the data. If the engine is not
-installed yet, start with the [install command](/docs/forecast/#install).
+The engine builds forecasts for the launches listed in a site catalogue
+(`sites.json`). A **launch** is the flying site; a **site** is its entry in
+the catalogue. If the engine is not installed yet, start with
+[Install](/docs/forecast/#install).
 
-Every builder reads the same catalogue. Pass its path with `--sites`. The CLI
-resolves the path for each run, so the file can live anywhere in your project.
+Pass the catalogue path with `--sites` (or `METEO_SITES`). The CLI resolves
+the path on each run, so the file can live anywhere in your project.
 
 ## Catalogue shape
 
-The catalogue says where each launch is and what to call it. It holds no
-physical measurements. The engine measures elevation, terrain, and land cover
-at your coordinates and publishes them in
-[`site-context.json`](/docs/briefing/site-context-document/).
+`sites.json` records identity, coordinates, and timezone only — no physical
+measurements.
 
 ```json title="sites.json"
 {
@@ -39,65 +37,55 @@ at your coordinates and publishes them in
 | Field | Meaning |
 | --- | --- |
 | `schemaVersion` | Site-catalogue contract version; <code>{SITES_SCHEMA_VERSION}</code> |
-| `slug` | Stable lowercase, hyphenated identity used in output paths |
+| `slug` | Stable lowercase, hyphenated identifier used in output paths |
 | `name` | Reader-facing launch name |
 | `latitude`, `longitude` | Decimal degrees |
-| `timeZone` | IANA timezone used to read local days and clock times |
+| `timeZone` | IANA timezone for local day boundaries and clock times |
 
 The file must satisfy `sitesCatalogueSchema` from
-`@azohra/meteo.briefing/contract`, or the generated
-`briefing/schema/sites.schema.json`. `meteo forecast build` is stricter than a
-reader. It refuses unknown fields and `elevationM` outright, where the reader
-contract strips them. The strictness exists to catch a field someone typed
-that the pipeline would otherwise ignore without saying so.
+`@azohra/meteo.briefing/contract` (or `briefing/schema/sites.schema.json`).
+`meteo forecast build` is stricter than the read-side parser: it rejects
+unknown fields outright instead of stripping them, catching typos before they
+are silently ignored.
 
-You publish the catalogue to the dataset root yourself, unchanged. A build
-never copies it there. Once it is published, builders can read it from the
-dataset with [`--sites dataset`](/docs/forecast/run-one-model/#complete-command-surface).
+Publish `sites.json` to your dataset root unchanged — builds never copy it
+there. Once published, builders can read it directly via
+[`--sites dataset`](/docs/forecast/run-one-model/#complete-command-surface).
 
-<Aside type="note" title="Do not put elevation in the catalogue">
-  The engine rejects a file that includes a hand-typed `elevationM`, or any
-  other unknown field, and points you to the measured replacement. The launch
-  elevation is the `elevation` pick in `site-context.json`, measured from
-  ground observations at the catalogued coordinates. Each profile records the
-  sampled grid terrain separately as `site.modelElevationM`.
+<Aside type="note" title="Elevation is measured, not authored">
+  `meteo forecast build` rejects `elevationM` in `sites.json`. Launch
+  elevation is measured from open ground-elevation data into
+  [`site-context.json`](/docs/briefing/site-context-document/) by
+  `meteo forecast terrain`, and each profile records the model's smoothed grid
+  elevation separately as `site.modelElevationM`.
 </Aside>
 
 ## Add a site
 
 <Steps>
 
-1. Choose a stable slug. Renaming it changes every profile and history path.
-2. Record coordinates from a source you trust for your launches. Do not record
-   elevation anywhere; the engine measures it in step 4.
-3. Declare the launch's IANA timezone. Local time sets day windows and the
-   meaning of timing findings, so builders copy this value into each profile
-   as `site.timeZone`. Do not infer it from longitude in presentation code.
-4. Run the terrain measurement once, then commit `site-context.json` in the
-   same change as the catalogue, so the published elevation, terrain, and land
-   cover stay matched to the sites they describe:
+1. Choose a stable `slug`. Renaming it changes every profile and history path.
+2. Record coordinates from a trusted source for the launch.
+3. Set the launch's IANA `timeZone`. Builders copy it into each profile as
+   `site.timeZone` for local day windows and timing analysis; do not infer
+   timezones from longitude in presentation code.
+4. Generate `site-context.json` and commit it alongside `sites.json`:
 
    ```sh title="Terminal"
    pnpm exec meteo forecast terrain --sites ./sites.json --output ./site-context.json
    ```
 
-   The command reads the `--sites` catalogue and rewrites the `--output`
-   file. Its geospatial dependencies load only when it runs, so a scheduled
-   `forecast build` never pays for them. The
-   [site context reference](/docs/briefing/site-context-document/) covers the
-   file's shape, how the elevation pick is chosen, and its sources.
+   Geospatial dependencies load only when `terrain` runs, keeping scheduled
+   forecast builds lightweight. See the
+   [site context reference](/docs/briefing/site-context-document/) for sources
+   and elevation priority rules.
 
 </Steps>
 
 ## Next
 
-[Choose models](/docs/forecast/choosing-models/) to find the slug for
-`--model`. Then [run one model](/docs/forecast/run-one-model/) as a dry run,
-which validates the catalogue before anything is downloaded. An invalid
-catalogue fails there and names the offending field. A site outside the
-chosen model's sampling guard fails the build with an out-of-grid error
-instead of publishing a clamped boundary value.
-
-The catalogue only chooses where to sample and which local clock to use.
-Audience, launch suitability, display windows, and access policy are the
-[operator's](/docs/glossary/#operator) decisions.
+[Choose models](/docs/forecast/choosing-models/) to pick a `--model` slug,
+then [run one model](/docs/forecast/run-one-model/) with `--dry-run` to
+validate `sites.json` before downloading anything. A site outside a model's
+domain fails the build with an out-of-grid error instead of publishing a
+clamped boundary value.

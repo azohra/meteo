@@ -58,10 +58,10 @@ const description = sites
 
 <Figure
   id="land-cover-fractions"
-  title="What the thermal catchment is made of"
-  lesson="Forest holds heat back; clearcut, rock, and grass release it; water kills it. The disc fractions carry that character; the single launch pixel does not."
+  title="Land cover around each launch"
+  lesson="Area fractions within 1 km and 3 km reflect the surrounding thermal catchment far more reliably than the single 10 m pixel at launch."
   description={`Per-site land-cover composition from site-context.json. ${description}`}
-  caption="Fractions are the share of each disc under a class, from ESA WorldCover 10 m (2021). A class absent from a bar is genuinely zero there; the map is wall-to-wall. The launch-pixel class is one 10 m pixel and is fragile: read it beside the 1 km bar, never alone."
+  caption="Area shares from ESA WorldCover 10 m (2021); omitted classes are absent from that disc. Read the single 10 m launch pixel alongside the 1 km bar rather than alone."
   units="fraction of disc area % · disc radii km"
 >
   <div class="lc-grid">
@@ -114,7 +114,7 @@ const description = sites
   </div>
 
   <p class="catalogue-source">
-    Generated from <code>site-context.json</code>. {sourceById("worldcover2021").attribution}.
+    Source: {sourceById("worldcover2021").attribution}.
   </p>
 </Figure>
 

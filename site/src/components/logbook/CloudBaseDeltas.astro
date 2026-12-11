@@ -114,7 +114,7 @@ const description = PANELS.map(
   title="What the exact cloud base moved"
   lesson="Metres of change per forecast hour, new − old, on two real recorded columns."
   description={description}
-  caption="Every hour's cloud base rises 35–58 m: Bolton against the retired linear estimate, on dry columns where the saturated-layer floor never fires. The two rust bars falling far below zero are the de-capped hours: usable lift previously published at cloud base, now published at the sink crossing the cap had concealed. A dated record: these values were measured on 2026-08-08, the entry's date, by re-deriving both recorded model columns (HRDPS and HRRR) through the pipeline's derive.py as it stood that day, recorded here by hand."
+  caption="On these dry columns, the Bolton LCL places cloud base 35–58 m higher than the retired 121 m/°C estimate. At the two de-capped hours (rust bars below zero), raising cloud base exposed the lower 1.0 m/s sink crossing that the old cap had masked. Measured on 2026-08-08 by re-deriving both recorded HRDPS and HRRR columns through forecast/src/derive.ts with only the cloud-base formula changed."
   units="Δ metres · hours UTC"
 >
   <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable chart of per-hour cloud-base and usable-lift changes">
@@ -160,7 +160,7 @@ const description = PANELS.map(
                   {paired && (
                     <path d={barPath(usableLeft, hourDelta.usableLift!)} class="cbd-bar cbd-usable">
                       <title>
-                        {`${panel.name} · ${hourDelta.hour}: usable-lift top ${hourDelta.usableLift! > 0 ? "+" : ""}${hourDelta.usableLift!.toFixed(1)} m${hourDelta.decapped ? " (de-capped: the old value was pinned at cloud base; the sink crossing sits lower)" : ""}`}
+                        {`${panel.name} · ${hourDelta.hour}: usable-lift top ${hourDelta.usableLift! > 0 ? "+" : ""}${hourDelta.usableLift!.toFixed(1)} m${hourDelta.decapped ? " (de-capped: the old value was pinned at cloud base; the sink crossing lies lower)" : ""}`}
                       </title>
                     </path>
                   )}

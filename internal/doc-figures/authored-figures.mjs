@@ -123,13 +123,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "forecast/docs/figures/publication-flow.svg",
     source: "publication-flow.svg",
     idPrefix: "pubflow-",
-    title: "Publication flow from model cycle to browser",
+    title: "Model cycle to browser publication flow",
     lesson:
-      "A run is published only after completeness and derivation checks, then read as static files.",
+      "Each run is checked for completeness and derived before publishing once as static files.",
     description:
       "A five-stage sequence across three actors: an upstream provider publishes a forecast cycle; the forecast engine probes completeness, builds each model, and publishes once across the static-dataset boundary; the browser reads manifest and profile and exposes a torn pair as stale.",
     caption:
-      "Builders complete independently. Each polling cycle publishes every finished model update once; consumers compare independently cached static files and choose their own stale-pair policy.",
+      "Model builders run independently and publish completed updates once. Readers compare cached manifest and profile timestamps and handle stale pairs locally.",
     units: "ordered stages; no numeric scale",
   }),
   authoredTarget({
@@ -137,13 +137,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "forecast/docs/figures/publication-protocol.svg",
     source: "publication-protocol.svg",
     idPrefix: "pf-",
-    title: "The publication protocol",
+    title: "Publication upload order and read checks",
     lesson:
-      "Static files have no transactions; a strict upload order and a reader-side pair check replace them.",
+      "A strict upload order and a reader-side pair check replace atomic transactions on static file hosts.",
     description:
       "A sequence diagram across four actors — the upstream provider, the forecast job, the static dataset, and the reader's browser. The build phase resolves and fetches one run; the publish phase uploads history, site documents, the manifest as the commit point, and runs.json in that order, with a read-back check; the read phase shows the browser fetching manifest and profile in a retry loop that treats a disagreeing pair as stale.",
     caption:
-      "Everything the manifest references is uploaded before it, so a crash mid-publish never exposes a half-run; runs.json is regenerated last from the published manifests. The reader verifies the manifest and profile name the same run, retries a torn pair once, and flags it stale rather than rendering a blend.",
+      "History and site files upload before manifest.json, and runs.json updates last so crashes never expose partial runs. Readers verify manifest and profile match, retrying once before flagging a stale pair.",
     units: "time flows downward; no numeric scale",
   }),
   authoredTarget({
@@ -153,11 +153,11 @@ export const AUTHORED_FIGURE_TARGETS = [
     idPrefix: "platb-",
     title: "Responsibility by layer",
     lesson:
-      "The forecast engine publishes versioned JSON and the briefing package reads it. The station package reads live hardware on a separate wire.",
+      "The forecast engine publishes versioned JSON for the briefing package, while station hardware reaches the station package on a separate path.",
     description:
       "A layer diagram: provider files pass through the decoders and the forecast engine into the versioned JSON documents, which the briefing package reads; weather-station hardware feeds the station package directly; both packages build on core and end at the operator.",
     caption:
-      "Every layer runs on infrastructure the operator controls. The versioned documents are the data boundary between the forecast engine and its readers, and the operator decides everything readers see around them.",
+      "Operators self-host every layer. Versioned JSON separates forecast generation from reading, and each operator controls presentation, access, and site policy.",
     units: "layer diagram; no numeric scale",
   }),
   authoredTarget({
@@ -165,13 +165,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "briefing/docs/figures/torn-read.svg",
     source: "torn-read.svg",
     idPrefix: "torn-",
-    title: "Two cache entries, two runs, one page",
+    title: "Torn reads across cached files",
     lesson:
-      "Independently cached manifest and profile files can describe different runs; loadForecast detects the torn pair and retries it once.",
+      "Independently cached manifest and profile files can reference different runs; loadForecast detects a mismatch and retries once.",
     description:
-      "A sequence diagram of the transport's reference-time skew dance, with three lifelines: the loadForecast consumer and the two independently cached static files, the model manifest and the site profile. A publish refreshes the manifest cache entry before the profile cache entry, so the parallel fetch returns a manifest from the 06Z run and a profile from the 00Z run. loadForecast compares the pair's reference times with runsConsistent, waits 1.5 seconds inside a single retry frame, refetches the pair once, and three stacked boxes beneath list every resolution: a consistent pair to render, the freshest complete pair marked stale, or a discriminated DocumentMiss.",
+      "A sequence diagram of reference-time skew with three lifelines: the loadForecast consumer and the two independently cached static files, the model manifest and the site profile. A publish refreshes the manifest cache entry before the profile cache entry, so the parallel fetch returns a manifest from the 06Z run and a profile from the 00Z run. loadForecast compares the pair's reference times with runsConsistent, waits 1.5 seconds inside a single retry frame, refetches the pair once, and three stacked boxes beneath list every resolution: a consistent pair to render, the freshest complete pair marked stale, or a discriminated DocumentMiss.",
     caption:
-      "The retry delay defaults to 1500 ms and is injectable. The transport keeps no cache and writes no storage: the stale flag is a report, and the policy it triggers belongs to the caller.",
+      "The default 1500 ms retry delay is configurable. The transport holds no cache and reports staleness so callers control fallback behaviour.",
     units: "one publish cycle; no numeric scale",
   }),
   authoredTarget({
@@ -179,26 +179,26 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "briefing/docs/figures/pointer-states.svg",
     source: "pointer-states.svg",
     idPrefix: "ptr-",
-    title: "Preview, pin, and the touch policy",
+    title: "Pointer preview, pin, and touch states",
     lesson:
-      "The state machine is small and consumer-owned; the package supplies the pure queries its transitions call.",
+      "Applications manage the small interaction state machine using pure hit-testing queries from the package.",
     description:
-      "A three-state machine on two tiers. Resting and Previewing sit side by side on top: pointer movement with a non-touch pointer moves right into Previewing, and leaving the chart returns to Resting. Both drop to the accented Pinned state below on a click or tap; the edge from Resting notes that a touch pointer pins without previewing. From Pinned, clicking the pinned target again or Escape climbs back to Resting, a small self-loop marks re-pinning, and a dashed edge exits to a model or day swap, where the consumer chooses reset or carry by validAt.",
+      "A three-state machine on two tiers. Resting and Previewing appear side by side on top: pointer movement with a non-touch pointer moves right into Previewing, and leaving the chart returns to Resting. Both drop to the accented Pinned state below on a click or tap; the edge from Resting notes that a touch pointer pins without previewing. From Pinned, clicking the pinned target again or pressing Escape returns to Resting, a small self-loop marks re-pinning, and a dashed edge exits to a model or day swap, where the consumer chooses reset or re-resolution by validAt.",
     caption:
-      "Touch pointers skip the Previewing state: a finger cannot hover, so a tap pins directly. The swap edge is the carry-or-reset decision: key the stored selection by validAt and re-resolve it with hourIndexForValidAt, or reset, as the measured first consumer does.",
+      "Touch devices skip Previewing and pin on tap. When switching models or days, callers either reset selection or re-resolve the stored validAt timestamp with hourIndexForValidAt.",
   }),
   authoredTarget({
     id: "docs-observation-quality-gate",
     file: "briefing/docs/figures/observation-quality-gate.svg",
     source: "observation-quality-gate.svg",
     idPrefix: "oqg-",
-    title: "Two products, one quality gate",
+    title: "GOES-18 DSR and AOD quality gate",
     lesson:
-      "DSR and AOD ride the same grid and the same fill code, but their fill and DQF semantics disagree: DSR's fill hides inside valid_range and its binary DQF flags night as good, while AOD's fill separates cleanly under a graded DQF. The builder trusts neither shortcut and gates both on unmasked AND quality, publishing a nonzero accepted DQF as the entry's quality label.",
+      "DSR and AOD differ in fill-value masking and DQF grades, so the builder requires both an unmasked value and an accepted quality flag.",
     description:
-      "Two stacked panels holding the GOES-18 DSR and AOD product semantics, each with the same three rows: the uint16 codes, the DQF states, and what a night pixel arrives as. Panel A, DSR (ABI-L2-DSRF, W/m², scale 0.02289028): a uint16 number line whose valid_range spans 0 to 65535, so the fill value 65535 sits inside it and range checks cannot separate fill from data; the physical span is 0 to 1500 W/m². Its DQF row shows two solid published states, 0 good and 1 degraded/invalid labelled quality: 1, plus a dashed 255 space chip; the gate note reads codes 0 and 1 publish, degraded labelled. Its night pixel arrives as fill with DQF 0, highlighted as the trap: DQF 0 does not imply a retrieval. Panel B, AOD (ABI-L2-AODF, at 550 nm, scale 7.706e-5, offset -0.05): the same number line, but valid_range [0, 65530] ends short of the fill value, which sits just outside it, so range masking alone separates fill from data; the physical span is -0.05 to +5.0. Its DQF row is graded: solid published chips 0 high and 1 medium labelled quality: 1, an outlined rejected 2 low, and a dashed 3 no retrieval; the gate note reads codes 0 and 1 publish, medium labelled. Its night pixel arrives as fill with DQF 3, the explicit no-retrieval flag DSR's night-fill-with-DQF-0 lacks. A connector down the right edge feeds both panels into one full-width band beneath: one gate, both products, unmasked and quality; the builder applies the shared gate even where AOD's fill separates cleanly, since one code path can only reject more; a nonzero accepted DQF publishes as the entry's quality label, and anything that fails publishes as absence: never zero, never a guess.",
+      "Two stacked panels comparing GOES-18 DSR and AOD product semantics, each with three rows: uint16 codes, DQF states, and night-pixel behaviour. Panel A, DSR (ABI-L2-DSRF, W/m², scale 0.02289028): valid_range spans 0 to 65535, so fill value 65535 falls inside valid_range and range checks alone cannot separate fill from data; physical span is 0 to 1500 W/m². DQF shows published states 0 (good) and 1 (degraded/invalid, labelled quality: 1) plus 255 (space). Night pixels arrive as fill with DQF 0, so DQF 0 does not guarantee a retrieval. Panel B, AOD (ABI-L2-AODF, 550 nm, scale 7.706e-5, offset -0.05): valid_range [0, 65530] excludes fill value 65535; physical span is -0.05 to +5.0. DQF grades 0 (high) and 1 (medium, labelled quality: 1) publish, while 2 (low) and 3 (no retrieval) are rejected. Night pixels arrive as fill with DQF 3. Both panels feed one shared gate requiring unmasked data and accepted quality; accepted nonzero DQF values publish as quality labels, and rejected pixels remain absent.",
     caption:
-      "Encodings, ranges, and DQF vocabularies are the product facts verified live from the granules on 2026-08-10 and recorded above; the number lines are schematic (codes are not drawn to scale). The gate is goes.ts's one code path for both datasets.",
+      "Encodings, valid ranges, and DQF states verified from live GOES-18 granules on 2026-08-10. Accepted nonzero DQF values are preserved as quality labels; rejected pixels stay absent.",
     units: "uint16 codes, schematic scale · DSR W/m² · AOD dimensionless at 550 nm",
   }),
   authoredTarget({
@@ -208,11 +208,11 @@ export const AUTHORED_FIGURE_TARGETS = [
     idPrefix: "fresh-",
     title: "Freshness across three clocks",
     lesson:
-      "Freshness is judged on the client, but against the server's clock: the wire carries observedAt and servedAt, the client records receivedAtMs, and each subtraction stays inside one clock domain, so a wrong client clock cannot declare a live station stale, or a dead one live.",
+      "Age combines server-side delay (servedAt − observedAt) and client elapsed time (now − receivedAtMs), eliminating client clock skew.",
     description:
-      "Three swimlane bands (station, server, client) under a shared true-time UTC axis ticked every ten seconds, holding the four instants the freshness model reads. The station stamps observedAt 12:00:45Z; an arrow carries the reading to the server, which stamps the response servedAt 12:01:00Z; a second arrow carries the response to the client, which records receivedAtMs and later reads now, and its wall clock runs four minutes fast, printing 12:05:07 and 12:05:37 beside those two dots. Below the lanes, two measure brackets mark the age's two terms: servedAt minus observedAt is 15 seconds, both stamps riding the wire, and now minus receivedAtMs is 30 seconds, both read on the client. A verdict strip sums them: age 45 seconds, while the naive now minus observedAt on the fast client wall clock would read 4 minutes 52 seconds and misread a live station as stale. Two footer panels close the model: freshness() grades the age live to aging to stale, with every binding re-judging the same reading every 30 seconds between polls, and stationFreshnessThresholds() scales the cutoffs to the station's own cadence, so ten minutes of silence is routine for a five-minute logger and a dead feed for a three-second one.",
+      "Three swimlane bands (station, server, client) under a shared true-time UTC axis ticked every ten seconds, holding the four instants used by the freshness calculation. The station stamps observedAt 12:00:45Z; the server stamps servedAt 12:01:00Z; the client records receivedAtMs and later reads now with a wall clock running four minutes fast (12:05:07 and 12:05:37). Two measure brackets mark the age terms: servedAt minus observedAt is 15 seconds on the server clock, and now minus receivedAtMs is 30 seconds on the client clock. Summing them yields 45 seconds, whereas naive now minus observedAt on the skewed client clock would read 4 minutes 52 seconds and mark a live station stale. Two footer panels note that freshness() grades age as live, aging, or stale every 30 seconds between polls, and stationFreshnessThresholds() scales cutoffs to each station's reporting cadence.",
     caption:
-      "The instants are schematic, but every printed number obeys the arithmetic it illustrates, including the deliberate four-minute client clock error the two-clock form cancels. freshness() and stationFreshnessThresholds() are exported from @azohra/meteo.station; the re-judge cadence is FRESHNESS_REEVALUATE_MS.",
+      "Schematic timestamps illustrating how two-clock arithmetic cancels a four-minute client clock offset. freshness() and stationFreshnessThresholds() are exported from @azohra/meteo.station, re-evaluated every FRESHNESS_REEVALUATE_MS.",
     units: "wall-clock instants UTC · age seconds · client offset schematic",
   }),
   authoredTarget({
@@ -220,13 +220,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "briefing/docs/figures/convergence-ladder.svg",
     source: "convergence-ladder.svg",
     idPrefix: "conv-",
-    title: "The convergence ladder, settled and unsettled",
+    title: "Run convergence: settled vs. unsettled",
     lesson:
-      "compareRuns stacks successive runs of one model against one target local day; settled is arithmetic over the newest minRuns rungs' magnitudes: a statement about runs, not probability and not skill.",
+      "compareRuns compares recent model runs for one target day; settled reports run-to-run spread rather than forecast probability or skill.",
     description:
-      "Two stacked five-rung convergence ladders for the same schematic target local day, newest run first, each rung labelled with its run reference time, its leadHours to the day's local-noon anchor (19 to 67 hours), and its vote, with every stated magnitude also plotted as a dot on the panel's shared magnitude scale so the spread is visible as distance. Panel A, a settled day: the newest three rungs vote window with magnitudes 1480, 1370, and 1520 m above launch, their dots huddled under a short bracket; spreadM = 1520 - 1370 = 150 m, narrower than the magnitudeBandM 300 ruler drawn at the same scale, so settled is true. Panel B, an unsettled day: window rungs at 1980 and 1420 m and a quiet rung at 990 m of depth scatter across the scale under a long bracket; spreadM = 1980 - 990 = 990 m, far wider than the same 300 m ruler, so settled is false. In both ladders a tinted band encloses only the newest minRuns = 3 rungs; an older rung sits plotted below the band, and the oldest rung is an abstention with the stated reason outOfHorizon and no magnitude. A four-row ledger beneath defines rungs, leadHours, settled, and the embedded thresholds.",
+      "Two stacked five-rung convergence ladders for the same schematic target local day, newest run first, each rung labelled with its run reference time, leadHours to local noon (19 to 67 hours), and finding summary, with each magnitude plotted on a shared scale. Panel A (settled): the newest three rungs report thermal windows of 1480, 1370, and 1520 m above launch (spreadM = 150 m, narrower than the 300 m magnitudeBandM threshold), so settled is true. Panel B (unsettled): window rungs at 1980 and 1420 m and a quiet rung at 990 m give spreadM = 990 m, wider than the 300 m threshold, so settled is false. A tinted band encloses the newest minRuns = 3 rungs; an older rung appears below the band, and the oldest rung abstains with outOfHorizon.",
     caption:
-      "Rung values are schematic (a structural diagram, not measured runs), but every printed number obeys the arithmetic it illustrates: leads step 12 hours for a twice-daily model against a local-noon anchor seven hours behind UTC, and each spreadM is max - min over its sample. minRuns 3 and magnitudeBandM 300 are the embedded defaults (DEFAULT_SETTLED_THRESHOLDS), trial values calibrated on a thin archive.",
+      "Schematic 12-hour model runs showing spreadM across the newest minRuns rungs against a 300 m threshold. DEFAULT_SETTLED_THRESHOLDS sets minRuns = 3 and magnitudeBandM = 300 as initial defaults.",
     units:
       "leads hours · magnitudes m above launch (quiet rungs: m of depth) · schematic; no measured data",
   }),
@@ -235,13 +235,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "briefing/docs/figures/ingest-loop.svg",
     source: "ingest-loop.svg",
     idPrefix: "ingest-",
-    title: "The ingest loop returns to serving",
+    title: "Ingest loop and serving state",
     lesson:
-      "Five package-verb steps (poll, compare the identity pair, fetch the coherent set, refuse a syncing one, swap atomically) all return to one standing state: serve the newest coherent publication the store holds.",
+      "Polling runs.json, checking identity pairs, loading coherent sets, and swapping atomically keep serving the latest valid run throughout.",
     description:
-      "A flowchart of the ingest loop with the happy path as a vertical spine. Step 1 polls runs.json with loadRuns (one small fetch; the poll is the subscription); step 2 compares each model's (referenceTime, generatedAt) identity pair against seen[slug] per model. An unchanged pair exits right to serving with nothing new this tick; a changed pair continues down to step 3, loadSiteSet, where the manifest is the commit point and per-site misses never poison the set. A set still mixed after one retry branches right to step 4, syncing: true (a publish mid-flight; runsSeen names the runs), which ingests nothing and drops to serving what the store already holds. A coherent set (syncing: false; one run anchors the whole set) continues down the spine to step 5, the atomic swap: store the set under its new referenceTime and advance seen[slug], and the new run becomes what you serve. Every path lands on the wide strip at the bottom, the standing state rather than a step: serving the newest coherent publication the store holds, the predecessor kept serving through syncing sets, late runs, and dead ticks, never a partially ingested run and never deleting on a miss. A dashed edge climbs from the strip back to step 1 on the next tick: your cadence, a small fraction of the fastest runIntervalHours you serve.",
+      "A flowchart of the ingest loop. Step 1 polls runs.json with loadRuns; step 2 compares each model's (referenceTime, generatedAt) identity pair against seen[slug]. Unchanged pairs return immediately to serving; changed pairs continue to step 3, loadSiteSet, with manifest.json as the commit point. A set still mixed after one retry branches to step 4 (syncing: true), skipping ingest and continuing to serve the existing copy. A coherent set continues to step 5, storing the new run and advancing seen[slug]. Every branch returns to the standing serving strip at the bottom, keeping the previous coherent run live through syncing sets, late runs, and failed polls.",
     caption:
-      "A later generatedAt for the same referenceTime is a corrected re-publication, and re-ingesting it is exactly as mandatory as a new run. loadSiteSet retries a mid-publish mix once before reporting syncing: true. How many predecessors to keep is retention: consumer policy, never a dataset property.",
+      "A newer generatedAt for the same referenceTime marks a corrected republication and triggers ingest. loadSiteSet retries mixed publishes once before reporting syncing: true; retention stays consumer-owned.",
     units: "one poll tick; no numeric scale",
   }),
   authoredTarget({
@@ -249,13 +249,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "forecast/docs/figures/builder-stage.svg",
     source: "builder-stage.svg",
     idPrefix: "bstage-",
-    title: "Module-owned steps inside the builder stage",
+    title: "Builder stage data flow",
     lesson:
-      "Provider bytes move through module-owned steps: gridpoint samples become source-shaped hours, deriveSiteForecast produces the derived values, and contract rounding plus validation fan out to the three published artifacts.",
+      "Provider bytes pass through transport, grid sampling, hour assembly, deriveSiteForecast, and contract validation before writing profiles, manifests, and monthly archives.",
     description:
-      "A pipeline flowing top to bottom inside the builder stage. A configuration node, models.json plus sites.json, feeds a single vertical chain: provider transport owned by providers/transport.ts, gridpoint sampling owned by the datamart and NOAA clients with the grib decoder, and source-shaped hours assembled by the builders on their common skeletons. The hours descend to the accented deriveSiteForecast step in derive.ts, then to contract rounding and validation tests in publish.ts and builders/publication.ts, which fans out to the three published artifacts: the per-site profile under sites/, manifest.json, and the append-only monthly gzip history archive.",
+      "A vertical pipeline inside the builder stage. Configuration (models.json and sites.json) feeds provider transport, gridpoint sampling via the provider clients and GRIB decoder, and source-hour assembly. Hours flow into deriveSiteForecast, then into contract rounding and schema validation, fanning out to per-site profiles under sites/, manifest.json, and append-only monthly gzip history archives.",
     caption:
-      "models.json and sites.json are configuration, passed explicitly, never held in ambient state. Each step names its owning module: one transport supplies the User-Agent, timeout, and download telemetry; the provider clients and the grib decoder fetch, decode, and sample; builders assemble source hours; derive.ts produces the published profile blocks and derived values; and publish.ts with builders/publication.ts rounds, writes, and appends — a builder never open-codes those writes.",
+      "models.json and sites.json are passed explicitly into each build. Shared transport, sampling, derivation, and publication modules handle downloads, rounding, schema validation, and archive appends consistently across builders.",
     units: "module-owned pipeline steps; no numeric scale",
   }),
   authoredTarget({
@@ -263,13 +263,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "briefing/docs/figures/sidecar-index.svg",
     source: "sidecar-index.svg",
     idPrefix: "sidx-",
-    title: "The sidecar index places every member",
+    title: "Sidecar index byte offsets",
     lesson:
-      "A month archive is concatenated independent gzip members whose boundaries only decompression reveals. The sidecar index states each member's byteOffset and byteLength, so a reader Range-fetches exactly the members it needs — here one run — without downloading or decompressing the month.",
+      "Monthly archives concatenate independent gzip members; the sidecar index maps each run's byte offset and length for targeted Range requests.",
     description:
-      "A month history archive drawn as a horizontal bar of four concatenated gzip members, each starting with the gzip magic bytes 1f 8b, with byte offsets 0, 20991, 41449, and 63220 marked at the member boundaries and archiveLength 83325 at the end. Beneath it, the sidecar index 2026-08.index.json lists one entry per member in archive order, as a two-by-two grid of cards, each carrying byteOffset, byteLength, lines, referenceTime, and generatedAt. A read row walks one read: a reader wants the 2026-08-12T06:00:00Z run, the accented entry 3 supplies byteOffset 41449 and byteLength 21771, the request sends Range: bytes=41449-63219, and the 206 response returns member 3 alone, split from its member boundary and gunzipped to one profile line; the other 61554 bytes never leave the server. Footer notes state that the index is recomputed from the archive bytes after every append and is advisory, never authoritative — a missing or stale sidecar degrades to the full-month fetch — and that a profile entry's identity is referenceTime and generatedAt while an observation batch carries firstObservedAt and lastObservedAt, with lines counting its instants.",
+      "A monthly history archive drawn as four concatenated gzip members starting with magic bytes 1f 8b at offsets 0, 20991, 41449, and 63220 (total archiveLength 83325). Below it, the sidecar index 2026-08.index.json lists byteOffset, byteLength, lines, referenceTime, and generatedAt for each member. To fetch the 2026-08-12T06:00:00Z run, a reader uses entry 3 (offset 41449, length 21771) to send Range: bytes=41449-63219 and decompress only that member, leaving the other 61554 bytes unread. Footer notes explain that the index is rebuilt after every append and is advisory, falling back to a full-month fetch if missing or stale.",
     caption:
-      "Offsets, lengths, and stamps are schematic, but every printed number obeys the byte arithmetic: each byteOffset is the running sum of the byteLengths before it, archiveLength 83325 is their total, and the Range end 63219 is 41449 + 21771 - 1. A real month holds one member per append, not four. The shipped since fast path sends an open-ended range (bytes=offset-) because an append can outrun the sidecar; the placement arithmetic is identical.",
+      "Schematic byte offsets illustrating how a Range request fetches one member without downloading the full month. The index is advisory; the live since path uses an open-ended range (bytes=offset-).",
     units: "byte offsets and lengths in bytes · timestamps UTC · values schematic",
   }),
   authoredTarget({
@@ -277,13 +277,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "station/docs/figures/adapter-flow.svg",
     source: "adapter-flow.svg",
     idPrefix: "adapt-",
-    title: "The adapter fan-in",
+    title: "Vendor adapters and the wire contract",
     lesson:
-      "Every vendor upstream, whatever its shape and units, fans in through its own adapter to the one wire contract — everything downstream speaks only the contract.",
+      "Each vendor adapter validates upstream hardware output in native units and normalizes it into the shared Station wire contract.",
     description:
-      "Five stacked rows, one per adapter, each pairing a vendor upstream with the adapter that guards it. WindNerd: windnerd.net live and records endpoints, already in m/s; the adapter validates speeds 0 to 140 m/s and its live INIT block enriches the meta, with config winning over vendor values. Tempest: the WeatherFlow REST endpoint at swd.weatherflow.com, m/s; the adapter validates 0 to 140 m/s and fills every field of the conditions block. Campbell: the logger's own DataQuery web API with no vendor cloud, tables in km/h; the adapter bounds speeds 0 to 500 km/h then converts with kmhToMps, and pinned field contracts check the units. Ecowitt: the cloud real_time endpoint, roughly one upload a minute; the request pins SI units because the defaults are imperial, and speeds are validated 0 to 140 m/s. A fifth dashed row, Custom, takes any upstream you can fetch: your mapping must return a valid Station, and defineStationAdapter supplies the full belt. All five rows join one bus line, labelled normalized Station, that drops into one accented node, the wire contract's Station document: identity plus capabilities on both arms of the status union, status ok carrying reading and history, status unavailable carrying a reason code, speeds in m/s with null never zero, and capabilities declared, never inferred. An italic note beneath states the point: whatever the hardware, the client sees one document. Below it, a downstream zone that speaks only the contract, never a vendor: the station feed handler assembles stations into StationFeed and serves /feed, /current, /live, and the other routes over HTTP to components and clients, which keep one decoder for every station. A footer strip states the degradation belt: a throw or an invalid return degrades that station to status unavailable with a machine reason code — still the contract — and the rest of the feed survives.",
+      "Five rows pairing vendor upstreams with their adapters: WindNerd (m/s, 0 to 140 m/s validation), WeatherFlow Tempest (m/s, full conditions block), Campbell Scientific DataQuery (km/h, 0 to 500 km/h validation converted to m/s), Ecowitt cloud API (SI units requested, 0 to 140 m/s validation), and custom adapters via defineStationAdapter. All five normalize into one Station document (status ok with reading and history, or status unavailable with a reason code; speeds in m/s; capabilities declared explicitly). The station feed handler serves StationFeed over HTTP so downstream clients and components use one decoder, and failing stations degrade to status unavailable without dropping the feed.",
     caption:
-      "The four shipped adapters and the custom arm each fetch their vendor's upstream and validate it in the vendor's own units — 0–140 m/s for the m/s upstreams, 0–500 km/h for Campbell's km/h tables, with Ecowitt pinning SI units in the request — before normalizing into one Station document. The feed handler assembles those documents into StationFeed and serves them over HTTP; clients keep one decoder. Failure stays on the contract too: a throw or an invalid return degrades the station to an unavailable reason code and the rest of the feed survives.",
+      "Shipped and custom adapters validate speeds before converting to m/s and assembling StationFeed. Upstream errors or invalid payloads degrade individual stations to status unavailable without dropping the feed.",
     units:
       "schematic; no numeric scale — printed units are each vendor's upstream units and the wire's m/s",
   }),
@@ -292,13 +292,13 @@ export const AUTHORED_FIGURE_TARGETS = [
     file: "station/docs/figures/climatology-cube.svg",
     source: "climatology-cube.svg",
     idPrefix: "clim-",
-    title: "The climatology cube",
+    title: "Climatology summary structure",
     lesson:
-      "StationClimatology is one (month, slot-of-day, sector) cube of sums; every view is a re-aggregation of the held document, and the years ledger says how much record stands behind it.",
+      "StationClimatology stores per-sector sums by month and standard-time slot so every filtered rose, pattern, and coverage view recomputes client-side.",
     description:
-      "A recessed panel holds the StationClimatology document. Inside it, a 12-by-8 grid of cells spans months January to December across and eight 3-hour slots of standard time down; shaded cells hold records, a few blank cells are absent rather than zero-filled, and one accented cell opens into a detail panel. The opened cell lists sampleCount (all records, calm included), calmCount (calm belongs to the bucket, not a sector — calm has no direction), and a row of 16 sector boxes, the third axis, each carrying count, uSum, vSum, speedSumMps, bandCounts of length thresholds plus one, and maxGustMps; a note says sums, not means, so any filter re-aggregates losslessly. Two declaration boxes ride beside the cells: thresholdsMps, the consumer's bounds with no shipped default, and utcOffsetMinutes, the standard offset with no DST so a slot means the same solar hours in January and July. A ledger strip shows per-year bars of sampleCount within expectedCount, one interior year silent, noting that a silent interior year stays as a real outage while leading pre-station years are trimmed. An arrow leads from the document to four views beneath it: climatologyRose collapses month and slot into per-sector totals that keep their bandCounts stacks; climatologyPattern collapses month and sector and vector-averages each slot; climatologyFavorableShare yields the share of the filtered non-calm record inside the consumer's arcs, judged at sector centres; and climatologyCoverage sums the ledger. A heading over the views says every view is a pure function of the held document — a filter change re-sums and never refetches.",
+      "A StationClimatology document shown as a 12-by-8 grid of months (January to December) by eight 3-hour standard-time slots, with blank cells omitted rather than zero-filled. One expanded cell shows sampleCount, calmCount, and 16 sector entries holding count, uSum, vSum, speedSumMps, bandCounts, and maxGustMps. Companion declarations record thresholdsMps and standard-time utcOffsetMinutes without DST; a yearly coverage ledger records sampleCount against expectedCount while preserving interior outage years. Four pure functions below — climatologyRose, climatologyPattern, climatologyFavorableShare, and climatologyCoverage — re-aggregate the document on filter changes without refetching.",
     caption:
-      "Cells are keyed by month and slot-of-day, bucketed in the station's standard time; the sector axis lives inside each cell as per-sector sums. Sums, not means, so any month, season, or time-of-day filter re-sums losslessly without a refetch. Months are fixed at 12; the 8 slots (180-minute) and 16 sectors drawn are the WindNerd adapter's defaults — slotMinutes must divide 1440 and sectorCount is at least 4. The opened cell's coordinates and the ledger bars are schematic.",
+      "Storing sums rather than averages lets month, season, and time-of-day filters re-aggregate losslessly without refetching. Twelve months are fixed; 8 three-hour slots and 16 sectors match the WindNerd defaults.",
     units:
       "schematic; grid axes: month 1-12 across, slot-of-day in station standard time down; ledger: sampleCount within expectedCount",
   }),
@@ -309,11 +309,11 @@ export const AUTHORED_FIGURE_TARGETS = [
     idPrefix: "roll-",
     title: "Rolling a schemaVersion bump",
     lesson:
-      "Guards normalize up and writers emit only the newest, so the release that bumps a family ships the upgraded reader with the new writer, and consumers pin-bump at their own pace — never move a writer to a version no released reader parses.",
+      "Readers normalize older schema versions up while writers emit the newest, letting consumers upgrade independently once the new reader ships.",
     description:
-      "A three-column swimlane read top to bottom through a schematic v1-to-v2 schemaVersion bump. The columns are the writer (an operator pinning @azohra/meteo.forecast, which embeds its own briefing as the writer), the published dataset between them, and readers pinning @azohra/meteo.briefing. In the before row the writer emits v1, v1 documents sit on the wire, and a reader parses them — a guard parses every version ever published, normalized up. In phase 1 the release that bumps the family ships the upgrade with it: the new briefing parses v2 and everything before it, and the forecast release that embeds it is the new writer, emitting only v2; the dataset now holds v2 current documents while v1 archives stay on the wire, append-only and immutable. In phase 2 consumers upgrade at their own pace, in any order: a reader that bumps its pin early keeps parsing the old documents still being published, while a reader that bumps late sees, for new documents only, a miss of invalid with declaredSchemaVersion 2 against a supported 1 — the signal to upgrade the package, not to debug bytes — and an ingesting reader serves what it last stored. A callout carries the release rule: never move a writer to a version no released reader parses.",
+      'A three-column swimlane (writer, published dataset, readers) tracing a schematic v1-to-v2 schemaVersion bump. Before the bump, writers emit v1 and readers parse v1. In phase 1, the release ships a reader supporting v1 and v2 alongside the updated writer emitting v2, while historical v1 archives remain immutable. In phase 2, consumers upgrade on their own schedule: early upgraders keep parsing v1, while late upgraders receive { miss: "invalid" } with declaredSchemaVersion 2 on new documents and continue serving their last ingested copy. A callout states the release rule: never move a writer to a version no released reader parses.',
     caption:
-      'Versions are schematic (a v1 to v2 bump). A reader that upgrades late keeps serving until it does: its only symptom for new documents is { miss: "invalid" } with declaredSchemaVersion naming the newer number — the signal to upgrade the package, not to debug bytes — and an ingesting reader serves what it last stored throughout.',
+      'Schematic v1-to-v2 bump. Readers upgrading later see { miss: "invalid" } with declaredSchemaVersion on newer documents as an upgrade signal, while ingesting readers keep serving their last stored copy.',
     units:
       "one schema bump; three phases, time top to bottom; versions schematic — no numeric scale",
   }),

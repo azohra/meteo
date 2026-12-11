@@ -213,8 +213,8 @@ describe("WindRose", () => {
     expect(arcs.length).toBe(1);
     expect(arcs[0]?.getAttribute("d")).toContain("A 75 75 0 0 1");
     expect(container.querySelector(".meteo-wind-rose-petal[class*='meteo-band-']")).toBeNull();
-    expect(container.querySelector(".meteo-wind-rose-svg")?.getAttribute("aria-label")).toContain(
-      defaultStrings.aria.roseFavorable("260°–340°"),
+    expect(container.querySelector(".meteo-wind-rose-svg")?.getAttribute("aria-label")).toBe(
+      `${defaultStrings.aria.roseGeneric}. ${defaultStrings.aria.roseFavorable("260°–340°")}`,
     );
   });
 

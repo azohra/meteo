@@ -5,11 +5,10 @@ description: "The per-site forecast document: its run and site blocks, optional 
 
 import { SITE_FORECAST_SCHEMA_VERSION } from '@azohra/meteo.briefing/contract';
 
-A profile is the document the forecast engine publishes for one site and one
-model run, and the one the briefing package reads and draws. It records its
-contract version, model, publication, site, optional provider semantics, and
-every forecast hour in time order. The consumer chooses day windows and local
-time. New documents carry the site's timezone to help with that.
+A profile document holds one model run's forecast for one site: contract
+version, run and site metadata, optional provider semantics, and every forecast
+hour in chronological order. Consumers choose day windows and local display
+timezones.
 
 ```text
 profile
@@ -47,67 +46,54 @@ profile
 ```
 
 *Abbreviated from `hrdps-continental/sites/test-hill.json` in the live sample
-dataset. The values are real and come from the peak-w\* hour; `…` marks
-elided fields, levels, and hours.*
+dataset (peak-w\* hour).*
 
 ## On the wire
 
 | Fact | Value |
 | --- | --- |
-| **Published at** | `<model>/sites/<site>.json`; each [history archive](/docs/briefing/history-archives/) line is the same document |
-| **Parse** | `parseSiteForecastJson` (raw text) / `parseSiteForecast` (parsed value) from [`@azohra/meteo.briefing/contract`](/docs/briefing/contract/) |
+| **Published at** | `<model>/sites/<site>.json` and each [history archive](/docs/briefing/history-archives/) line |
+| **Parse** | `parseSiteForecastJson` / `parseSiteForecast` from [`@azohra/meteo.briefing/contract`](/docs/briefing/contract/) |
 | **Zod authority** | `siteForecastSchema`, pinning `SITE_FORECAST_SCHEMA_VERSION` (<code>{SITE_FORECAST_SCHEMA_VERSION}</code>) |
 | **JSON Schema** | [`profile.schema.json`](https://github.com/azohra/meteo/blob/main/briefing/schema/profile.schema.json) |
-| **Discovery** | the [model catalogue](/docs/briefing/catalogue/)'s `models` array names every model that publishes profiles |
+| **Discovery** | `models` in [`models.json`](/docs/briefing/catalogue/) |
 
 ## Hour blocks
 
-| Block | Representative values | Contract rule |
+| Block | Contents | Contract rule |
 | --- | --- | --- |
-| `surface` | pressure, temperature, moisture, winds, heat fluxes, precipitation, and declared optional science fields | A model that lacks an optional field leaves it out; it is not filled with zero |
-| `levels` | height, temperature, dew point, wind, and optional omega and cloud fraction | Entries ascend by height; pressure is the isobaric coordinate |
-| `derived` | boundary-layer top, thermal velocity, cloud base, usable-lift top | The forecast engine computes these from the full set of required inputs |
+| `surface` | Pressure, temperature, moisture, winds, heat fluxes, precipitation, and optional capability fields | Unpublished optional fields are omitted, never filled with zero |
+| `levels` | Height, temperature, dew point, wind, and optional omega and cloud fraction | Ordered by ascending height (`heightM > modelElevationM + 20`); empty when `capabilities.levels` is `false` |
+| `derived` | Boundary-layer top, thermal velocity (`w*`), cloud base, usable-lift top | Computed by the forecast engine from required surface and level inputs |
+| `smoke` (optional) | `surfaceUgm3`, `columnMgm2`, `aot` | Present only for models declaring prognostic smoke (`capabilities.smoke`); all three fields are required when present |
 
 ## Run, site, and semantics
 
-`run.referenceTime` is the model's initialization time, and
-`run.generatedAt` identifies this publication of it. Ensemble documents also
-state their total membership once, at `run.members`.
+`run.referenceTime` is the model initialization time and `run.generatedAt` is
+when the document was built. Ensemble profiles add `run.members`; its omission
+declares a deterministic document.
 
-The `site` block records where the atmosphere was sampled (`id`, `name`,
-`latitude`, `longitude`, and an optional `timeZone`) and the ground height the
-model assumes there (`site.modelElevationM`). That height is the chart's floor
-and the reference for the physics.
+`site` records where the model grid was sampled (`id`, `name`, `latitude`,
+`longitude`), the model's terrain height there (`modelElevationM`, the plot
+floor and physics reference), and an optional `timeZone` echoed from
+`sites.json`. Launch elevation is omitted on purpose so one grid profile serves
+every launch in the cell; pass the measured height from
+[`site-context.json`](/docs/briefing/site-context-document/) at render or
+analysis time. Older documents may include a legacy `altitudeM` field, which
+parsers ignore, or omit `site.timeZone` — see
+[Site timezone propagation](/docs/briefing/contract/#site-timezone-propagation)
+for fallback rules.
 
-The block has no launch elevation, because a launch stored in the document
-would tie a grid forecast to one launch without saying so. The measured launch
-elevation is the `elevation` pick in
-[site-context.json](/docs/briefing/site-context-document/). Consumers pass it
-at render time as `MeteogramOptions.launch`, so one document serves every
-launch its grid cell covers. Older stored documents may still carry an
-`altitudeM` field, which current parsers ignore.
-
-The optional `site.timeZone` is copied from the IANA zone that the site
-catalogue requires, so a new document carries its own local-time context and
-needs no catalogue lookup. The field is optional because older stored profiles
-predate it. A missing zone means the document is older; it does not mean the
-launch uses UTC. The caller then has to choose a timezone. The
-[contract guide](/docs/briefing/contract/#site-timezone-propagation) lists
-what each API does in that case.
-
-The optional `semantics` block keeps the meaning of gust, precipitation, and
-smoke values with a stored document, so it can be read without the model
-catalogue. When the block is absent, no default applies. Where a model
-declares smoke (`radiativelyCoupled` or `passive`), each hour may also carry an
-optional `smoke` block with `surfaceUgm3`, `columnMgm2`, and `aot`, all three
-required when the block is present. The
-[smoke document reference](/docs/briefing/smoke-document/) explains them.
+The optional `semantics` block echoes the model's declared `gust`,
+`precipitation`, and `smoke` meanings from
+[`models.json`](/docs/briefing/catalogue/) so archived profiles stay
+interpretable without the catalogue. Absence means the document predates the
+tag, not a default.
 
 ## Deterministic and ensemble values
 
-Any numeric position can hold either a number or an ensemble percentile
-object. Consumers tell them apart by the value's shape, without checking the
-model name.
+Every numeric data field accepts either a plain `number` or an `EnsembleValue`
+percentile object. Narrow by value shape rather than model slug:
 
 ```ts title="read-wind.ts"
 import { isEnsembleDropout, isEnsembleValue, type SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -123,23 +109,8 @@ export function firstWindSpeed(profile: SiteForecast): number | null | undefined
 }
 ```
 
-[Ensemble values](/docs/briefing/ensemble-values/) explains per-position
-contributor counts and censoring.
-
-## Validate before use
-
-Use `parseSiteForecastJson` for raw stored text and `parseSiteForecast` for
-a value you have already parsed. Both return `null` when the document fails
-validation. The package schemas and the generated JSON Schema define every
-field constraint.
-
-## Discover capabilities
-
-`models.json` is the machine-readable catalogue. It declares which models
-exist, their cadence and levels, and what their optional capabilities mean.
-Render from those declarations; models do not all supply the same fields.
-
-The [contract guide's unit boundary map](/docs/briefing/contract/#unit-boundary-map)
-maps units across the integration points. The full field-by-field contract and
-the generated JSON Schema are in the
-[`@azohra/meteo.briefing` package](https://github.com/azohra/meteo).
+See [Ensemble values](/docs/briefing/ensemble-values/) for contributor counts
+and censoring, the
+[contract unit boundary map](/docs/briefing/contract/#unit-boundary-map) for
+unit conventions, and [`models.json`](/docs/briefing/catalogue/) for
+capability discovery.

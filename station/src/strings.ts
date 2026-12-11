@@ -137,13 +137,13 @@ export const defaultStrings: StationStrings = {
   tempRangeLabel: "Temp",
   trendPressure: "Pressure",
   trendTemperature: "Temperature",
-  toLabel: "TO",
+  toLabel: "to",
   windRunLabel: "Wind run",
   elevation: (metres) => `${metres} m`,
   percentCalm: (percent) => `${percent}% calm`,
   percentShare: (percent) => `${percent}%`,
-  favorableLabel: "Favorable",
-  percentFavorable: (percent) => `${percent}% favorable`,
+  favorableLabel: "Favourable",
+  percentFavorable: (percent) => `${percent}% favourable`,
   noClimatology: "No climatology available",
   recentWindowLabel: (windowMinutes) =>
     windowMinutes % 60 === 0 && windowMinutes >= 60
@@ -151,9 +151,10 @@ export const defaultStrings: StationStrings = {
       : `Last ${windowMinutes} min`,
   lastNightLowLabel: "Last night low",
   pressureDeltaLabel: (windowHours) => `Pressure ${windowHours} h`,
-  dailyPatternSamples: (sampleCount) => `${sampleCount} samples`,
+  dailyPatternSamples: (sampleCount) =>
+    `${sampleCount} ${sampleCount === 1 ? "sample" : "samples"}`,
   dailyPatternCoverage: (sampleCount, coveragePercent) =>
-    `${sampleCount} samples · ${coveragePercent}%`,
+    `${sampleCount} ${sampleCount === 1 ? "sample" : "samples"} · ${coveragePercent}%`,
   compassSpoken: {
     N: "north",
     NNE: "north-northeast",
@@ -175,7 +176,7 @@ export const defaultStrings: StationStrings = {
   updated: {
     justNow: "just now",
     minutesAgo: (minutes) => `${minutes} min ago`,
-    hoursAgo: (hours) => `${hours} hr ago`,
+    hoursAgo: (hours) => `${hours} h ago`,
   },
   freshness: {
     live: "Live",
@@ -228,7 +229,7 @@ export const defaultStrings: StationStrings = {
     uv: "UV index",
     rainRate: "Rain rate",
     rainToday: "Rain today",
-    rainMinutes: "Raining today",
+    rainMinutes: "Rain duration today",
     lightning: "Lightning",
     unitPercent: "%",
     unitHpa: "hPa",
@@ -240,30 +241,40 @@ export const defaultStrings: StationStrings = {
     unitStrikesPastHour: "strikes past hour",
   },
   aria: {
-    air: (stationCount) => `Air and precipitation readings from ${stationCount} stations`,
+    air: (stationCount) =>
+      `Air and precipitation readings from ${stationCount} ${stationCount === 1 ? "station" : "stations"}`,
     chart: (stationName) =>
       `Wind history at ${stationName}: the band spans lull to gust, the line is the average, and the vanes below point where the wind blew to.`,
-    table: (stationCount) => `Live readings from ${stationCount} stations`,
+    table: (stationCount) =>
+      `Live readings from ${stationCount} ${stationCount === 1 ? "station" : "stations"}`,
     current: (stationName) => `Current conditions at ${stationName}`,
     dailyPattern: (stationName) =>
       `Typical day at ${stationName}, averaged across the full history`,
     dailyPatternGeneric: "Typical day, averaged across the full history",
     direction: (spoken, deg) => `from ${spoken}, ${deg} degrees`,
-    favorable: "a favorable direction",
-    unfavorable: "an unfavorable direction",
+    favorable: "a favourable direction",
+    unfavorable: "an unfavourable direction",
     favorableShare: (stationName) =>
-      `Share of the non-calm wind at ${stationName} from a favorable direction`,
+      `Share of the non-calm wind at ${stationName} from a favourable direction`,
     readout: (stationName) => `Inspected reading at ${stationName}`,
     rose: (stationName) => `Wind direction distribution at ${stationName}`,
-    roseFavorable: (sectors) => `The outer ring marks favorable directions: from ${sectors}.`,
+    roseFavorable: (sectors) => `The outer ring marks favourable directions: from ${sectors}.`,
     roseGeneric: "Wind direction distribution",
     sampleStrip: (stationName) =>
       `Live wind at ${stationName}: each point is a single sample, and the vanes below point where the wind blew to.`,
-    compassFan: (stationName) =>
-      `Live compass at ${stationName}: the solid needle is the newest sample, the faint fan every sample of the window — a tight fan means steady direction.`,
-    recentSummaries: (stationName) => `Recent step summaries at ${stationName}`,
+    compassFan: (stationName) => {
+      const subject = stationName.trim()
+        ? `Live wind compass at ${stationName.trim()}`
+        : "Live wind compass";
+      return `${subject}: the solid needle shows the newest sample and the faint arrows show earlier samples in the window. A tight cluster indicates steady wind direction.`;
+    },
+    recentSummaries: (stationName) =>
+      stationName.trim()
+        ? `Recent wind summaries at ${stationName.trim()}`
+        : "Recent wind summaries",
     airExtremes: (stationName) => `Air extremes at ${stationName}`,
-    sparkline: (stationName) => `six hours of wind at ${stationName}`,
+    sparkline: (stationName) =>
+      stationName.trim() ? `Wind history at ${stationName.trim()}` : "Wind history",
     strip: (stationName) => `Latest reading at ${stationName}`,
     summary: (endedAtFormatted) => `Summary of the period ending ${endedAtFormatted}`,
     trend: (stationName, seriesName) => `${seriesName} history at ${stationName}`,

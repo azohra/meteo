@@ -166,16 +166,18 @@ describe("compareAnalyses — the coherence-validated door", () => {
   it("refuses vocabulary version skew, naming the member, both versions, and the remedy", () => {
     const stale: ForecastAnalysis = { ...analyzed(hrrr()), vocabularyVersion: 3 };
     expect(() => compareAnalyses([stale, analyzed(reps())])).toThrow(
-      /vocabulary version skew — member hrrr-conus@2026-08-08T18:00:00Z carries vocabularyVersion 3, this package compares vocabulary 5; re-analyze/,
+      /vocabulary version skew: member hrrr-conus@2026-08-08T18:00:00Z has vocabularyVersion 3, expected 5; re-analyze/,
     );
   });
 
-  it("refuses an envelope that does not self-describe — the pre-0.22 case", () => {
+  it("refuses an envelope missing required self-describing fields", () => {
     for (const field of ["thresholds", "deterministic", "coveredDays"]) {
       const legacy = { ...analyzed(hrrr()) } as unknown as Record<string, unknown>;
       delete legacy[field];
       expect(() => compareAnalyses([legacy as unknown as ForecastAnalysis])).toThrow(
-        new RegExp(`member hrrr-conus@2026-08-08T18:00:00Z lacks ${field} — .*re-analyze`),
+        new RegExp(
+          `member hrrr-conus@2026-08-08T18:00:00Z is missing required field "${field}"; re-analyze`,
+        ),
       );
     }
   });

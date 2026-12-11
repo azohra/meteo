@@ -265,7 +265,7 @@ async function composeTwoTransports(ctx) {
 
   <rect x="${RANGE_BOX.x}" y="${RANGE_BOX.y}" width="${RANGE_BOX.w}" height="${RANGE_BOX.h}" fill="${SURFACE}" stroke="${RULE_STRONG}" stroke-width="1.2"/>
   ${t(W / 2, RANGE_BOX.y + 23, "ONE RANGE REQUEST PER NEEDED RECORD", { font: DISPLAY, size: 15, weight: 800, ls: 0.45, anchor: "middle" })}
-  ${t(W / 2, RANGE_BOX.y + 43, "megabytes cross the network; the file stays on the shelf", { size: 12, fill: INK_SOFT, anchor: "middle" })}
+  ${t(W / 2, RANGE_BOX.y + 43, "only requested byte ranges transfer over the network", { size: 12, fill: INK_SOFT, anchor: "middle" })}
 
   ${panelChip(0, B, "B")}
   ${t(34, B + 18, "WHOLE-DOMAIN STREAM", { font: DISPLAY, size: 18, weight: 800, ls: 0.36 })}
@@ -301,16 +301,16 @@ async function composeTwoTransports(ctx) {
   ${note(190, statsTop + 33, "~9 GiB REPS · ~14 GiB GEPS")}
   ${t(0, statsTop + 76, "kilobytes kept", { font: DISPLAY, size: 28, weight: 800, ls: 0.28 })}
   ${note(190, statsTop + 66, "per site and run: the profile JSON")}
-  ${note(190, statsTop + 81, "is what actually gets published")}`;
+  ${note(190, statsTop + 81, "is the published output")}`;
 
   return frame({
     id: "two-transports",
-    title: "Two transports, one job",
+    title: "NOAA range fetches vs. ECCC streams",
     lesson:
       "NOAA exposes indexed byte ranges while ECCC publishes whole files, so each builder follows its provider's transport contract.",
-    description: `A comparison of NOAA indexed byte ranges and ECCC whole-domain streaming. Four HRRR records are located at byte offsets read from the repository fixture for ${runLabel}; ECCC builders stream one file at a time, sample configured sites, and discard the file.`,
+    description: `A comparison of NOAA indexed byte ranges and ECCC whole-domain streaming. Four HRRR records are located at byte offsets from the ${runLabel} index; ECCC builders stream one file at a time, sample configured sites, and discard the file.`,
     caption:
-      "Record numbers and offsets come from the committed HRRR index fixture (grib/test/fixtures-idx/hrrr.t12z.wrfprsf24.excerpt.idx); run-volume context comes from the project measurements recorded with the pipeline research.",
+      "HRRR record offsets come from an archived 12Z .idx file; per-run ECCC volumes come from measured pipeline runs.",
     units: "byte offsets and transferred GiB where labelled",
     bodyWidth: W,
     bodyHeight: statsTop + 88,
@@ -457,7 +457,7 @@ async function composeRotatedGrid(ctx) {
   const domainLabelAt = rotatedSample(rotLat0, (rotLon0 + rotLon1) / 2);
 
   const panelA = `${panelChip(24, 8, "A")}
-  ${t(58, 26, "TWO GRATICULES, ONE DOMAIN", { font: DISPLAY, size: 18, weight: 800, ls: 0.36 })}
+  ${t(58, 26, "TRUE AND ROTATED GRATICULES", { font: DISPLAY, size: 18, weight: 800, ls: 0.36 })}
   ${t(430, 25, "schematic globe", { font: MONO, size: 11, fill: INK_MUTE, anchor: "end" })}
   <line x1="24" y1="42" x2="430" y2="42" stroke="${RULE_STRONG}" stroke-width="1.2"/>
   <circle cx="${gx}" cy="${gy}" r="${R}" fill="${SURFACE}" stroke="${RULE_STRONG}" stroke-width="1.5"/>
@@ -642,7 +642,7 @@ async function composeRotatedGrid(ctx) {
   ${t(inX + inW - 8 - insetScale * 0.05, inY + inH - 18, "100 m", { font: MONO, size: 9, fill: INK_MUTE, anchor: "middle" })}`;
 
   const panelB = `${panelChip(470, 8, "B")}
-  ${t(504, 26, "THE INVERSE, AT THE LAUNCH", { font: DISPLAY, size: 18, weight: 800, ls: 0.36 })}
+  ${t(504, 26, "NEAREST GRIDPOINT AT LAUNCH", { font: DISPLAY, size: 18, weight: 800, ls: 0.36 })}
   ${t(980, 25, `${di.toFixed(4)}° cells · rotated frame`, { font: MONO, size: 11, fill: INK_MUTE, anchor: "end" })}
   <line x1="470" y1="42" x2="980" y2="42" stroke="${RULE_STRONG}" stroke-width="1.2"/>
   ${patch.join("\n  ")}
@@ -677,8 +677,7 @@ async function composeRotatedGrid(ctx) {
       term: "residual",
       text:
         `nearestGridpoint -> ${deg(nearest.latitude)}, ${deg(nearest.longitude)} at ` +
-        `distanceKm ${nearest.distanceKm.toFixed(3)} km (reported, never thrown): ` +
-        `the distance is the caller's out-of-domain guard`,
+        `distanceKm ${nearest.distanceKm.toFixed(3)} km (returned without throwing so callers can guard out-of-domain sites)`,
     },
   ];
   /* Panels stack for the docs column: A keeps its own coordinates, B is
@@ -691,12 +690,12 @@ async function composeRotatedGrid(ctx) {
 
   return frame({
     id: "rotated-grid",
-    title: "Why template 3.1 needs an analytic inverse",
+    title: "Analytic inverse for rotated grids",
     lesson:
-      "A rotated grid's rows follow a tilted frame, not the true graticule: toRotated maps a geographic point straight to fractional grid coordinates, and the reported distance is the residual.",
+      "Rotated grid rows follow a tilted frame: toRotated maps geographic coordinates straight to grid indices and returns the residual distance.",
     description: `Two stacked panels. Above, a schematic globe: the true graticule in solid strokes, the rotated graticule in dashed strokes, the rotated south pole marked at ${deg(grid.southPoleLatitude)}, ${deg(poleLon)}, and the HRDPS continental domain lying along the rotated equator. Below, the neighbourhood of the launch at ${deg(launch.latitude)}, ${deg(launch.longitude)}: dashed rotated gridlines at ${di.toFixed(4)}° spacing tilted against the solid true graticule, the launch mapped by toRotated to rotated (${deg(rot.latitude)}, ${deg(rot.longitude)}), fractional cell (${iFrac.toFixed(2)}, ${jFrac.toFixed(2)}), nearest gridpoint (i ${iIndex}, j ${jIndex}) = storage index ${nearest.index}, with the ${nearest.distanceKm.toFixed(3)} km residual drawn in a magnified inset.`,
     caption:
-      "Every number is computed at figure-generation time from the committed HRDPS continental fixture through the built package: parseGrid for the pole and spacing, toRotated for the inverse, nearestGridpoint for the index and distance. The globe is schematic; the pole, domain, gridlines, index, and residual are the fixture's real values.",
+      "Pole coordinates, grid spacing, indices, and residual distance are decoded directly from a real HRDPS continental GRIB2 message; the globe projection is schematic.",
     units: "coordinates degrees · grid spacing degrees (rotated frame) · residual km and m",
     bodyWidth,
     bodyHeight: ledgerTop + ledger.height,
@@ -739,7 +738,7 @@ async function composeContractAnatomy(ctx) {
     },
     {
       path: "site",
-      role: "Sample provenance: identity, coordinates, the model's own terrain (modelElevationM), and the optional timezone echo. No launch elevation: the launch is supplied at render time, not stored in the document.",
+      role: "Site identity, coordinates, model terrain (modelElevationM), and optional timezone. Launch elevation is supplied at render time.",
       json: show(profile.site),
     },
     ...(profile.semantics
@@ -753,7 +752,7 @@ async function composeContractAnatomy(ctx) {
       : []),
     {
       path: `hours[${hourIndex}].surface`,
-      role: `One of ${profile.hours.length} chronological UTC hours, the peak-W* hour here. Optional capability fields are absent, never zero.`,
+      role: `One of ${profile.hours.length} UTC hours (peak w*). Optional capability fields are omitted rather than set to zero.`,
       json: show({ validAt: hour.validAt, surface: hour.surface }),
     },
     {
@@ -817,12 +816,12 @@ async function composeContractAnatomy(ctx) {
 
   return frame({
     id: "contract-anatomy",
-    title: "A profile document, block by block",
+    title: "Profile document structure",
     lesson:
-      "One document carries its own contract version, publication identity, site context, semantics, and every forecast hour.",
+      "Each site profile is self-describing, pairing schemaVersion, publication identity, site metadata, semantics, and hourly atmospheric profiles.",
     description:
-      "Excerpts of a real teaching profile: the schemaVersion and model identity, the run block, the sample-provenance site block with its timezone echo, the semantics tag, and the peak-W* hour's surface, first level, and derived blocks, quoted verbatim from the committed document.",
-    caption: `Every fragment is stringified from the parsed committed profile at figure-generation time: these are the document's actual published values. The excerpted hour is hours[${hourIndex}] of ${profile.hours.length}; each hour repeats the surface/levels/derived shape.`,
+      "Excerpts of a sample profile: schemaVersion and model identity, the run block, the site block with its timezone, semantics, and the peak-w* hour's surface, first level, and derived blocks.",
+    caption: `Sample excerpts from hours[${hourIndex}] of ${profile.hours.length}; every hour repeats the surface, levels, and derived structure.`,
     units: "heights m MSL · temperatures °C · wind m/s · pressure Pa",
     bodyWidth: codeX + codeWidth,
     bodyHeight: y - 14,
@@ -918,11 +917,11 @@ async function composeDeriveSinkRate(ctx) {
 
   return frame({
     id: "derive-sink-rate",
-    title: "One document, a second sink rate: no republication",
+    title: "Projecting usable lift by sink rate",
     lesson:
-      "usableLiftTopM(inputs, sinkRateMps) projects the published inputs for another glider without replacing the stored default.",
-    description: `A teaching Meteogram whose solid usable-lift line is the pipeline's stored 1.0 m/s series, overlaid with a dashed line recomputed at ${SINK_RATE_MS} m/s sink by the package's usableLiftTopM. At the peak hour the projection reaches ${localeRound(peak.altitudeM)} m against the published ${peak.publishedM === null ? "null" : localeRound(peak.publishedM)} m.`,
-    caption: `The dashed series is computed at figure-generation time from the document's own published inputs (model elevation, boundary-layer top, W*, cloud base, level heights). Recomputed at the default 1.0 m/s, the same function reproduces the stored series within ${maxParityDelta.toFixed(1)} m of the contract-rounded published values.`,
+      "usableLiftTopM(inputs, sinkRateMps) recomputes the lift ceiling for another glider sink rate without modifying the stored 1.0 m/s series.",
+    description: `A Meteogram whose solid usable-lift line is the stored 1.0 m/s series, overlaid with a dashed line recomputed at ${SINK_RATE_MS} m/s sink by usableLiftTopM. At the peak hour the projection reaches ${localeRound(peak.altitudeM)} m against the published ${peak.publishedM === null ? "null" : localeRound(peak.publishedM)} m.`,
+    caption: `Recomputed from the profile's published inputs (model elevation, boundary-layer top, w*, cloud base, and level heights). At 1.0 m/s, the same function matches the stored values within ${maxParityDelta.toFixed(1)} m.`,
     units: "heights m MSL · sink rate m/s · time UTC",
     bodyWidth: scene.width,
     bodyHeight: legendTop + (legendLines.length - 1) * 17 + 6,
@@ -1022,12 +1021,12 @@ async function composeAnalyzeFindings(ctx) {
 
   return frame({
     id: "analyze-findings",
-    title: "Findings, drawn on the document they cite",
+    title: "Analysis findings mapped to source hours",
     lesson:
-      "Each finding carries the thresholds that produced it and the instants it cites, so it can be drawn back onto its source hours.",
-    description: `A teaching Meteogram with the thermalWindow finding computed by analyzeForecast overlaid as a highlighted band from ${localTime(window.start.local)} to ${localTime(window.end.local)}, and the day's other findings listed with their evidence values.`,
-    caption: `The band and every number below are computed at figure-generation time by analyzeForecast on this committed profile with the default thresholds (W* at least ${window.thresholds.wstarMinMps} m/s, depth at least ${window.thresholds.depthMinM} m above launch). Nothing in this figure is hand-written.`,
-    units: "time UTC · heights m MSL · W* m/s",
+      "Each finding includes its thresholds and cited hours so applications can overlay results directly onto the source Meteogram.",
+    description: `A Meteogram with the thermalWindow finding from analyzeForecast overlaid from ${localTime(window.start.local)} to ${localTime(window.end.local)}, and companion findings listed below with their evidence values.`,
+    caption: `Produced by analyzeForecast with default thresholds (w* at least ${window.thresholds.wstarMinMps} m/s and depth at least ${window.thresholds.depthMinM} m above launch).`,
+    units: "time UTC · heights m MSL · w* m/s",
     bodyWidth: scene.width,
     bodyHeight: scene.height + 16 + ledger.height,
     body,
@@ -1115,18 +1114,18 @@ async function composeCompareAgreement(ctx) {
     {
       term: "windowAgreement",
       text:
-        `${agreement.windows.length} of ${agreement.voters} voters report a window` +
+        `${agreement.windows.length} of ${agreement.voters} models report a window` +
         `${agreement.unanimous ? " · unanimous" : ""}; start spread ` +
-        `${JSON.stringify(agreement.timing.startSpreadHours)} (clipped edges abstain)`,
+        `${JSON.stringify(agreement.timing.startSpreadHours)} (clipped edges excluded)`,
     },
     ...(heightSpread
       ? [
           {
             term: "heightSpread",
             text:
-              `${heightSpread.spreadM} m between peaks the models place ` +
+              `${heightSpread.spreadM} m between peaks placed ` +
               `${heightSpread.peaks.map((entry) => `at ${localTime(entry.at.local)}`).join(" and ")}` +
-              ": the same height, two hours apart, stated without a consensus",
+              " — identical peak height, two hours apart, without averaging",
           },
         ]
       : []),
@@ -1135,12 +1134,12 @@ async function composeCompareAgreement(ctx) {
 
   return frame({
     id: "compare-agreement",
-    title: "Two models, one verdict, evidence attached",
+    title: "Comparing two shifted model profiles",
     lesson: meta.lesson,
-    description: `Two controlled profiles with the same daytime development at different hours, rendered one above the other, with the windowAgreement finding compareForecasts computed from them: ${agreement.voters} voters, unanimous ${String(agreement.unanimous)}.`,
+    description: `Two profiles with matching daytime development shifted two hours apart, rendered vertically with the windowAgreement finding from compareForecasts (${agreement.voters} models, unanimous ${String(agreement.unanimous)}).`,
     caption:
-      "Charts and verdict are computed at figure-generation time from the committed comparison pair (re-slugged so each document keeps its own analysis). An edge clipped by a document's horizon reads as \"open since at least\" and stays out of the timing spread, which is why this pair's start spread is reported as null rather than a number no model stated.",
-    units: "time UTC · heights m MSL · W* m/s",
+      "When a window is already open at the first forecast hour, its clipped start edge is excluded from the timing envelope, leaving startSpreadHours null.",
+    units: "time UTC · heights m MSL · w* m/s",
     bodyWidth,
     bodyHeight: panelsHeight + 18 + ledger.height,
     body: `${panelMarkup}\n  ${ledger.markup}`,
@@ -1167,14 +1166,14 @@ async function composeFirstMeteogram(ctx) {
 
   return frame({
     id: "first-meteogram",
-    title: "The chart and key this page's code produces",
+    title: "Rendered Meteogram and derived key",
     lesson: meta.lesson,
     description:
-      "A complete teaching Meteogram and the key derived from its final scene, built with the same calls as the page's example and drawn at the docs column's width.",
+      "A complete Meteogram and the matching key generated from its final scene, produced by the example code on this page.",
     caption:
-      "Rendered by the released package: validate, build a scene, serialize the chart, then derive the key from that final scene. Swap the committed teaching profile for your published one and the code below is the whole program.",
+      "Validate the profile, build the scene, render the Meteogram SVG, and derive the matching key from that scene. Replace the sample URL with your published profile to run against live data.",
     units:
-      "altitude m and ft · wind km/h · temperature °C · pressure kPa · precipitation mm/h · w* m/s",
+      "altitude m MSL and ft · wind km/h · temperature °C · pressure kPa · precipitation mm/h · w* m/s",
     bodyWidth: Math.max(scene.width, key.width),
     bodyHeight: keyTop + key.height,
     body,
@@ -1220,7 +1219,7 @@ async function composeSceneAnatomy(ctx) {
       name: "Altitude axes",
       source: "scene.axes.altitude · scene.axes.pressureAltitude",
       detail:
-        "each tick carries y, labelMetres, and labelFeet; pressure ticks carry median level heights",
+        "each tick holds y, labelMetres, and labelFeet; pressure ticks hold median level heights",
     },
     {
       n: 3,
@@ -1279,14 +1278,14 @@ async function composeSceneAnatomy(ctx) {
 
   return frame({
     id: "scene-anatomy",
-    title: "One scene graph, mapped onto its own pixels",
+    title: "Meteogram scene regions",
     lesson:
-      "buildMeteogramScene returns pure data; every region of the rendered chart is a named collection on that data.",
+      "buildMeteogramScene returns plain structured geometry where every visual region maps to a named collection on the scene object.",
     description:
-      "A rendered teaching Meteogram with outlined regions naming the MeteogramScene collections that draw them: the time–height plot (fields, series, barbs, markers), the altitude axes, the hour-label and surface-temperature row, the metric strips, the launch line, and the selected-hour column.",
+      "A rendered Meteogram with outlined regions naming the MeteogramScene collections that produce them: the time–height plot (fields, series, barbs, markers), altitude axes, hour labels and surface row, metric strips, launch line, and selected-hour column.",
     caption:
-      "Region boxes are positioned from this scene's own scales and strip geometry at figure-generation time: scene.scales places the plot, each MetricStrip carries its top and height, and the launch line and selected hour are scene fields, not renderer guesses. The launch itself is a render input (MeteogramOptions.launch, supplied at render time); the document carries none.",
-    units: "scene px · altitude m and ft · time UTC",
+      "Each dashed box is positioned from scene.scales and strip coordinates. Launch altitude comes from MeteogramOptions.launch at render time rather than from the forecast document.",
+    units: "scene px · altitude m MSL and ft · time UTC",
     bodyWidth: scene.width,
     bodyHeight: scene.height + 16 + legend.height,
     body,
@@ -1355,12 +1354,12 @@ async function composeInspectorSelection(ctx) {
 
   return frame({
     id: "inspector-selection",
-    title: "A selection the scene resolved and the serializer drew",
+    title: "Resolved selection on a Meteogram",
     lesson:
-      "Pass selection to buildMeteogramScene and the reference render marks it: the inspector and the pixels share one authority.",
-    description: `A rendered teaching Meteogram whose build received selection: { hourIndex: ${selection.hourIndex}, altitudeM: ${Math.round(target?.altitudeM ?? 0)} }. The serializer drew the tinted selection column with its centre hairline, and a ring on the drawn wind barb the requested altitude snapped to. The scene's own computed best-hour highlight is visible on a different column.`,
-    caption: `scene.selection resolved the ring to the drawn barb at ${Math.round(selection.barb?.altitudeM ?? 0)} m, the nearest DRAWN barb to the request, the same answer nearestDrawnBarb gives. The paler highlight at hour ${scene.selectedHourIndex} is scene.selectedHourIndex, the computed peak-W* column: the two marks are different facts.`,
-    units: "scene px · altitude m",
+      "Passing selection into buildMeteogramScene keeps the rendered selection column, hairline, and barb ring aligned with hit-testing queries.",
+    description: `A rendered Meteogram built with selection: { hourIndex: ${selection.hourIndex}, altitudeM: ${Math.round(target?.altitudeM ?? 0)} }. The serializer draws the tinted selection column, centre hairline, and a ring on the snapped wind barb alongside the scene's peak-w* highlight.`,
+    caption: `scene.selection snaps the ring to the nearest drawn barb at ${Math.round(selection.barb?.altitudeM ?? 0)} m, matching nearestDrawnBarb. The separate pale highlight marks scene.selectedHourIndex (peak w*).`,
+    units: "scene px · altitude m MSL",
     bodyWidth: scene.width,
     bodyHeight: scene.height + 16 + legend.height,
     body,
@@ -1458,14 +1457,14 @@ async function composeTokenContrast(ctx) {
 
   return frame({
     id: "token-contrast",
-    title: "Same scene, same bytes: two token sets",
+    title: "Theming a Meteogram with CSS tokens",
     lesson:
-      "Palette is not scene data: a downstream look is CSS custom properties on an ancestor, never a forked serializer.",
+      "Visual theme stays separate from scene geometry: override --meteo-gram-* custom properties on an ancestor without forking the serializer.",
     description:
-      "The same teaching Meteogram rendered twice from one scene. The upper panel uses the package's default tokens; the lower panel resolves the same markup with surface, ink, temperature, and halo tokens overridden to a dark club palette. The scene geometry of both panels is identical.",
+      "The same Meteogram rendered twice from one scene. The upper panel uses package default tokens; the lower panel overrides surface, ink, temperature, and halo tokens to a dark palette with identical geometry.",
     caption:
-      "Both panels serialize the same DEFAULT_STYLESHEET; the lower panel only swaps the resolved values of --meteo-gram-surface, --meteo-gram-strip-bg, --meteo-gram-ink, --meteo-gram-ink-soft, --meteo-gram-ink-mute, --meteo-gram-rule, --meteo-gram-temp, --meteo-gram-halo, and --meteo-gram-halo-barb: the ancestor-override path the page documents. In this committed plate each panel is pinned to its resolved values, so the demonstration itself never restyles with the page around it.",
-    units: "altitude m and ft · time UTC",
+      "Both panels share identical SVG geometry and DEFAULT_STYLESHEET; only the --meteo-gram-* custom properties for surface, ink, rule, temperature, and halos differ between light and dark themes.",
+    units: "altitude m MSL and ft · time UTC",
     bodyWidth: panelWidth,
     bodyHeight: panelHeight * 2 + gap,
     body,
@@ -1573,13 +1572,13 @@ async function composeTokenReference(ctx) {
 
   return frame({
     id: "token-reference",
-    title: "Every default, read from the package",
+    title: "Default tokens and overlay settings",
     lesson:
-      "Token keys omit the CSS prefix: surface maps to --meteo-gram-surface, stable to --meteo-gram-stab-stable.",
-    description: `The package's exported defaults rendered as swatches and values: the ${stability.length}-class stability ramp, all ${tokens.length} renderer tokens, the CAPE class thresholds, and which of the ${overlaysOn.length + overlaysOff.length} overlays default on.`,
+      "Token keys omit the CSS prefix: surface maps to --meteo-gram-surface, and stable maps to --meteo-gram-stab-stable.",
+    description: `Exported package defaults rendered as swatches and values: the ${stability.length}-class stability ramp, all ${tokens.length} renderer tokens, CAPE class thresholds, and default overlay states.`,
     caption:
-      "Rendered at figure-generation time from TOKEN_DEFAULTS, STABILITY_TOKEN_DEFAULTS, DEFAULT_CAPE_CLASSES, and DEFAULT_OVERLAYS. A release that changes any default changes this figure with it.",
-    units: "colors hex · type sizes px · CAPE J/kg",
+      "Values come directly from TOKEN_DEFAULTS, STABILITY_TOKEN_DEFAULTS, DEFAULT_CAPE_CLASSES, and DEFAULT_OVERLAYS exported by @azohra/meteo.briefing/meteogram.",
+    units: "colours hex · type sizes px · CAPE J/kg",
     bodyWidth: width,
     bodyHeight: y,
     body: parts.join("\n  "),
@@ -1880,11 +1879,11 @@ async function composeRegionDecode(ctx) {
 
   return frame({
     id: "region-decode",
-    title: "Region-decode cost tracks codeblocks, not points",
-    lesson: `decodeJ2kRegion entropy-decodes only the codeblocks the requested points touch: 4 points on the ${samples.toLocaleString("en-CA")}-sample HRDPS continental field decode ${four.decoded} of ${total}.`,
-    description: `Three stacked panels. First, the ${width} × ${height} HRDPS continental field with the bench's 4 scattered sample points marked. Next, the codestream's tile buffer: all ${total} codeblocks drawn across ${levels} decomposition levels, with the ${four.decoded} codeblocks this 4-point decode actually entropy-decoded filled and hatched, clustering around each point's coefficient position in every subband. Below, the touched count as the same scatter grows: ${series.map((entry) => `${entry.count} point${entry.count === 1 ? "" : "s"} -> ${entry.decoded}`).join(", ")} of ${total} codeblocks; points ×${pointsFactor} costs only ×${Math.round(blocksFactor)} in codeblocks.`,
+    title: "Region decode codeblock cost",
+    lesson: `decodeJ2kRegion decodes only codeblocks touched by requested points: 4 points on a ${samples.toLocaleString("en-CA")}-sample HRDPS field decode ${four.decoded} of ${total}.`,
+    description: `Three stacked panels. First, the ${width} × ${height} HRDPS continental field with 4 scattered sample points marked. Next, the codestream's tile buffer showing all ${total} codeblocks across ${levels} decomposition levels, with the ${four.decoded} entropy-decoded blocks hatched around each point's subband neighbourhoods. Below, touched block counts as the scatter grows: ${series.map((entry) => `${entry.count} point${entry.count === 1 ? "" : "s"} -> ${entry.decoded}`).join(", ")} of ${total} codeblocks; multiplying points by ${pointsFactor} increases decoded codeblocks by ${Math.round(blocksFactor)}×.`,
     caption:
-      "Every count is computed at figure-generation time by calling decodeJ2kRegion on the JPEG 2000 codestream embedded in the committed fixture (grib/test/fixtures/hrdps-continental-tmp-2m.grib2), with the point scatter reproducing the committed bench's seed (j2k/test/region.test.ts). The highlighted blocks are the exact set whose bytes that decode read, verified equal to its reported codeblocksDecoded.",
+      "Measured with decodeJ2kRegion on a real HRDPS continental JPEG 2000 codestream; hatched cells mark the exact codeblocks entropy-decoded for the four sample points.",
     units: "codeblocks count · points count · samples count · coordinates gridpoints",
     bodyWidth: W,
     bodyHeight: cBottom + 28 + ledger.height,
@@ -1938,7 +1937,7 @@ async function composeAnalyzeEnvelope(ctx) {
     {
       label: "THE STATEMENTS",
       rows: [
-        { text: `findings: [ ${envelope.findings.length} findings, each carrying` },
+        { text: `findings: [ ${envelope.findings.length} findings, each with` },
         { text: "            its thresholds and cited evidence ]" },
         {
           text: `stepHours: ${envelope.stepHours} · hours: ${envelope.hours}`,
@@ -2032,7 +2031,7 @@ async function composeAnalyzeEnvelope(ctx) {
   const rightTop = cardHeight + 34;
   const right = [];
   right.push(
-    t(rightX, rightTop + 26, "COMPAREANALYSES VALIDATES, NEVER RECONSTRUCTS", {
+    t(rightX, rightTop + 26, "COMPAREANALYSES VALIDATION CHECKS", {
       font: DISPLAY,
       size: 18,
       weight: 800,
@@ -2046,7 +2045,7 @@ async function composeAnalyzeEnvelope(ctx) {
   right.push(`<g transform="translate(${rightX} ${rightTop + 62})">${list.markup}</g>`);
 
   const noteLines = wrapText(
-    "compareAnalyses options deliberately lack timeZone, launch, and thresholds: they come from the members and are validated, never supplied",
+    "compareAnalyses reads timeZone, launch, and thresholds from the members and validates consistency across them",
     cardW,
     { family: "ibm-plex-mono", weight: 400, size: 12 },
   );
@@ -2058,12 +2057,12 @@ async function composeAnalyzeEnvelope(ctx) {
 
   return frame({
     id: "analyze-envelope",
-    title: "The envelope re-enters compare without the profile",
+    title: "Serialized ForecastAnalysis validation",
     lesson:
-      "Everything a downstream comparison validates or states about a member rides the serialized ForecastAnalysis itself: analyze once at the edge, cache the envelope as JSON, and compare later without re-opening any profile.",
-    description: `The envelope analyzeForecast computed for the committed convective-cycle teaching profile, quoted field by field: vocabularyVersion ${envelope.vocabularyVersion}, member identity (model and run referenceTime), the site block with the launch the analysis ran against, the timezone and its source, and the required self-description: the fully resolved thresholds for ${Object.keys(envelope.thresholds).length} kinds, the precomputed deterministic flag, the coveredDays the hours actually touch, and extensions absent rather than empty. Beneath it, the six named validations compareAnalyses runs against those same fields: vocabulary-version skew, site and launch mismatch, timezone mismatch, thresholds deep-inequality, missing self-description, and duplicate member identity.`,
+      "ForecastAnalysis embeds the identity, thresholds, timezone, and flags that compareAnalyses validates, allowing cached analyses to compare without reopening raw profiles.",
+    description: `Serialized ForecastAnalysis fields from analyzeForecast: vocabularyVersion ${envelope.vocabularyVersion}, model and run referenceTime, site and launch altitude, timezone and source, resolved thresholds across ${Object.keys(envelope.thresholds).length} kinds, deterministic flag, coveredDays, and absent extensions. Beneath it, the six validation checks run by compareAnalyses: vocabulary version, site and launch, timezone, threshold equality, required self-description fields, and duplicate member identity.`,
     caption:
-      "The envelope card is not hand-written: every value is read from the envelope analyzeForecast returns for the committed teaching profile at figure-generation time, and the figure refuses to build if that envelope grows extensions. The list beneath it is the validation list the compare guide documents; each failure is a distinct, named error.",
+      "Fields shown come from analyzeForecast on a sample profile; each numbered check below throws a distinct named error on mismatch.",
     units: "no numeric scale · a document anatomy",
     bodyWidth: cardW,
     bodyHeight,
@@ -2082,12 +2081,12 @@ async function composeReliefPercentiles(ctx) {
     {
       chip: "A",
       slug: "test-hill",
-      heading: "A RISE, MID-SLOPE IN BIGGER TERRAIN",
+      heading: "LOCAL RISE IN LARGER TERRAIN",
     },
     {
       chip: "B",
       slug: "test-valley",
-      heading: "A VALLEY FLOOR AS THE RADIUS GROWS",
+      heading: "VALLEY FLOOR ACROSS RADII",
     },
   ].map((spec) => {
     const site = context.sites[spec.slug];
@@ -2212,16 +2211,11 @@ async function composeReliefPercentiles(ctx) {
     },
     {
       term: "the line",
-      text:
-        "THE launch elevation: the elevation block's measured pick (lidarbc here), the number " +
-        "consumers render the launch line with and read launch-relative analysis against",
+      text: "measured launch elevation (lidarbc here), used for the launch line and launch-relative analysis",
     },
     {
       term: "read together",
-      text:
-        "one radius is not a verdict: high at 1 km and low at 10 km is a foothill in front of " +
-        "bigger terrain; falling with radius, as on the valley floor, is terrain growing above " +
-        "the launch",
+      text: "compare radii side by side: high at 1 km and low at 10 km indicates a foothill beside taller terrain; falling across all radii indicates a valley floor",
     },
   ];
   const panelGap = 28;
@@ -2235,13 +2229,13 @@ async function composeReliefPercentiles(ctx) {
 
   return frame({
     id: "relief-percentiles",
-    title: "Relief discs read together",
+    title: "Terrain relief across radii",
     lesson:
-      "Each relief disc states its terrain span and the launch's percentile rank within it; the radii only mean something side by side: the same launch can be a local high point at 1 km and sit low in its 10 km terrain.",
+      "Compare relief percentiles across 1, 3, and 10 km discs: a local high point at 1 km can rank low within surrounding 10 km mountains.",
     description:
-      "Two panels of three relief discs each, read from the committed site-context sample, one above the other. Upper, test-hill: the launch pick sits at the 73rd percentile of the 1 km disc, the 60th at 3 km, and the 52nd at 10 km, a local rise settling toward mid-slope as bigger terrain enters the disc. Lower, test-valley: 60th at 1 km, 43rd at 3 km, and 12th at 10 km, a valley floor once the 10 km disc reaches the surrounding mountains. In every panel the dashed line is the elevation block's measured launch pick crossing all three min-to-max terrain bars.",
+      "Two panels of three relief discs each from the sample site-context document. Upper, test-hill: launch elevation ranks at the 73rd percentile at 1 km, 60th at 3 km, and 52nd at 10 km. Lower, test-valley: 60th at 1 km, 43rd at 3 km, and 12th at 10 km as surrounding mountains enter the disc. The dashed line marks the measured launch elevation across each min-to-max bar.",
     caption:
-      "Every number is read from the committed sample document (site/public/data-sample/site-context.json) at figure-generation time: bar ends are each disc's minM and maxM, chips are its percentile field, and the dashed line is the elevation pick. The percentile is a rank among the disc's terrain, not a linear position between the bar ends; the chips ride the launch line only because that is the elevation whose rank they state.",
+      "Bar spans show GLO-30 minM to maxM elevations from the sample site-context document; chips show each disc's percentile rank at the dashed launch elevation.",
     units: "elevations m MSL · disc radii km · percentile rank 0-100",
     bodyWidth: panelW,
     bodyHeight: panelsHeight + 14 + ledger.height,

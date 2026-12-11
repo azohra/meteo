@@ -98,6 +98,25 @@ describe("CompassFan", () => {
     );
     expect(judged.container.querySelector("path.meteo-wind-dial-ring-favorable")).not.toBeNull();
   });
+
+  it("omits any dangling station preposition in aria-label when rendered without a station", () => {
+    const { container } = render(<CompassFan samples={ring()} />);
+    const label = container.querySelector("svg")?.getAttribute("aria-label") ?? "";
+    expect(label).toMatch(/^Live wind compass: /);
+    expect(label).not.toContain("at :");
+
+    const named = render(
+      <CompassFan
+        station={okStation({
+          capabilities: { ...okStation().capabilities, live: true },
+          samples: ring(),
+        })}
+      />,
+    );
+    expect(named.container.querySelector("svg")?.getAttribute("aria-label")).toMatch(
+      /^Live wind compass at Test Station: /,
+    );
+  });
 });
 
 const blocks = (): RecentSummary[] => [
@@ -138,6 +157,24 @@ describe("RecentSummaries", () => {
     );
     const undeclared = render(<RecentSummaries station={okStation()} />);
     expect(undeclared.container.innerHTML).toBe("");
+  });
+
+  it("uses clean aria-labels with and without a station", () => {
+    const bare = render(<RecentSummaries summaries={blocks()} />);
+    expect(
+      bare.container.querySelector(".meteo-recent-summaries")?.getAttribute("aria-label"),
+    ).toBe("Recent wind summaries");
+    const named = render(
+      <RecentSummaries
+        station={okStation({
+          capabilities: { ...okStation().capabilities, recentSummaries: true },
+          recentSummaries: blocks(),
+        })}
+      />,
+    );
+    expect(
+      named.container.querySelector(".meteo-recent-summaries")?.getAttribute("aria-label"),
+    ).toBe("Recent wind summaries at Test Station");
   });
 });
 

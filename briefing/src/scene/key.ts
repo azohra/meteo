@@ -217,7 +217,7 @@ export function buildKeySpec(scene: MeteogramScene, options: KeySpecOptions = {}
       : null,
     stability: hasStability
       ? {
-          title: labels["stability-title"] ?? "LAPSE RATE",
+          title: labels["stability-title"] ?? "Lapse rate",
           classes: STABILITY_CLASSES.map((entry) => ({
             className: entry.className,
             maxLapse: entry.maxLapse,
@@ -233,7 +233,7 @@ export function buildKeySpec(scene: MeteogramScene, options: KeySpecOptions = {}
     smokeHaze: hasSmokeHaze
       ? {
           id: "meteo-gram-smoke-cell",
-          label: labels["meteo-gram-smoke-cell"] ?? "Smoke haze — tint deepens with optical depth",
+          label: labels["meteo-gram-smoke-cell"] ?? "Smoke haze (darker with higher optical depth)",
         }
       : null,
     smokeAdjusted: scene.smokeAdjustment
@@ -249,7 +249,7 @@ export function buildKeySpec(scene: MeteogramScene, options: KeySpecOptions = {}
           id: "meteo-gram-dim-cell",
           label:
             labels["meteo-gram-dim-cell"] ??
-            "Measured dimming — shadow deepens as the sky under-delivers",
+            "Measured dimming (darker where observed sunlight falls below clear-sky)",
         }
       : null,
     windWindow:

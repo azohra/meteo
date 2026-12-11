@@ -11,7 +11,7 @@ these instead:
   weather stations, with client, server, React, and custom-element
   bindings.
 
-## What lives here
+## Contents
 
 Every export here is a deliberate part of the API. Code doesn't move into
 `core` only to shorten an import. The package contains:
@@ -19,7 +19,7 @@ Every export here is a deliberate part of the API. Code doesn't move into
 - Units: the platform's unit names and conversions (`units.ts`)
 - Angles: angle math and compass conventions (`angles.ts`)
 - Wind: the platform's one wind sign convention (`wind.ts`)
-- Schema primitives: shared zod building blocks (`schema.ts`)
+- Schema primitives: shared Zod building blocks (`schema.ts`)
 - Failures: the upstream-failure vocabulary (`failures.ts`)
 - Schema artifacts: the code that renders each capability's JSON Schema
   artifacts (`schema-artifacts.ts`)

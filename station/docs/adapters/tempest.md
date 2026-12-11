@@ -3,103 +3,78 @@ title: Tempest
 description: "The WeatherFlow Tempest adapter: station id and access token, the REST observation endpoint, the token-free cache key, and the conditions block it validates."
 ---
 
-The WeatherFlow Tempest is a consumer all-in-one weather station that
-reports through the vendor's cloud. The adapter reads WeatherFlow's REST
-observation endpoint and normalizes the latest observation into a
-[wire document](/docs/station/wire-contract/).
+The WeatherFlow Tempest reports through WeatherFlow's cloud. This adapter
+reads WeatherFlow's REST observation endpoint and normalizes the latest
+observation into a [wire document](/docs/station/wire-contract/).
 
 ## Configuration
 
-`vendor: "tempest"` selects this adapter. The entry is validated by
-`tempestStationConfigSchema`, exported from `@azohra/meteo.station/server`.
+`vendor: "tempest"` selects this adapter (`tempestStationConfigSchema` on
+`@azohra/meteo.station/server`). Alongside the
+[shared station fields](/docs/station/adapters/#shared-station-fields), it
+takes:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string, required | Your feed-local station id, the value `?station=` and `primaryStationId` name. |
-| `name` | string, required | The display name carried on the wire. |
-| `stationId` | positive integer, required | The WeatherFlow station id, which is the number in `tempestwx.com/station/<id>`. |
-| `token` | string, required | A WeatherFlow personal access token, created in the Tempest app or at tempestwx.com. Sent as the `token` query parameter. |
-| `latitude`, `longitude`, `elevationM` | numbers, optional | Position claims used only as fallbacks. When the observation payload carries elevation, latitude, or longitude, the payload's values win. |
-| `timeZone` | IANA zone, optional | Carried on the wire for display. Observations are epoch-stamped, so parsing does not need it. |
-| `pageUrl` | http(s) URL, optional | Overrides the default `https://tempestwx.com/station/<stationId>`. |
+| `stationId` | positive integer, required | Numeric station id from `tempestwx.com/station/<id>`. Sets the default `pageUrl` (`https://tempestwx.com/station/<stationId>`). |
+| `token` | string, required | WeatherFlow personal access token (created in the Tempest app or at tempestwx.com), sent as the `token` query parameter. |
+
+Configured `latitude`, `longitude`, and `elevationM` act as fallbacks when
+omitted from the payload; payload coordinates take precedence. Observations
+are epoch-stamped, so `timeZone` is used for display only.
+
+Pass the entry in `stations` to `createStationFeedHandler` (see
+[Getting started](/docs/station/getting-started/)):
+
+```ts
+import type { StationConfigInput } from "@azohra/meteo.station/server";
+
+export const meadow: StationConfigInput = {
+  vendor: "tempest",
+  id: "meadow",
+  name: "Ridge Meadow",
+  stationId: 12345,
+  token: process.env.TEMPEST_TOKEN!, // WeatherFlow personal access token
+};
+```
 
 ## Capabilities
 
-`{ gustLull: true, temperature: true, conditions: true, history: false }`.
-`live` and `battery` are undeclared. On the wire, an undeclared capability
-key reads as false
-([evolution rules](/docs/station/wire-contract/#evolution-rules)).
+`{ gustLull: true, temperature: true, conditions: true, history: false }`
+(`live`, `battery`, and `recentSummaries` are undeclared and read as `false`
+per [evolution rules](/docs/station/wire-contract/#evolution-rules)).
 
-The hardware carries the full sensor suite, so gust/lull, temperature, and
-the extended conditions block are always declared. History is declared
-`false` because the REST observations endpoint serves only the latest
-observation. The adapter reports only what this endpoint carries, so
-`history` is null on every document. `samplingWindowSeconds` and
-`recommendedPollSeconds` are both 60.
-
-[What your hardware shows](/docs/station/what-your-hardware-shows/) maps
-these declarations to your page's surfaces.
-
-The wire contract's `conditions` block is
-[WeatherFlow-shaped](/docs/station/wire-contract/#semantics), and this
-adapter is the one that fills every field of it.
+Tempest populates every field of the WeatherFlow-shaped `conditions` block
+([wire semantics](/docs/station/wire-contract/#semantics)). Because the REST
+observations endpoint returns only the latest observation, `history` is
+`false` and `history` is always `null`. `samplingWindowSeconds` and
+`recommendedPollSeconds` are both 60. See
+[What your hardware shows](/docs/station/what-your-hardware-shows/) for how
+each capability affects rendered components.
 
 ## Endpoint and the token-free cache key
 
-`GET https://swd.weatherflow.com/swd/rest/observations/station/<stationId>?token=…`.
-The `observationsUrl` direct-adapter option overrides the base URL, for
-tests and proxies.
+`GET https://swd.weatherflow.com/swd/rest/observations/station/<stationId>?token=…`
+(override the base URL with the `observationsUrl` direct-adapter option for
+tests and proxies).
 
-Responses cache for 60 seconds under the key `tempest/<stationId>`. The
-token is left out of the key so the credential does not land in a shared
-cache. Multi-tenant hosts should read
+Responses cache for 60 s under `tempest/<stationId>`, omitting the token so
+credentials never enter shared caches. Multi-tenant hosts should review
 [the cache trust model](/docs/station/adapters/#the-cache-trust-model).
 
 ## What the adapter guards
 
-- The response's `station_id` must match the configured station. A
-  response for another station throws rather than serving someone else's
-  wind.
-- The first `obs` entry is the observation. A response without one throws.
-- Wind speeds are validated as plausible m/s (0–140), since the vendor's
-  units are already SI. Direction is validated 0–360 and normalized, and a
-  calm reading carries a null direction. `wind_lull` is nullable.
-- `precip` arrives as mm/min and is converted (×60) to
-  `precipitationRateMmPerHour`.
-- The lightning last-strike epoch becomes an ISO instant. Strike distance
-  (km) and the one-hour strike count must be non-negative, and the count
-  must be an integer.
-- `relative_humidity` must be 0–100 and `sea_level_pressure` positive.
-  Solar radiation and UV must be non-negative. `pressure_trend` must be one
-  of `falling`, `rising`, `steady`, `unknown`.
-- Latitude and longitude from the payload are range-checked. A longitude of
-  exactly 180 normalizes to −180.
-- Every conditions field is nullable. A null from the vendor travels as
-  null rather than zero.
-
-## Setup
-
-```ts
-import { createStationFeedHandler } from "@azohra/meteo.station/server";
-
-const handler = createStationFeedHandler({
-  stations: [
-    {
-      vendor: "tempest",
-      id: "meadow",
-      name: "Ridge Meadow",
-      stationId: 12345,
-      token: process.env.TEMPEST_TOKEN!, // a WeatherFlow personal access token
-    },
-  ],
-});
-
-export default { fetch: handler };
-```
-
-## Where next
-
-To render the station, [getting started § 2](/docs/station/getting-started/) mounts the
-card against your feed, in [React](/docs/station/react/) or as
-[custom elements](/docs/station/elements/), and
-[theming](/docs/station/theming/) matches it to your site.
+- **Identity and presence:** `station_id` must match the configured
+  `stationId`, and `obs[0]` must be present.
+- **Wind:** Speeds arrive in m/s and are validated within 0–140 m/s
+  (`wind_lull` is nullable); direction is validated 0–360° and normalized
+  (null when calm).
+- **Precipitation and lightning:** `precip` (mm/min) converts by ×60 to
+  `precipitationRateMmPerHour`. The last-strike epoch converts to ISO 8601;
+  strike distance (km) and one-hour strike count must be non-negative (count
+  as an integer).
+- **Air and position:** `relative_humidity` must be 0–100,
+  `sea_level_pressure` positive, solar radiation and UV non-negative, and
+  `pressure_trend` one of `falling`, `rising`, `steady`, or `unknown`.
+  Payload coordinates are range-checked, normalizing longitude `180` to
+  `−180`. Nullable vendor fields stay `null` on the wire.

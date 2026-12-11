@@ -39,10 +39,12 @@ export function recentSummariesScene(input: {
       el("dd", undefined, value),
     );
 
+  const stationName = station?.name?.trim() ?? "";
+
   return el(
     "div",
     {
-      "aria-label": words.aria.recentSummaries(station?.name ?? ""),
+      "aria-label": words.aria.recentSummaries(stationName),
       class: RECENT_SUMMARIES_CLASS,
     },
     source.map((block) => {

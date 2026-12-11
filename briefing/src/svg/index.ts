@@ -836,7 +836,7 @@ export function renderKeySvg(spec: KeySpec, options: RenderMeteogramSvgOptions =
     spec.ramps.length > 0
       ? `shading ramps for ${spec.ramps.map((ramp) => ramp.label).join("; ")}`
       : null,
-    spec.stability ? "and the lapse-rate stability ramp" : null,
+    spec.stability ? "lapse-rate stability ramp" : null,
   ].filter((part): part is string => part !== null);
   return el(
     "svg",
@@ -844,7 +844,7 @@ export function renderKeySvg(spec: KeySpec, options: RenderMeteogramSvgOptions =
       xmlns: "http://www.w3.org/2000/svg",
       viewBox: `0 0 ${short(width)} ${short(height)}`,
       role: "img",
-      "aria-label": `Meteogram key: ${ariaParts.join(" ") || "empty"}.`,
+      "aria-label": `Meteogram key: ${ariaParts.join("; ") || "empty"}.`,
       class: "meteo-gram meteo-gram-key",
     },
     `\n${body.join("\n")}\n`,

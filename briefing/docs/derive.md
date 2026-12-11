@@ -1,36 +1,28 @@
 ---
 title: Pure derivations
-description: Compute quantities from a published document, group hours into local days, project documents, and align models by valid time.
+description: Compute quantities from published documents, group hours into local days, project documents, and align models by valid time.
 ---
 
-`@azohra/meteo.briefing/derive` holds the calculations that depend only on
-published documents. It covers moisture conversions, vector wind, lapse
-and stability, the parcel ascent and its thermal index, shear, the B/S
-ratio, local-day grouping, projection, valid-time alignment, units, run
-freshness, usable lift at a chosen sink rate, the smoke correction,
-measured irradiance, and sunrise and sunset instants. Display smoothing
-lives elsewhere, in `smooth121` from `@azohra/meteo.briefing/meteogram`.
+`@azohra/meteo.briefing/derive` holds pure calculations over published
+documents — moisture, vector wind, lapse and stability, parcel ascent, shear,
+local-day grouping, projection, valid-time alignment, run freshness, smoke
+transmittance, measured irradiance, and solar events. Display smoothing lives
+in `smooth121` (`@azohra/meteo.briefing/meteogram`), while derivations needing
+raw model fields live in the forecast engine
+([ownership split](/docs/#who-owns-each-value)).
 
-This subpath does not repeat the engine's stored derivations. Those are
-the values that need raw model inputs, so the engine computes them and
-writes them into the published document. The
-[project overview](/docs/#who-owns-each-value) sets out the split.
+For usable lift, `usableLiftTopM(inputs, sinkRateMps)` is the single shared
+implementation: the engine stores its output at `1.0` m/s, and consumers can
+recompute it for other sink rates on deterministic profiles. The scene does not
+recompute usable lift on ensembles because p50 recomputation does not equal
+per-member percentiles.
 
-Usable lift is the clearest example of the split.
-`usableLiftTopM(inputs, sinkRateMps)` is the only implementation. The
-forecast engine imports this function and stores its result at a fixed
-sink rate of `1.0` m/s. Projecting the published inputs for another sink
-rate therefore runs the same arithmetic as the stored value, and at
-`1.0` m/s it reproduces the engine's parity fixture exactly. The scene
-does not apply this p50 recomputation to ensembles, because it would not
-equal a per-member derivation aggregated to percentiles.
-
-![A Meteogram with the engine's stored usable-lift line at 1.0 m/s sink and a dashed line recomputed at 2 m/s sink from the document's own published inputs.](figures/derive-sink-rate.svg)
+![A Meteogram with the engine's stored usable-lift line at 1.0 m/s sink and a dashed line recomputed at 2 m/s sink from the document's published inputs.](figures/derive-sink-rate.svg)
 
 ## Deterministic and ensemble inputs
 
-Derivation functions take numbers. For an ensemble value, select a
-percentile first:
+Derivation functions accept plain numbers. Narrow ensemble values with `p50`
+(or another percentile selector) and check for `null` on full dropout:
 
 ```ts title="median-lapse.ts"
 import type { SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -55,35 +47,17 @@ export function firstStability(profile: SiteForecast): string | null {
 }
 ```
 
-`p50` returns `null` when every ensemble member dropped out, so check the
-selected value before passing it on.
+## Parcel buoyancy and thermal index
 
-## Lift one parcel for buoyancy
+`parcelAscent(surface, levels)` lifts a surface parcel dry-adiabatically to its
+lifting condensation level (`lclM`, or `null` if unsaturated below the top
+level) and moist pseudo-adiabatically above, reporting virtual-temperature
+`buoyancyC` at each published level without resampling. Optional
+`entrainmentPerM` (default `0`, undiluted) applies bulk fractional entrainment.
 
-`parcelAscent(surface, levels)` lifts the hour's surface parcel through
-the published levels. The parcel rises dry adiabatically below the
-lifting condensation level and moist pseudo-adiabatically above it.
-Buoyancy is read in virtual temperature, so water vapour counts toward
-density in both the parcel and the environment.
-
-Each sample pairs the parcel and environment temperatures with their
-virtual counterparts and gives `buoyancyC`, the parcel minus the
-environment, which is positive while the parcel is buoyant. `lclM` is the
-ascent's own condensation height. It is null when the column does not
-saturate below its highest published level. Samples come out at exactly
-the published levels, in published order, with no resampling.
-
-The optional `entrainmentPerM` is a trial parameter that the caller can
-change. It is a bulk fractional entrainment rate that mixes the rising
-parcel toward the environment. The default is `0`, an undiluted parcel.
-
-The thermal index is the same ascent in the RASP sign convention.
-`thermalIndexC` and `thermalIndexProfile` return `buoyancyC` negated, so
-the index is negative while thermals still reach a level and crosses
-zero where they stop. There is only one buoyancy quantity, and the
-Meteogram's `thermalIndex` field draws it. Dew points are optional on the
-thermal-index functions. Without them the column is treated as fully
-dry, which reproduces the plain dry-adiabatic comparison.
+`thermalIndexC` and `thermalIndexProfile` negate `buoyancyC` into the RASP sign
+convention (negative while thermals climb) and treat missing dew points as dry
+ascent.
 
 ```ts title="parcel-buoyancy.ts"
 import type { SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -112,25 +86,20 @@ export function firstHourAscent(profile: SiteForecast) {
 }
 ```
 
-## Choose shear for the terrain
+## Shear and B/S ratio
 
-`surfaceToBoundaryLayerShearMps` subtracts the surface wind vector from
-the wind vector at the boundary-layer top. This assumes both vectors
-sample one air mass. In a mountain valley, thermally driven surface flow
-can run beneath separate flow aloft, which makes the ratio low even on a
-deeply convective day.
+`surfaceToBoundaryLayerShearMps` computes vector wind difference between 10 m
+and boundary-layer top; `buoyancyShearRatio` returns `Infinity` when buoyancy
+exists with zero shear and `null` when both are zero. In mountain valleys,
+decoupled valley winds make B/S read artificially low — prefer height-resolved
+`windShear` instead ([valley B/S case study](/logbook/bs-ratio-valley/)).
 
-`buoyancyShearRatio` returns `Infinity` when there is buoyancy but no
-shear, and `null` when both are zero. When terrain separates the surface
-circulation from the winds aloft, use the height-resolved `windShear`
-field instead. The [valley B/S case study](/logbook/bs-ratio-valley/)
-records a measured case.
+## Local days
 
-## Window in the site's timezone
-
-Profiles publish every forecast hour in UTC. An older document may lack
-the optional [`site.timeZone` echo](/docs/briefing/profile-document/#run-site-and-semantics),
-so callers still need an explicit fallback.
+Pass `profile.site.timeZone` (or a caller fallback for older profiles; see
+[Site timezone propagation](/docs/briefing/contract/#site-timezone-propagation))
+to `meteogramDisplayHours` and `groupByLocalDay`, then pass each day's `hours`
+directly to `buildMeteogramScene`:
 
 ```ts title="local-days.ts"
 import type { SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -145,32 +114,20 @@ export function displayDays(profile: SiteForecast, olderProfileTimeZone?: string
 }
 ```
 
-`groupByLocalDay` and `meteogramDisplayHours` are tested across timezones,
-custom bounds, short days, and empty input. You can pass a returned day's
-`hours` straight to `buildMeteogramScene`.
-
 ## Sunrise and sunset
 
-`solarEventsForDate(dateKey, latitude, longitude)` returns a day's
-sunrise and sunset as UTC instants, using the NOAA formulation at the
-official zenith of 90.833°. It returns null for polar day and night, an
-invalid key, or out-of-range coordinates.
+`solarEventsForDate(dateKey, latitude, longitude)` returns UTC sunrise and
+sunset instants (NOAA formulation, 90.833° zenith), or `null` for polar
+day/night or invalid inputs. Because `YYYY-MM-DD` keys anchor on longitude
+rather than civil timezone, results shift by one day only in UTC+13 / UTC+14
+zones at western longitudes. See
+[Time cursors](/docs/briefing/wire-an-inspector/#time-cursors) for rendering
+solar marks on a Meteogram.
 
-It takes the `YYYY-MM-DD` keys that `localDateKey` produces and anchors
-them on longitude instead of civil time. The result is correct wherever
-the civil date matches the longitudinal solar date. It is a full day off
-only where the date line separates the two, in UTC+13 and UTC+14 zones at
-western longitudes. The package returns the instants, and the
-[inspector recipe's time-cursor step](/docs/briefing/wire-an-inspector/#time-cursors)
-draws them on a Meteogram.
+## Subset documents with `projectForecast`
 
-## Subtract fields with `projectForecast`
-
-`projectForecast` reduces a document to the hours and fields a reader
-needs. It can select one local calendar day, replace every `levels` array
-with `[]`, and keep named subsets of fields. Every value it keeps is
-copied unchanged. It applies no threshold, aggregation, interpolation, or
-judgment.
+`projectForecast` filters to one local calendar day, optionally drops `levels`
+to `[]`, and keeps selected fields verbatim without aggregation or thresholds:
 
 ```ts title="project-profile.ts"
 import type { SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -188,26 +145,22 @@ export function compactTeachingInput(profile: SiteForecast, day: string) {
 }
 ```
 
-Day selection uses `options.timeZone` first and `profile.site.timeZone`
-second. If neither is set, `projectForecast` throws, because it cannot
-tell which UTC hours belong to the requested local day. Projection
-without a `day` needs no timezone.
+Day selection resolves `options.timeZone`, then `profile.site.timeZone`, and
+throws if neither is available. Omitting `fields` (even with `dropLevels: true`)
+keeps a valid `SiteForecast`; specifying `fields` returns a partial
+`ProjectedSiteForecast` that cannot be passed back to `parseSiteForecast` or
+`buildMeteogramScene`.
 
-With no field selection, the result is still a full document in the
-contract's shape. `dropLevels` keeps it valid too, because an empty
-levels array is allowed. Selecting fields produces a
-`ProjectedSiteForecast`, whose hour blocks are partial by design. Do not
-pass that partial projection back through the full profile parser or
-into `buildMeteogramScene`.
+## Smoke derating
 
-## Derate thermals for smoke
-
-`@azohra/meteo.briefing/derive` implements the smoke correction as small
-pure functions over published values. The physical constants are
-exported under names, each with its source:
-`SMOKE_MASS_EXTINCTION_M2_PER_G` from Reid et al. 2005, and
-`SMOKE_TRANSMITTANCE_K_MIDDAY` and `K_VERTICAL` from Donaldson 2021,
-Chubarova 2012 and McKendry 2019.
+Exported smoke constants cite their literature sources
+(`SMOKE_MASS_EXTINCTION_M2_PER_G`, `SMOKE_TRANSMITTANCE_K_MIDDAY`,
+`K_VERTICAL`; see [Smoke and thermals](/logbook/smoke-and-thermals/)). Always
+guard with `isSmokeAwareProfile` first so radiatively coupled models (such as
+HRRR) are not double-derated, and apply `w* × ∛f` via
+`smokeAdjustedThermalVelocityMps`. Note that RAQDPS `smokePlumeColumnMgm2` is
+[excluded from derived optics](/docs/briefing/smoke-document/#column-field-provider-defect);
+use inline `hours[].smoke.aot` where a profile publishes it.
 
 ```ts title="smoke-adjusted-w.ts"
 import type { SmokeDocument, SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -245,35 +198,13 @@ export function adjustedWStar(
 }
 ```
 
-The guard runs first. On models whose fluxes already account for their
-own smoke (`isSmokeAwareProfile`, which is true for HRRR), the published
-w* is already derated, and applying the correction again would count the
-smoke twice. The adjustment itself is one multiplication, `w* × ∛f`,
-because Deardorff's w* is the cube root of the heat flux. The flux is not
-re-derived. [Smoke and thermals](/logbook/smoke-and-thermals/) explains
-the scope and the derivation.
+## Measured irradiance
 
-One caveat applies to the input of `smokeAotFromColumn`. The RAQDPS
-`smokePlumeColumnMgm2` field is currently
-[kept out of derived optics](/docs/briefing/smoke-document/#the-column-field-carries-a-provider-defect).
-The arithmetic is sound, and it reproduced HRRR's own optics to within
-5 %, but the provider's column content is not. For profiles with their
-own smoke block, use the published `aot` directly.
-
-## Interpret measured irradiance
-
-Observation documents carry measured irradiance in W/m², and three
-functions put that number beside a forecast. `clearSkyGhiWm2` gives the
-expected clear-sky value from Haurwitz (1945). Reno, Hansen and Stein
-2012 (SAND2012-2389) identify it as the best clear-sky model that needs
-only the sun's zenith. `observedTransmittance` divides measured by
-expected. A value of 1 is a textbook clear sky, about 0.85 is a moderate
-smoke plume, and well under 0.5 is heavy cloud. It returns null near the
-horizon, where the ratio has no meaning.
-
-`nearestObservation` joins the two. Observations arrive at the product's
-native cadence, which is the GOES scan start times, so an exact match
-against a forecast `validAt` never succeeds.
+`clearSkyGhiWm2` (Haurwitz 1945, per Reno, Hansen & Stein 2012) computes
+expected clear-sky irradiance from solar zenith, `observedTransmittance`
+divides measured DSR by clear-sky GHI (`null` near the horizon), and
+`nearestObservation` joins native-cadence GOES timestamps to hourly forecast
+instants:
 
 ```ts title="measured-transmittance.ts"
 import type { ObservationDocument, SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -299,15 +230,12 @@ export function transmittanceAtHour(
 }
 ```
 
-Compare the result with `smokeTransmittance(aot)` from the same site's
-smoke document, hour by hour. That is the comparison of measurement
-against forecast that the smoke correction's constants were fitted from.
+## Align models with `alignByValidAt`
 
-## Intersect instants with `alignByValidAt`
-
-`alignByValidAt` returns only the UTC `validAt` instants that every input
-profile shares. Each row keeps each model's original hour, keyed by the
-model's slug.
+`alignByValidAt` returns only UTC `validAt` instants shared by every input
+profile, keyed by model slug while preserving original hours (duplicate model
+slugs throw). For finding-level comparison, use
+[`compareForecasts`](/docs/briefing/compare/).
 
 ```ts title="align-hours.ts"
 import type { SiteForecast } from "@azohra/meteo.briefing/contract";
@@ -324,31 +252,13 @@ export function sharedSurfaceWind(profiles: readonly SiteForecast[]) {
 }
 ```
 
-The join compares published UTC instants as strings and keeps each
-model's original values, elevation, semantics, and run identity. Empty
-input returns no rows, and duplicate model slugs throw. For findings
-across models, use [`compareForecasts`](/docs/briefing/compare/).
-
 ## Judge run freshness
 
-`runFreshness(runsEntry, model, now, thresholds)` grades one runs.json
-entry as `"current"`, `"delayed"`, or `"stale"`. It keeps the model's
-facts separate from the consumer's policy.
-
-The facts come from the model's catalogue entry. `runIntervalHours` is
-how often a new run appears, and `typicalPublicationLagHours` is the
-upper end of the normal delay between `referenceTime` and publication.
-The thresholds come from the consumer. Both count run intervals of age
-beyond the lag. They are required parameters, because how late a product
-may run before its users are warned is a display decision the dataset
-cannot make.
-
-Age is `now − referenceTime`. The function accepts `generatedAt` so a
-runs.json entry can be passed in unchanged, but republishing the same
-run does not make the forecast younger. An instant that does not parse
-throws a `RangeError` instead of returning a wrong grade.
-
-Observation datasets have no runs, so they don't use this function.
-Judge them against their catalogue `cadenceMinutes`. The polling loop
-around `runFreshness` is in the
-[ingest recipe](/docs/briefing/run-an-ingest/#judge-freshness-with-runfreshness).
+`runFreshness(runsEntry, model, now, thresholds)` grades a `runs.json` entry as
+`"current"`, `"delayed"`, or `"stale"` using the model catalogue's
+`runIntervalHours` and `typicalPublicationLagHours` against caller-supplied
+interval thresholds. Age is always `now - referenceTime` (republishing an old
+run does not reset age), and unparseable instants throw `RangeError`. For
+observation datasets, check against `cadenceMinutes` directly. See the
+[ingest recipe](/docs/briefing/run-an-ingest/#judge-freshness-with-runfreshness)
+for wiring `runFreshness` into a polling loop.

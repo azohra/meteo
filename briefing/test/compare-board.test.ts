@@ -297,7 +297,7 @@ describe("buildCompareBoardScene coherence", () => {
     );
     expect(() =>
       buildCompareBoardScene([analyses[0]], null, { ...BOARD, timeZone: "UTC" }),
-    ).toThrow(/one zone|day keys/);
+    ).toThrow(/timezone mismatch/);
     expect(() => buildCompareBoardScene([analyses[0], analyses[0]], null, BOARD)).toThrow(
       /duplicate member/,
     );
