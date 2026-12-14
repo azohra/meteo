@@ -1,4 +1,4 @@
-import { PALETTE } from "../../palette.js";
+import { chartTokenVar, PALETTE, SHARED_BASE_TOKENS } from "../../palette.js";
 
 /**
  * Default values for every `--meteo-sounding-*` token the sounding
@@ -25,19 +25,45 @@ export const SOUNDING_TOKEN_DEFAULTS = {
   "ink-mute": PALETTE.inkMute,
   halo: PALETTE.surface,
   temp: PALETTE.temp,
-  dewpoint: "#2e8b50",
-  parcel: "#7b5ea7",
-  lcl: "#7b5ea7",
+  dewpoint: PALETTE.dewpoint,
+  parcel: PALETTE.parcel,
+  lcl: PALETTE.parcel,
   boundary: PALETTE.boundary,
   "cloud-base": PALETTE.cloudBase,
   usable: PALETTE.usable,
   launch: PALETTE.ink,
   wind: PALETTE.cloudBase,
+  adiabat: PALETTE.rule,
+  "buoyancy-pos": PALETTE.buoyancyPos,
+  "buoyancy-neg": PALETTE.buoyancyNeg,
+  trigger: PALETTE.limit,
+  selection: PALETTE.temp,
 } as const;
 
-/** `var(--meteo-sounding-<name>, <default>)` with the fallback read from SOUNDING_TOKEN_DEFAULTS. */
+/** Shared `--meteo-*` base token fallback per sounding chrome token. */
+export const SOUNDING_BASE_TOKENS: Readonly<
+  Partial<Record<keyof typeof SOUNDING_TOKEN_DEFAULTS, string>>
+> = {
+  font: SHARED_BASE_TOKENS.font,
+  surface: SHARED_BASE_TOKENS.surface,
+  rule: SHARED_BASE_TOKENS.rule,
+  ink: SHARED_BASE_TOKENS.ink,
+  "ink-soft": SHARED_BASE_TOKENS.inkSoft,
+  "ink-mute": SHARED_BASE_TOKENS.inkMute,
+  halo: SHARED_BASE_TOKENS.halo,
+  launch: SHARED_BASE_TOKENS.ink,
+  adiabat: SHARED_BASE_TOKENS.rule,
+  selection: SHARED_BASE_TOKENS.selection,
+};
+
+/** `var(--meteo-sounding-<name>, [var(--meteo-<base>,] <default>))` with fallback from SOUNDING_TOKEN_DEFAULTS. */
 function v(name: keyof typeof SOUNDING_TOKEN_DEFAULTS): string {
-  return `var(--meteo-sounding-${name}, ${SOUNDING_TOKEN_DEFAULTS[name]})`;
+  return chartTokenVar(
+    "meteo-sounding",
+    name,
+    SOUNDING_TOKEN_DEFAULTS[name],
+    SOUNDING_BASE_TOKENS[name],
+  );
 }
 
 /** Trace class -> its colour token — the one home for that correspondence, for legends and focus styles. */
@@ -94,6 +120,15 @@ ${markRules("meteo-sounding-mark-usable")}
 ${markRules("meteo-sounding-mark-launch")}
 .meteo-sounding-lcl { fill: ${v("lcl")}; stroke: ${v("halo")}; }
 .meteo-sounding-lcl-line { stroke: ${v("lcl")}; }
+.meteo-sounding-dry-adiabat { stroke: ${v("adiabat")}; fill: none; opacity: 0.22; }
+.meteo-sounding-moist-adiabat { stroke: ${v("adiabat")}; fill: none; opacity: 0.24; stroke-dasharray: 4 3; }
+.meteo-sounding-buoyancy-pos { fill: ${v("buoyancy-pos")}; opacity: 0.16; }
+.meteo-sounding-buoyancy-neg { fill: ${v("buoyancy-neg")}; opacity: 0.14; }
+.meteo-sounding-trigger { fill: ${v("trigger")}; stroke: ${v("halo")}; }
+.meteo-sounding-trigger-line { stroke: ${v("trigger")}; fill: none; stroke-dasharray: 3 3; opacity: 0.72; }
+.meteo-sounding-trigger-label { fill: ${v("trigger")}; font-size: ${v("text-mark-label")}; font-weight: 700; }
+.meteo-sounding-selection-line { stroke: ${v("selection")}; }
+.meteo-sounding-selection-ring { stroke: ${v("selection")}; fill: none; }
 .meteo-sounding-barb { stroke: ${v("wind")}; }
 .meteo-sounding-barb-fill { fill: ${v("wind")}; stroke: ${v("wind")}; }
 .meteo-sounding-key-label { fill: ${v("ink-mute")}; font-size: ${v("text-key-label")}; }

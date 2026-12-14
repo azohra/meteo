@@ -1,7 +1,7 @@
 // The one home for which zod schemas ship as schema/*.json: the repo-root
 // emitter writes exactly this table, and contract.test.ts asserts the
 // shipped files match it byte for byte.
-import type { SchemaArtifact } from "@azohra/meteo.core";
+import type { SchemaArtifact } from "@azohra/meteo.core/schema";
 import {
   modelCatalogueSchema,
   observationDocumentSchema,

@@ -11,6 +11,9 @@ import {
   type DocumentMiss,
 } from "../transport.js";
 import { parseHistoryIndexJson, splitHistoryArchive, type HistoryIndex } from "./archive.js";
+import type { HistoryRevision } from "./types.js";
+
+export type { HistoryRevision } from "./types.js";
 
 export {
   parseHistoryIndexJson,
@@ -35,15 +38,8 @@ export interface HistoryResponse {
 /** The injected fetch; `init.headers` carries a `Range` header on the index fast path. */
 export type HistoryFetch = (
   url: string,
-  init?: { headers: Record<string, string> },
+  init?: { headers?: Record<string, string>; signal?: AbortSignal },
 ) => Promise<HistoryResponse>;
-
-/** A republication, stated: the loader kept the run line with the latest `generatedAt` and these are the stamps it discarded (archive order). */
-export interface HistoryRevision {
-  referenceTime: string;
-  keptGeneratedAt: string;
-  supersededGeneratedAt: string[];
-}
 
 /** A line the contract guard rejected — never routine, log it loudly; the surviving lines still load. */
 export interface HistoryInvalidLine {
@@ -77,6 +73,10 @@ export interface LoadSiteHistoryOptions {
   months: readonly string[];
   /** Inclusive `referenceTime` lower bound; with a usable sidecar index it enables the Range fast path, and any index failure degrades to the full fetch. */
   since?: string;
+  /** Maximum concurrent month fetches. Default 4. */
+  concurrency?: number;
+  /** Optional cancellation signal forwarded to `fetch`. */
+  signal?: AbortSignal;
 }
 
 export interface LoadHistoryOptions<T extends HistoryDocument> extends LoadSiteHistoryOptions {
@@ -84,16 +84,20 @@ export interface LoadHistoryOptions<T extends HistoryDocument> extends LoadSiteH
   guard: (text: string) => T | null;
 }
 
+const DEFAULT_HISTORY_CONCURRENCY = 4;
+
 /**
- * Loads one site's month archives for a model — fetch (Range-narrowed when
- * possible), split members and lines, guard every line, dedupe — returning a
- * `LoadedHistory`, or an `"absent"` miss when every requested month is
- * absent; non-404 archive failures throw `TransportHttpError`, the only throw.
+ * Loads one site's month archives for a model — fetch concurrently (bounded
+ * concurrency, Range-narrowed when possible), split members and lines, guard
+ * every line, dedupe — returning a `LoadedHistory`, or an `"absent"` miss when
+ * every requested month is absent; non-404 archive failures throw
+ * `TransportHttpError`, the only throw.
  */
 export async function loadHistory<T extends HistoryDocument>(
   options: LoadHistoryOptions<T>,
 ): Promise<LoadedHistory<T> | DocumentMiss> {
-  const { fetch, modelSlug, siteSlug, guard, since } = options;
+  const { fetch, modelSlug, siteSlug, guard, since, signal } = options;
+  signal?.throwIfAborted();
   const base = trimTrailingSlash(options.baseUrl);
   const months = [...options.months].sort();
   const archiveUrl = (month: string) =>
@@ -101,13 +105,24 @@ export async function loadHistory<T extends HistoryDocument>(
   const indexUrl = (month: string) =>
     `${base}/${documentPaths.historyIndex(modelSlug, siteSlug, month)}`;
 
+  const concurrency = Math.max(1, Math.floor(options.concurrency ?? DEFAULT_HISTORY_CONCURRENCY));
+  const fetchedPerMonth = await mapWithConcurrency(months, concurrency, async (month) => {
+    const url = archiveUrl(month);
+    const fetched = await fetchArchive(
+      fetch,
+      url,
+      since ? indexUrl(month) : undefined,
+      since,
+      signal,
+    );
+    return { month, url, fetched };
+  });
+
   const misses: Record<string, DocumentMiss> = {};
   const invalidLines: HistoryInvalidLine[] = [];
   const lines: T[] = [];
 
-  for (const month of months) {
-    const url = archiveUrl(month);
-    const fetched = await fetchArchive(fetch, url, since ? indexUrl(month) : undefined, since);
+  for (const { month, url, fetched } of fetchedPerMonth) {
     if (fetched === "nothing-new") continue;
     if ("miss" in fetched) {
       misses[month] = fetched;
@@ -144,6 +159,27 @@ export async function loadHistory<T extends HistoryDocument>(
   return { runs, revisions, invalidLines, misses };
 }
 
+async function mapWithConcurrency<Input, Output>(
+  items: readonly Input[],
+  concurrency: number,
+  worker: (item: Input) => Promise<Output>,
+): Promise<Output[]> {
+  if (items.length === 0) return [];
+  const results = Array.from<Output>({ length: items.length });
+  let nextIndex = 0;
+  const runWorker = async () => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index]);
+    }
+  };
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => runWorker());
+  await Promise.all(workers);
+  return results;
+}
+
 export type LoadForecastHistoryOptions = LoadSiteHistoryOptions;
 
 /** The profile-typed `loadHistory`: a profile model's history lines are profile documents. */
@@ -173,10 +209,11 @@ async function fetchArchive(
   archiveUrl: string,
   indexUrl: string | undefined,
   since: string | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<FetchedArchive | DocumentMiss | "nothing-new"> {
   let rangeStart = 0;
   if (indexUrl !== undefined && since !== undefined) {
-    const index = await fetchIndex(fetch, indexUrl);
+    const index = await fetchIndex(fetch, indexUrl, signal);
     if (index !== null && index.members.length > 0) {
       // Only a member the index PROVES too old is skippable; a member with
       // no run stamp (a multi-line append, an observation batch) could hold
@@ -197,6 +234,7 @@ async function fetchArchive(
   if (rangeStart > 0) {
     const response = await fetch(archiveUrl, {
       headers: { Range: `bytes=${rangeStart}-` },
+      ...(signal !== undefined ? { signal } : {}),
     });
     if (response.status === 404) return { miss: "absent", url: archiveUrl };
     if (response.status === 416) return "nothing-new";
@@ -205,15 +243,20 @@ async function fetchArchive(
     return { bytes, baseOffset: response.status === 206 ? rangeStart : 0 };
   }
 
-  const response = await fetch(archiveUrl);
+  const response =
+    signal !== undefined ? await fetch(archiveUrl, { signal }) : await fetch(archiveUrl);
   if (response.status === 404) return { miss: "absent", url: archiveUrl };
   if (!response.ok) throw new TransportHttpError(response.status, archiveUrl);
   return { bytes: new Uint8Array(await response.arrayBuffer()), baseOffset: 0 };
 }
 
-async function fetchIndex(fetch: HistoryFetch, url: string): Promise<HistoryIndex | null> {
+async function fetchIndex(
+  fetch: HistoryFetch,
+  url: string,
+  signal: AbortSignal | undefined,
+): Promise<HistoryIndex | null> {
   try {
-    const response = await fetch(url);
+    const response = signal !== undefined ? await fetch(url, { signal }) : await fetch(url);
     if (!response.ok) return null;
     return parseHistoryIndexJson(new TextDecoder().decode(await response.arrayBuffer()));
   } catch {
@@ -279,6 +322,7 @@ export { INDEX_SCHEMA_VERSION, type MonthIndex, type MonthIndexMember } from "./
 export {
   appendHistory,
   appendHistoryLines,
+  appendMonthIndexEntry,
   ARCHIVE_SUFFIX,
   compactJson,
   INDEX_SUFFIX,

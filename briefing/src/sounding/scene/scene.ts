@@ -1,6 +1,19 @@
 import type { ForecastHour, SiteForecast } from "../../contract.js";
-import { msToKmh, p50, windToComponents } from "../../derive/index.js";
-import { parcelAscent } from "../../derive/parcel.js";
+import { localDateKey, msToKmh, p50, windToComponents } from "../../derive/index.js";
+import {
+  DRY_ADIABATIC_LAPSE_C_PER_M,
+  isaPressureHpa,
+  moistLapseCPerM,
+  parcelAscent,
+  triggerTemperature,
+} from "../../derive/parcel.js";
+import {
+  convertSpeed,
+  convertTemperature,
+  formatAltitude,
+  resolveDisplayUnits,
+  temperatureUnitLabel,
+} from "../../units.js";
 import { windBarbParts, windBarbPaths } from "../../scene/barbs.js";
 import { interpolateVertical, type FieldNode } from "../../scene/field.js";
 import { short } from "../../scene/path.js";
@@ -11,11 +24,14 @@ import {
   pressureAltitudeTicks,
   yForAltitude,
 } from "../../scene/altitude-axis.js";
+import { resolveSoundingSelection } from "./hit-test.js";
 import { solveLabelRows, solveVerticalLabels } from "./labels.js";
 import {
   DEFAULT_SOUNDING_OVERLAYS,
+  type SoundingAdiabatCurve,
   type SoundingAltitudeTick,
   type SoundingBarb,
+  type SoundingBuoyancy,
   type SoundingMark,
   type SoundingMarkLabel,
   type SoundingOverlays,
@@ -24,6 +40,7 @@ import {
   type SoundingTemperatureTick,
   type SoundingTrace,
   type SoundingTraceSample,
+  type SoundingTriggerMark,
 } from "./types.js";
 
 const DEFAULT_WIDTH = 420;
@@ -111,6 +128,173 @@ function levelBandsByHeight(hour: ForecastHour): Map<number, TraceBands> {
   return byHeight;
 }
 
+function formatLocalClock(instant: string, timeZone: string | undefined): string {
+  if (!timeZone) return `${instant.slice(11, 16)}Z`;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date(instant));
+    const hh = parts.find((p) => p.type === "hour")?.value ?? "00";
+    const mm = parts.find((p) => p.type === "minute")?.value ?? "00";
+    return `${hh === "24" ? "00" : hh}:${mm}`;
+  } catch {
+    return `${instant.slice(11, 16)}Z`;
+  }
+}
+
+/** Builds background dry (`θ`) and moist (`θ_e`) adiabat curves across the plot frame. */
+function buildAdiabats(args: {
+  dry: boolean;
+  moist: boolean;
+  floorM: number;
+  topM: number;
+  temperatureMinC: number;
+  temperatureMaxC: number;
+  seaLevelPressureHpa: number;
+  x: (tempC: number) => number;
+  y: (altM: number) => number;
+}): { dry: SoundingAdiabatCurve[]; moist: SoundingAdiabatCurve[] } {
+  const dryCurves: SoundingAdiabatCurve[] = [];
+  const moistCurves: SoundingAdiabatCurve[] = [];
+  const { floorM, topM, temperatureMinC, temperatureMaxC, seaLevelPressureHpa, x, y } = args;
+  const spanM = Math.max(1, topM - floorM);
+  const stepC = temperatureMaxC - temperatureMinC <= 25 ? 5 : 10;
+  const startBaseC = Math.floor(temperatureMinC / stepC) * stepC;
+  const endBaseC =
+    Math.ceil((temperatureMaxC + spanM * DRY_ADIABATIC_LAPSE_C_PER_M) / stepC) * stepC;
+
+  if (args.dry) {
+    for (let baseTempC = startBaseC; baseTempC <= endBaseC; baseTempC += stepC) {
+      const topTempC = baseTempC - DRY_ADIABATIC_LAPSE_C_PER_M * spanM;
+      if (topTempC > temperatureMaxC && baseTempC > temperatureMaxC) continue;
+      if (topTempC < temperatureMinC && baseTempC < temperatureMinC) continue;
+      dryCurves.push({
+        kind: "dry",
+        baseTempC,
+        path: `M${short(x(baseTempC))} ${short(y(floorM))}L${short(x(topTempC))} ${short(y(topM))}`,
+      });
+    }
+  }
+
+  if (args.moist) {
+    const steps = 24;
+    const dz = spanM / steps;
+    const pressureAt = (z: number) =>
+      Math.max(1, seaLevelPressureHpa * (isaPressureHpa(z) / 1013.25));
+    for (let baseTempC = startBaseC; baseTempC <= endBaseC; baseTempC += stepC) {
+      const points: Array<{ x: number; y: number }> = [];
+      let t = baseTempC;
+      let z = floorM;
+      let touchesPlot = false;
+      for (let i = 0; i <= steps; i += 1) {
+        if (t >= temperatureMinC && t <= temperatureMaxC) touchesPlot = true;
+        points.push({ x: x(t), y: y(z) });
+        if (i < steps) {
+          const k1 = -moistLapseCPerM(t, pressureAt(z));
+          const k2 = -moistLapseCPerM(t + (k1 * dz) / 2, pressureAt(z + dz / 2));
+          t += k2 * dz;
+          z += dz;
+        }
+      }
+      if (!touchesPlot) continue;
+      moistCurves.push({ kind: "moist", baseTempC, path: straightPath(points) });
+    }
+  }
+
+  return { dry: dryCurves, moist: moistCurves };
+}
+
+/**
+ * Splits the area between the lifted parcel curve and the environment
+ * temperature curve into closed positive (parcel > env) and negative
+ * (parcel < env) buoyancy polygons, inserting exact linear crossing points.
+ */
+function buildBuoyancyPolygons(
+  envNodes: ReadonlyArray<FieldNode>,
+  parcelNodes: ReadonlyArray<FieldNode>,
+  x: (tempC: number) => number,
+  y: (altM: number) => number,
+): SoundingBuoyancy | null {
+  if (envNodes.length < 2 || parcelNodes.length < 2) return null;
+  const count = Math.min(envNodes.length, parcelNodes.length);
+  const posParts: string[] = [];
+  const negParts: string[] = [];
+
+  type BandPoint = { z: number; envT: number; parcelT: number };
+  let activeSign: 1 | -1 | 0 = 0;
+  let run: BandPoint[] = [];
+
+  const flush = () => {
+    if (activeSign !== 0 && run.length >= 2) {
+      const up = run.map((pt) => `${short(x(pt.envT))} ${short(y(pt.z))}`);
+      const down = [...run].reverse().map((pt) => `${short(x(pt.parcelT))} ${short(y(pt.z))}`);
+      const poly = `M${up.join("L")}L${down.join("L")}Z`;
+      if (activeSign > 0) posParts.push(poly);
+      else negParts.push(poly);
+    }
+    run = [];
+    activeSign = 0;
+  };
+
+  for (let i = 0; i + 1 < count; i += 1) {
+    const a: BandPoint = {
+      z: envNodes[i].altitudeM,
+      envT: envNodes[i].value,
+      parcelT: parcelNodes[i].value,
+    };
+    const b: BandPoint = {
+      z: envNodes[i + 1].altitudeM,
+      envT: envNodes[i + 1].value,
+      parcelT: parcelNodes[i + 1].value,
+    };
+    const diffA = a.parcelT - a.envT;
+    const diffB = b.parcelT - b.envT;
+    const signA: 1 | -1 | 0 = diffA > 1e-6 ? 1 : diffA < -1e-6 ? -1 : 0;
+    const signB: 1 | -1 | 0 = diffB > 1e-6 ? 1 : diffB < -1e-6 ? -1 : 0;
+
+    if (signA !== 0 && signB !== 0 && signA !== signB) {
+      const frac = diffA / (diffA - diffB);
+      const cross: BandPoint = {
+        z: a.z + frac * (b.z - a.z),
+        envT: a.envT + frac * (b.envT - a.envT),
+        parcelT: a.parcelT + frac * (b.parcelT - a.parcelT),
+      };
+      if (activeSign !== signA) {
+        flush();
+        activeSign = signA;
+        run.push(a);
+      }
+      run.push(cross);
+      flush();
+      activeSign = signB;
+      run.push(cross, b);
+    } else {
+      const segSign = signA !== 0 ? signA : signB;
+      if (segSign === 0) {
+        flush();
+        continue;
+      }
+      if (activeSign !== segSign) {
+        flush();
+        activeSign = segSign;
+        run.push(a, b);
+      } else {
+        run.push(b);
+      }
+    }
+  }
+  flush();
+
+  if (posParts.length === 0 && negParts.length === 0) return null;
+  return {
+    positivePath: posParts.length > 0 ? posParts.join("") : null,
+    negativePath: negParts.length > 0 ? negParts.join("") : null,
+  };
+}
+
 /**
  * Builds the single-hour flyable-band sounding scene: pure serializable
  * data, no DOM. `options.validAt` selects the hour; an instant the profile
@@ -130,6 +314,13 @@ export function buildSoundingScene(
   if (hour === null) return null;
 
   const overlays: SoundingOverlays = { ...DEFAULT_SOUNDING_OVERLAYS, ...options.overlays };
+  const units = resolveDisplayUnits(options.units, {
+    speed: "kmh",
+    altitude: "m",
+    temperature: "C",
+    pressure: "hPa",
+  });
+  const timeZone = options.timeZone ?? profile.site.timeZone;
   const floorM = options.floorM ?? profile.site.modelElevationM;
   const launchElevationM = options.launch?.elevationM ?? null;
   const allHours = profile.hours
@@ -171,9 +362,38 @@ export function buildSoundingScene(
             temperatureC: hour.surface.temperatureC,
             dewPointC: hour.surface.dewPointC,
             elevationM: floorM,
+            seaLevelPressureHpa: hour.surface.seaLevelPressureHpa,
           },
           levels,
         )
+      : null;
+
+  const dayHoursForTrigger =
+    options.dayHours ??
+    (timeZone
+      ? allHours
+          .filter(
+            (entry) =>
+              localDateKey(entry.validAt, timeZone) === localDateKey(hour.validAt, timeZone),
+          )
+          .map((entry) => ({ validAt: entry.validAt, temperatureC: entry.surface.temperatureC }))
+      : allHours.map((entry) => ({
+          validAt: entry.validAt,
+          temperatureC: entry.surface.temperatureC,
+        })));
+  const triggerData =
+    overlays.triggerTemperature && levels.length > 0
+      ? triggerTemperature({
+          surface: {
+            temperatureC: hour.surface.temperatureC,
+            dewPointC: hour.surface.dewPointC,
+            elevationM: floorM,
+            seaLevelPressureHpa: hour.surface.seaLevelPressureHpa,
+          },
+          levels,
+          launchElevationM,
+          dayHours: dayHoursForTrigger,
+        })
       : null;
 
   // Temperature domain across everything drawn, envelopes included.
@@ -193,6 +413,9 @@ export function buildSoundingScene(
   }
   if (overlays.parcel && ascent !== null) {
     domainValues.push(hour.surface.temperatureC, ...ascent.levels.map((s) => s.parcelTempC));
+  }
+  if (triggerData !== null) {
+    domainValues.push(triggerData.temperatureC);
   }
   if (domainValues.length === 0) domainValues.push(hour.surface.temperatureC);
   const temperatureMinC = Math.floor((Math.min(...domainValues) - TEMPERATURE_PAD_C) / 5) * 5;
@@ -365,7 +588,7 @@ export function buildSoundingScene(
           x: x(interpolateVertical(parcelNodes, ascent.lclM) ?? hour.surface.temperatureC),
           y: y(ascent.lclM),
           altitudeM: ascent.lclM,
-          label: `LCL ${Math.round(ascent.lclM)} m`,
+          label: `LCL ${formatAltitude(ascent.lclM, units.altitude)}`,
         }
       : null;
 
@@ -384,7 +607,7 @@ export function buildSoundingScene(
       className,
       y: y(altitudeM),
       altitudeM,
-      label: `${label} ${Math.round(altitudeM)} m`,
+      label: `${label} ${formatAltitude(altitudeM, units.altitude)}`,
       dash,
       band: band === null ? null : { yLow: y(band.p25), yHigh: y(band.p75) },
     });
@@ -516,13 +739,14 @@ export function buildSoundingScene(
   if (overlays.wind) {
     const place = (altitudeM: number, speedMps: number, directionDeg: number, surface: boolean) => {
       const speedKmh = msToKmh(speedMps);
-      const paths = windBarbPaths(speedKmh);
+      const barbSpeed = convertSpeed(speedMps, units.speed);
+      const paths = windBarbPaths(barbSpeed);
       barbs.push({
         y: y(altitudeM),
         altitudeM,
         directionDeg,
         speedKmh,
-        calm: windBarbParts(speedKmh).calm,
+        calm: windBarbParts(barbSpeed).calm,
         shaftPath: paths.shaft,
         pennantPaths: paths.pennants,
         surface,
@@ -540,16 +764,60 @@ export function buildSoundingScene(
   // published level heights, so out-of-domain ticks must not draw.
   const pressureAltitude = pressureAltitudeTicks(allHours, floorM, y, topM);
 
-  // Temperature furniture stays recessive: gridlines every 10° only.
+  // Temperature furniture stays recessive: gridlines every 10°C (or 20°F).
   const temperatureTicks: SoundingTemperatureTick[] = [];
-  for (let t = Math.ceil(temperatureMinC / 10) * 10; t <= temperatureMaxC; t += 10) {
-    temperatureTicks.push({ temperatureC: t, x: x(t), label: `${t}°` });
+  if (units.temperature === "F") {
+    const minF = convertTemperature(temperatureMinC, "F");
+    const maxF = convertTemperature(temperatureMaxC, "F");
+    const stepF = maxF - minF <= 45 ? 10 : 20;
+    for (let tF = Math.ceil(minF / stepF) * stepF; tF <= maxF; tF += stepF) {
+      const tC = ((tF - 32) * 5) / 9;
+      temperatureTicks.push({ temperatureC: tC, x: x(tC), label: `${tF}°` });
+    }
+  } else {
+    for (let t = Math.ceil(temperatureMinC / 10) * 10; t <= temperatureMaxC; t += 10) {
+      temperatureTicks.push({ temperatureC: t, x: x(t), label: `${t}°` });
+    }
+  }
+
+  const adiabats = buildAdiabats({
+    dry: overlays.dryAdiabats,
+    moist: overlays.moistAdiabats,
+    floorM,
+    topM,
+    temperatureMinC,
+    temperatureMaxC,
+    seaLevelPressureHpa: hour.surface.seaLevelPressureHpa,
+    x,
+    y,
+  });
+
+  const buoyancy: SoundingBuoyancy | null =
+    overlays.buoyancy && parcelNodes.length >= 2
+      ? buildBuoyancyPolygons(temperatureNodes, parcelNodes, x, y)
+      : null;
+
+  let triggerMark: SoundingTriggerMark | null = null;
+  if (triggerData !== null) {
+    const targetM = Math.min(topM, Math.max(floorM, triggerData.targetAltitudeM));
+    const topTempC = triggerData.temperatureC - DRY_ADIABATIC_LAPSE_C_PER_M * (targetM - floorM);
+    const displayT = Math.round(convertTemperature(triggerData.temperatureC, units.temperature));
+    const timeSuffix = triggerData.triggerAt
+      ? ` · ${formatLocalClock(triggerData.triggerAt, timeZone)}`
+      : "";
+    triggerMark = {
+      ...triggerData,
+      x: x(triggerData.temperatureC),
+      y: y(floorM),
+      path: `M${short(x(triggerData.temperatureC))} ${short(y(floorM))}L${short(x(topTempC))} ${short(y(targetM))}`,
+      label: `Tc ${displayT}${temperatureUnitLabel(units.temperature)}${timeSuffix}`,
+    };
   }
 
   const columnTopM = levels.length > 0 ? levels[levels.length - 1].heightM : floorM;
   const capNote =
     levels.length > 0
-      ? `${levelCount} published ${levelCount === 1 ? "level" : "levels"} · top of column ${Math.round(columnTopM)} m`
+      ? `${levelCount} published ${levelCount === 1 ? "level" : "levels"} · top of column ${formatAltitude(columnTopM, units.altitude)}`
       : "no published levels this hour — surface only";
 
   const surfaceWind = windToComponents(hour.surface.windSpeedMps, hour.surface.windDirectionDeg);
@@ -557,7 +825,7 @@ export function buildSoundingScene(
     windToComponents(level.windSpeedMps, level.windDirectionDeg),
   );
 
-  return {
+  const scene: SoundingScene = {
     width,
     height,
     ariaLabel:
@@ -578,11 +846,16 @@ export function buildSoundingScene(
       barbX,
     },
     axes: { altitude: altitudeTicks, pressureAltitude, temperature: temperatureTicks },
+    adiabats,
+    buoyancy,
+    triggerTemperature: triggerMark,
     traces,
     marks,
     markLabels,
     barbs,
     lcl,
+    selection: null,
+    units,
     levelCount,
     capNote,
     sampling: {
@@ -612,4 +885,8 @@ export function buildSoundingScene(
             })),
     },
   };
+  if (options.selection != null) {
+    scene.selection = resolveSoundingSelection(scene, options.selection);
+  }
+  return scene;
 }

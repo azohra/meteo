@@ -310,12 +310,19 @@ describe("createStationFeedHandler configuration", () => {
     expect(stub.logs.some((event) => event.level === "warn")).toBe(true);
   });
 
-  it("serves an invalid station as not_configured beside healthy siblings", async () => {
-    const { handler } = handlerWith(allUpstreamsHealthy, {
+  it("serves an invalid station as not_configured beside healthy siblings without re-logging on every request", async () => {
+    const { handler, logs } = handlerWith(allUpstreamsHealthy, {
       stations: [...stations, invalidCampbell],
     });
+    const warningsAtBuild = logs.filter((event) => event.code === "config_invalid").length;
+    expect(warningsAtBuild).toBe(1);
+
     const response = await handler(new Request("https://example.test/wind/feed"));
     expect(response.status).toBe(200);
+    await handler(new Request("https://example.test/wind/feed"));
+    /* Static configs assemble once at construction, never per request. */
+    expect(logs.filter((event) => event.code === "config_invalid")).toHaveLength(1);
+
     const feed = parseStationFeed(await response.json());
     expect(feed?.stations).toHaveLength(4);
     const broken = feed?.stations[3];
@@ -582,15 +589,136 @@ describe("createStationFeedHandler /live", () => {
     });
   });
 
-  it("answers HEAD with the stream headers and opens no upstream connection", async () => {
+  it("answers HEAD with the stream headers for live stations, 404s unknown/unsupported without touching upstreams", async () => {
     const { handler, requests } = handlerWith(liveAware);
-    const response = await handler(
+    const okHead = await handler(
       new Request("https://example.test/wind/live?station=bluff", { method: "HEAD" }),
     );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Content-Type")).toBe("text/event-stream; charset=utf-8");
-    expect(await response.text()).toBe("");
+    expect(okHead.status).toBe(200);
+    expect(okHead.headers.get("Content-Type")).toBe("text/event-stream; charset=utf-8");
+    expect(await okHead.text()).toBe("");
+
+    const unknownHead = await handler(
+      new Request("https://example.test/wind/live?station=nowhere", { method: "HEAD" }),
+    );
+    expect(unknownHead.status).toBe(404);
+    expect(await unknownHead.text()).toBe("");
+
+    const unsupportedHead = await handler(
+      new Request("https://example.test/wind/live?station=summit", { method: "HEAD" }),
+    );
+    expect(unsupportedHead.status).toBe(404);
+    expect(await unsupportedHead.text()).toBe("");
     expect(requests).toHaveLength(0);
+  });
+
+  it("uses environment.now() rather than wall-clock Date.now() to judge past vs live /history caching", async () => {
+    const { handler } = handlerWith(allUpstreamsHealthy);
+    /* Stub clock is 2026-08-05T22:13:00Z; a window ending at 23:00Z is still live relative to stub clock! */
+    const liveWindow = await handler(
+      new Request(
+        "http://host/api/history?station=bluff&from=2026-08-05T18:00:00.000Z&to=2026-08-05T23:00:00.000Z&period=60",
+      ),
+    );
+    expect(liveWindow.status).toBe(200);
+    expect(liveWindow.headers.get("Cache-Control")).toBe("public, max-age=60");
+  });
+
+  it("serves custom station loadHistory, openLive, and loadClimatology hooks through the handler", async () => {
+    const customStations: StationConfigInput[] = [
+      {
+        vendor: "custom",
+        id: "club",
+        name: "Club Ridge",
+        load: async () => ({
+          id: "club",
+          name: "Club Ridge",
+          sourceLabel: "Club",
+          pageUrl: null,
+          latitude: 49.5,
+          longitude: -117.5,
+          timeZone: "America/Vancouver",
+          elevationM: 1500,
+          capabilities: {
+            gustLull: false,
+            temperature: false,
+            conditions: false,
+            history: true,
+            live: true,
+          },
+          samplingWindowSeconds: 60,
+          recommendedPollSeconds: 60,
+          status: "ok",
+          reading: {
+            observedAt: "2026-08-05T22:12:00.000Z",
+            windAvgMps: 5,
+            windDirectionDeg: 270,
+            windGustMps: null,
+            windLullMps: null,
+            temperatureC: null,
+            windChillC: null,
+            conditions: null,
+          },
+          history: null,
+        }),
+        loadHistory: async (query) => ({
+          periodMinutes: query.periodMinutes,
+          points: [
+            {
+              observedAt: "2026-08-05T06:00:00.000Z",
+              windAvgMps: 5,
+              windGustMps: null,
+              windLullMps: null,
+              windDirectionDeg: 270,
+              temperatureC: null,
+            },
+          ],
+        }),
+        openLive: async () =>
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: "ping", servedAt: "2026-08-05T22:13:00.000Z" });
+              controller.close();
+            },
+          }),
+        loadClimatology: async ({ thresholds }) => ({
+          schemaVersion: 1,
+          servedAt: "2026-08-05T22:13:00.000Z",
+          stationId: "club",
+          sectorCount: 16,
+          slotMinutes: 180,
+          thresholdsMps: [...thresholds.values],
+          utcOffsetMinutes: -480,
+          years: [{ year: 2026, sampleCount: 1, expectedCount: 1 }],
+          cells: [],
+        }),
+      },
+    ];
+    const { handler } = handlerWith(allUpstreamsHealthy, {
+      stations: customStations,
+      climatology: { thresholds: { unit: "mps", values: [3, 6, 9] } },
+    });
+
+    const hist = await handler(
+      new Request(
+        "http://host/api/history?station=club&from=2026-08-05T00:00:00.000Z&to=2026-08-05T12:00:00.000Z&period=60",
+      ),
+    );
+    expect(hist.status).toBe(200);
+    expect(parseStationHistory(await hist.json())?.history.points).toHaveLength(1);
+
+    const headLive = await handler(
+      new Request("http://host/api/live?station=club", { method: "HEAD" }),
+    );
+    expect(headLive.status).toBe(200);
+
+    const live = await handler(new Request("http://host/api/live?station=club"));
+    expect(live.status).toBe(200);
+    expect(await live.text()).toContain('"type":"ping"');
+
+    const climo = await handler(new Request("http://host/api/climatology?station=club"));
+    expect(climo.status).toBe(200);
+    expect((await climo.json()) as { stationId: string }).toMatchObject({ stationId: "club" });
   });
 
   it("ignores the hours parameter — live carries no history", async () => {

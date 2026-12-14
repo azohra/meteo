@@ -45,28 +45,54 @@ export class TagTree {
   /** Decodes toward leaf `leaf` (its codeblock raster index) until its
    * value is known to be < threshold (true) or >= threshold (false). */
   decode(reader: HeaderBitReader, leaf: number, threshold: number): boolean {
+    const parent = this.parent;
+    const lowArr = this.low;
+    const valArr = this.value;
+    const path = this.path;
     let depth = 0;
-    for (let node = leaf; node !== -1; node = this.parent[node]!) {
-      this.path[depth++] = node;
+    for (let node = leaf; node !== -1; node = parent[node]!) {
+      path[depth++] = node;
     }
     let low = 0;
     let node = 0;
     for (let i = depth - 1; i >= 0; i--) {
-      node = this.path[i]!;
-      if (low > this.low[node]!) {
-        this.low[node] = low;
-      } else {
-        low = this.low[node]!;
-      }
-      while (low < threshold && low < this.value[node]!) {
+      node = path[i]!;
+      const nodeLow = lowArr[node]!;
+      if (low < nodeLow) low = nodeLow;
+      while (low < threshold && low < valArr[node]!) {
         if (reader.readBit() === 1) {
-          this.value[node] = low;
+          valArr[node] = low;
         } else {
           low++;
         }
       }
-      this.low[node] = low;
+      lowArr[node] = low;
     }
-    return this.value[node]! < threshold;
+    return valArr[node]! < threshold;
+  }
+
+  /** Decodes the exact value of `leaf` in a single root-to-leaf descent. */
+  decodeValue(reader: HeaderBitReader, leaf: number): number {
+    const parent = this.parent;
+    const lowArr = this.low;
+    const valArr = this.value;
+    const path = this.path;
+    let depth = 0;
+    for (let node = leaf; node !== -1; node = parent[node]!) {
+      path[depth++] = node;
+    }
+    let low = 0;
+    let node = 0;
+    for (let i = depth - 1; i >= 0; i--) {
+      node = path[i]!;
+      const nodeLow = lowArr[node]!;
+      if (low < nodeLow) low = nodeLow;
+      if (valArr[node] === UNSETTLED) {
+        while (reader.readBit() === 0) low++;
+        valArr[node] = low;
+      }
+      lowArr[node] = low;
+    }
+    return valArr[node]!;
   }
 }

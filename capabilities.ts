@@ -37,12 +37,27 @@ export const CAPABILITIES: CapabilityDeclaration[] = [
       "compare",
       "transport",
       "history",
+      "client",
       "meteogram",
       "compare-board",
       "sounding",
+      "hodograph",
+      "react",
+      "elements",
+      "elements/register",
+      "styles.css",
     ],
     edges: [],
-    views: ["scene", "svg", "meteogram", "sounding", "compare-board"],
+    views: [
+      "scene",
+      "svg",
+      "meteogram",
+      "sounding",
+      "hodograph",
+      "compare-board",
+      "react",
+      "elements",
+    ],
     external: { server: "@azohra/meteo.forecast" },
   },
   {
@@ -81,5 +96,5 @@ export function expectedExportSubpaths(
 }
 
 export function expectedFoundationExportSubpaths(): string[] {
-  return [".", "./package.json"];
+  return [".", "./package.json", "./schema"];
 }

@@ -27,7 +27,16 @@ describe("calendar-day math for a host's pager", () => {
   it("turns a date-input value into one whole LOCAL day and refuses a fake one", () => {
     expect(archiveDayWindow("2026-08-05")).toEqual({
       fromMs: localDayStartMs("2026-08-05"),
-      toMs: localDayStartMs("2026-08-05") + DAY_MS,
+      toMs: localDayStartMs("2026-08-06"),
+    });
+    /* Spring-forward and fall-back days match local midnight-to-midnight, never blind +24h. */
+    expect(archiveDayWindow("2026-03-08")).toEqual({
+      fromMs: localDayStartMs("2026-03-08"),
+      toMs: localDayStartMs("2026-03-09"),
+    });
+    expect(archiveDayWindow("2026-11-01")).toEqual({
+      fromMs: localDayStartMs("2026-11-01"),
+      toMs: localDayStartMs("2026-11-02"),
     });
     expect(archiveDayWindow("not-a-day")).toBeNull();
     /* Date() would roll these over into a real date; the input was fake. */

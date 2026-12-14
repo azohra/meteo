@@ -73,10 +73,10 @@
         }
       ],
       "derived": {
-        "boundaryLayerTopM": 1100,
-        "thermalVelocityMps": 0.97,
+        "boundaryLayerTopM": null,
+        "thermalVelocityMps": 0,
         "cloudBaseM": 1899.2,
-        "usableLiftTopM": 1069
+        "usableLiftTopM": null
       }
     },
     {
@@ -136,9 +136,9 @@
       ],
       "derived": {
         "boundaryLayerTopM": 1377.8,
-        "thermalVelocityMps": 1.37,
+        "thermalVelocityMps": 1.44,
         "cloudBaseM": 1900.7,
-        "usableLiftTopM": 1328
+        "usableLiftTopM": 1334.4
       }
     },
     {
@@ -198,7 +198,7 @@
       ],
       "derived": {
         "boundaryLayerTopM": 2265.9,
-        "thermalVelocityMps": 2,
+        "thermalVelocityMps": 2.1,
         "cloudBaseM": 1902.1,
         "usableLiftTopM": 1902.1
       }
@@ -260,7 +260,7 @@
       ],
       "derived": {
         "boundaryLayerTopM": 3542,
-        "thermalVelocityMps": 2.45,
+        "thermalVelocityMps": 2.58,
         "cloudBaseM": 1903.6,
         "usableLiftTopM": 1903.6
       }
@@ -322,7 +322,7 @@
       ],
       "derived": {
         "boundaryLayerTopM": 3513.6,
-        "thermalVelocityMps": 2.28,
+        "thermalVelocityMps": 2.41,
         "cloudBaseM": 1903.6,
         "usableLiftTopM": 1903.6
       }
@@ -384,7 +384,7 @@
       ],
       "derived": {
         "boundaryLayerTopM": 2668.3,
-        "thermalVelocityMps": 1.76,
+        "thermalVelocityMps": 1.85,
         "cloudBaseM": 1902.6,
         "usableLiftTopM": 1902.6
       }

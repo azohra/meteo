@@ -185,11 +185,11 @@ export const forecastDerivedSchema = z.object({
   cloudBaseM: scalarSchema.describe(
     "Effective cloud base, metres MSL, always present. The LOWER of the surface parcel's condensation level (Bolton 1980, eq. 15) and the first level where the published column itself saturates (dew-point depression at the 0.5 degC hatch threshold, interpolated), clamped to model terrain (a saturated surface puts it at the ground). CAN sit below boundaryLayerTopM — cloud forming inside the convective layer, not an inconsistency. Derivation: https://meteo.azohra.com/docs/forecast/derivation-science/.",
   ),
-  /** Usable-lift top (hcrit), metres MSL — embeds the fixed 1.0 m/s sink convention, capped by cloudBaseM, null on days too weak to beat the sink; other sink rates come from forecast/derive's parameterized usableLiftTopM. */
+  /** Usable-lift top (hcrit), metres MSL — embeds the fixed 1.0 m/s sink convention, capped by cloudBaseM, null on days too weak to beat the sink; other sink rates come from `@azohra/meteo.briefing/derive`'s parameterized usableLiftTopM. */
   usableLiftTopM: scalarSchema
     .nullable()
     .describe(
-      "Usable-lift top (hcrit), metres MSL: where the STRONGEST thermal core — w* x 4 x z^(1/3) x (1 - 0.8 z), z = height / boundary-layer depth — falls back to the pilot's sink rate. EMBEDS the fixed 1.0 m/s sink convention (part of the published value). Capped by cloudBaseM; null when even the profile-maximum core cannot beat the sink (2.02 x w* < 1 m/s). Other sink rates: the parameterized usableLiftTopM in forecast/derive.",
+      "Usable-lift top (hcrit), metres MSL: where the STRONGEST thermal core — w* x 4 x z^(1/3) x (1 - 0.8 z), z = height / boundary-layer depth — falls back to the pilot's sink rate. EMBEDS the fixed 1.0 m/s sink convention (part of the published value). Capped by cloudBaseM; null when even the profile-maximum core cannot beat the sink (2.02 x w* < 1 m/s). Other sink rates: the parameterized usableLiftTopM in @azohra/meteo.briefing/derive.",
     ),
 });
 export type ForecastDerived = z.infer<typeof forecastDerivedSchema>;
@@ -330,7 +330,7 @@ export const smokeDocumentHourSchema = z.object({
    * from it.
    */
   smokePlumeColumnMgm2: scalarSchema.describe(
-    "Vertically integrated wildfire-smoke PM2.5, mg/m² — total smoke over the site regardless of the layer it rides in; the mass input for optics-based derivations.",
+    "Vertically integrated wildfire-smoke PM2.5, mg/m² — total smoke mass reported by the air-quality model; quarantined from optics-based derivations (no AOT is derived from it).",
   ),
 });
 export type SmokeDocumentHour = z.infer<typeof smokeDocumentHourSchema>;
@@ -374,6 +374,14 @@ export function parseSmokeDocument(value: unknown): SmokeDocument | null {
 
 export function parseSmokeDocumentJson(text: string): SmokeDocument | null {
   return parseSmokeDocument(tryParseJson(text));
+}
+
+export function safeParseSmokeDocument(value: unknown): SafeParseResult<SmokeDocument> {
+  return smokeDocumentGuard.safeParse(value);
+}
+
+export function safeParseSmokeDocumentJson(text: string): SafeParseResult<SmokeDocument> {
+  return safeParseJson(text, smokeDocumentGuard);
 }
 
 const observedAtSchema = utcInstantSchema.describe(
@@ -466,7 +474,7 @@ export const observationDocumentSchema = z
       ),
   })
   .describe(
-    "Per-site satellite observation time series (GOES-18 ABI L2 downward shortwave today), published at <model-slug>/sites/<site-slug>.json — measurements, not forecasts; join to profile or smoke documents by instant.",
+    "Per-site satellite observation time series (e.g. GOES-R ABI L2 downward shortwave and aerosol optical depth), published at <model-slug>/sites/<site-slug>.json — measurements, not forecasts; join to profile or smoke documents by instant.",
   );
 export type ObservationDocument = z.infer<typeof observationDocumentSchema>;
 
@@ -482,6 +490,16 @@ export function parseObservationDocumentJson(text: string): ObservationDocument 
   return parseObservationDocument(tryParseJson(text));
 }
 
+export function safeParseObservationDocument(value: unknown): SafeParseResult<ObservationDocument> {
+  return observationDocumentGuard.safeParse(value);
+}
+
+export function safeParseObservationDocumentJson(
+  text: string,
+): SafeParseResult<ObservationDocument> {
+  return safeParseJson(text, observationDocumentGuard);
+}
+
 type NarrowScalars<T> = T extends EnsembleValue
   ? never
   : T extends ReadonlyArray<infer Element>
@@ -495,11 +513,31 @@ export type DeterministicSiteForecast = Omit<NarrowScalars<SiteForecast>, "run">
   run: Omit<ForecastRun, "members"> & { members?: undefined };
 };
 
-/** Narrows a parsed profile to `DeterministicSiteForecast`; `run.members` absence is the deterministic declaration, so no shape scan is needed. */
+function isPlainNumericScalar(value: Scalar | null | undefined): boolean {
+  return value === undefined || value === null || typeof value === "number";
+}
+
+function recordHasOnlyNumericScalars(record: Record<string, unknown>): boolean {
+  for (const value of Object.values(record)) {
+    if (!isPlainNumericScalar(value as Scalar | null | undefined)) return false;
+  }
+  return true;
+}
+
+/** Narrows a parsed profile to `DeterministicSiteForecast`: requires `run.members === undefined` and verifies every scalar position across `hours` is a plain number (or null/undefined), never an ensemble percentile object. */
 export function isDeterministicProfile(
   profile: SiteForecast,
 ): profile is DeterministicSiteForecast {
-  return profile.run.members === undefined;
+  if (profile.run.members !== undefined) return false;
+  for (const hour of profile.hours) {
+    if (!recordHasOnlyNumericScalars(hour.surface)) return false;
+    if (!recordHasOnlyNumericScalars(hour.derived)) return false;
+    if (hour.smoke !== undefined && !recordHasOnlyNumericScalars(hour.smoke)) return false;
+    for (const level of hour.levels) {
+      if (!recordHasOnlyNumericScalars(level)) return false;
+    }
+  }
+  return true;
 }
 
 export const forecastManifestSiteSchema = z.object({
@@ -647,7 +685,7 @@ export const modelEntrySchema = z.object({
     .number()
     .positive()
     .describe(
-      "Upper end of normal for THIS dataset's publish of a run after its referenceTime, hours: provider complete-availability plus pipeline overhead (≤15 min poll + build), rounded up. Judge freshness against runIntervalHours + this; thresholds stay consumer-owned. Seeded 2026-08-10 from the dated [verified] availability times in the portal's forecast-model-feeds reference; re-verify against the accumulated run archive ~September 2026.",
+      "Upper end of normal for this dataset's publish of a run after its referenceTime, hours: provider availability plus pipeline overhead, rounded up. Judge freshness against runIntervalHours + this; thresholds stay consumer-owned.",
     ),
   /** Machine-readable retirement notice; absent for models with no announced retirement. */
   sunset: z
@@ -681,7 +719,7 @@ export const smokeModelEntrySchema = z.object({
     .number()
     .positive()
     .describe(
-      "Upper end of normal for THIS dataset's publish of a run after its referenceTime, hours — semantics, 2026-08-10 forecast-model-feeds seeding, and ~September 2026 re-verification intent exactly as on the profile entries.",
+      "Upper end of normal for this dataset's publish of a run after its referenceTime, hours — same freshness semantics as profile model entries.",
     ),
   kind: z.enum(["deterministic", "ensemble"]),
   experimental: z.boolean(),
@@ -721,14 +759,14 @@ export const modelCatalogueSchema = z
       .array(smokeModelEntrySchema)
       .optional()
       .describe(
-        "Smoke-document models (RAQDPS today) — separate from models so pre-smoke consumers keep parsing the catalogue. Absence means the catalogue predates smoke documents.",
+        "Smoke-document models — separate from models so pre-smoke consumers keep parsing the catalogue. Absence means the catalogue predates smoke documents.",
       ),
     /** Observation datasets — separate from `models` so pre-observation consumers keep parsing the catalogue. */
     observationModels: z
       .array(observationModelEntrySchema)
       .optional()
       .describe(
-        "Observation datasets (GOES-18 DSR today) — separate from models so pre-observation consumers keep parsing the catalogue. Absence means the catalogue predates observations.",
+        "Observation datasets — separate from models so pre-observation consumers keep parsing the catalogue. Absence means the catalogue predates observations.",
       ),
   })
   .describe(
@@ -992,6 +1030,14 @@ export function parseSiteForecastJson(text: string): SiteForecast | null {
   return parseSiteForecast(tryParseJson(text));
 }
 
+export function safeParseSiteForecast(value: unknown): SafeParseResult<SiteForecast> {
+  return siteForecastGuard.safeParse(value);
+}
+
+export function safeParseSiteForecastJson(text: string): SafeParseResult<SiteForecast> {
+  return safeParseJson(text, siteForecastGuard);
+}
+
 const forecastManifestGuard = versionedGuard<ForecastManifest>([
   { version: MANIFEST_SCHEMA_VERSION, schema: forecastManifestSchema },
 ]);
@@ -1003,6 +1049,26 @@ export function parseForecastManifest(value: unknown): ForecastManifest | null {
 export function parseForecastManifestJson(text: string): ForecastManifest | null {
   return parseForecastManifest(tryParseJson(text));
 }
+
+export function safeParseForecastManifest(value: unknown): SafeParseResult<ForecastManifest> {
+  return forecastManifestGuard.safeParse(value);
+}
+
+export function safeParseForecastManifestJson(text: string): SafeParseResult<ForecastManifest> {
+  return safeParseJson(text, forecastManifestGuard);
+}
+
+/** One diagnostic issue reported by a `safeParse*` guard. */
+export interface ParseIssue {
+  path: ReadonlyArray<PropertyKey>;
+  message: string;
+  code: string;
+}
+
+/** Discriminated diagnostic result returned by every `safeParse*` guard. */
+export type SafeParseResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; issues: ReadonlyArray<ParseIssue> };
 
 /**
  * A document family's version chain: the wire schema of every version ever
@@ -1023,6 +1089,7 @@ export interface FamilyVersionLink {
 
 export interface VersionedGuard<Newest> {
   parse(value: unknown): Newest | null;
+  safeParse(value: unknown): SafeParseResult<Newest>;
   /** Every schemaVersion this guard accepts, oldest first. */
   supportedVersions: readonly number[];
   /** The version writers emit — the last link's. */
@@ -1033,21 +1100,51 @@ export function versionedGuard<Newest>(
   chain: readonly FamilyVersionLink[],
 ): VersionedGuard<Newest> {
   const supportedVersions = chain.map((link) => link.version);
+  const safeParse = (value: unknown): SafeParseResult<Newest> => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return {
+        ok: false,
+        issues: [{ path: [], message: "expected a JSON object document", code: "invalid_type" }],
+      };
+    }
+    const declared = (value as { schemaVersion?: unknown }).schemaVersion;
+    const start = chain.findIndex((link) => link.version === declared);
+    if (start === -1) {
+      return {
+        ok: false,
+        issues: [
+          {
+            path: ["schemaVersion"],
+            message: `unsupported schemaVersion ${String(declared)}; expected one of [${supportedVersions.join(", ")}]`,
+            code: "unsupported_version",
+          },
+        ],
+      };
+    }
+    const parsed = chain[start].schema.safeParse(value);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path,
+          message: issue.message,
+          code: issue.code,
+        })),
+      };
+    }
+    let document: unknown = parsed.data;
+    for (let index = start; index < chain.length - 1; index += 1) {
+      document = chain[index].upgrade!(document);
+    }
+    return { ok: true, value: document as Newest };
+  };
   return {
     supportedVersions,
     newestVersion: supportedVersions[supportedVersions.length - 1],
+    safeParse,
     parse(value: unknown): Newest | null {
-      if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-      const declared = (value as { schemaVersion?: unknown }).schemaVersion;
-      const start = chain.findIndex((link) => link.version === declared);
-      if (start === -1) return null;
-      const parsed = chain[start].schema.safeParse(value);
-      if (!parsed.success) return null;
-      let document: unknown = parsed.data;
-      for (let index = start; index < chain.length - 1; index += 1) {
-        document = chain[index].upgrade!(document);
-      }
-      return document as Newest;
+      const result = safeParse(value);
+      return result.ok ? result.value : null;
     },
   };
 }
@@ -1064,6 +1161,16 @@ export function parseObservationManifestJson(text: string): ObservationManifest 
   return parseObservationManifest(tryParseJson(text));
 }
 
+export function safeParseObservationManifest(value: unknown): SafeParseResult<ObservationManifest> {
+  return observationManifestGuard.safeParse(value);
+}
+
+export function safeParseObservationManifestJson(
+  text: string,
+): SafeParseResult<ObservationManifest> {
+  return safeParseJson(text, observationManifestGuard);
+}
+
 const manifestGuard = versionedGuard<Manifest>([
   { version: MANIFEST_SCHEMA_VERSION, schema: manifestSchema },
 ]);
@@ -1074,6 +1181,14 @@ export function parseManifest(value: unknown): Manifest | null {
 
 export function parseManifestJson(text: string): Manifest | null {
   return parseManifest(tryParseJson(text));
+}
+
+export function safeParseManifest(value: unknown): SafeParseResult<Manifest> {
+  return manifestGuard.safeParse(value);
+}
+
+export function safeParseManifestJson(text: string): SafeParseResult<Manifest> {
+  return safeParseJson(text, manifestGuard);
 }
 
 const modelCatalogueGuard = versionedGuard<ModelCatalogue>([
@@ -1088,6 +1203,14 @@ export function parseModelCatalogueJson(text: string): ModelCatalogue | null {
   return parseModelCatalogue(tryParseJson(text));
 }
 
+export function safeParseModelCatalogue(value: unknown): SafeParseResult<ModelCatalogue> {
+  return modelCatalogueGuard.safeParse(value);
+}
+
+export function safeParseModelCatalogueJson(text: string): SafeParseResult<ModelCatalogue> {
+  return safeParseJson(text, modelCatalogueGuard);
+}
+
 const sitesCatalogueGuard = versionedGuard<SitesCatalogue>([
   { version: SITES_SCHEMA_VERSION, schema: sitesCatalogueSchema },
 ]);
@@ -1098,6 +1221,14 @@ export function parseSitesCatalogue(value: unknown): SitesCatalogue | null {
 
 export function parseSitesCatalogueJson(text: string): SitesCatalogue | null {
   return parseSitesCatalogue(tryParseJson(text));
+}
+
+export function safeParseSitesCatalogue(value: unknown): SafeParseResult<SitesCatalogue> {
+  return sitesCatalogueGuard.safeParse(value);
+}
+
+export function safeParseSitesCatalogueJson(text: string): SafeParseResult<SitesCatalogue> {
+  return safeParseJson(text, sitesCatalogueGuard);
 }
 
 // The first real two-link chain: v2 predates the measured point and
@@ -1115,6 +1246,14 @@ export function parseSiteContextJson(text: string): SiteContext | null {
   return parseSiteContext(tryParseJson(text));
 }
 
+export function safeParseSiteContext(value: unknown): SafeParseResult<SiteContext> {
+  return siteContextGuard.safeParse(value);
+}
+
+export function safeParseSiteContextJson(text: string): SafeParseResult<SiteContext> {
+  return safeParseJson(text, siteContextGuard);
+}
+
 const runsIndexGuard = versionedGuard<RunsIndex>([
   { version: RUNS_INDEX_SCHEMA_VERSION, schema: runsIndexSchema },
 ]);
@@ -1125,6 +1264,33 @@ export function parseRunsIndex(value: unknown): RunsIndex | null {
 
 export function parseRunsIndexJson(text: string): RunsIndex | null {
   return parseRunsIndex(tryParseJson(text));
+}
+
+export function safeParseRunsIndex(value: unknown): SafeParseResult<RunsIndex> {
+  return runsIndexGuard.safeParse(value);
+}
+
+export function safeParseRunsIndexJson(text: string): SafeParseResult<RunsIndex> {
+  return safeParseJson(text, runsIndexGuard);
+}
+
+function safeParseJson<T>(text: string, guard: VersionedGuard<T>): SafeParseResult<T> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return {
+      ok: false,
+      issues: [
+        {
+          path: [],
+          message: `invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+          code: "invalid_json",
+        },
+      ],
+    };
+  }
+  return guard.safeParse(value);
 }
 
 function tryParseJson(text: string): unknown {

@@ -65,9 +65,17 @@ export function soundingForSelectedHour(profile: SiteForecast, timeZone: string)
 By default, the altitude domain spans `site.modelElevationM` to a padded ceiling
 above all levels, derived heights, and `launch` across the full profile so the
 axis stays fixed while scrubbing hours. Override geometry with `floorM`, `topM`,
-`widthPx`, and `heightPx`, and toggle layers via `overlays`
+`widthPx`, `heightPx`, and `units` (`DisplayUnits`: speed, altitude,
+temperature, pressure), and toggle layers via `overlays`
 (`DEFAULT_SOUNDING_OVERLAYS`: `temperature`, `dewPoint`, `parcel`, `wind`,
-`boundaryLayerTop`, `cloudBase`, `usableLiftTop`, `launch`).
+`boundaryLayerTop`, `cloudBase`, `usableLiftTop`, `launch`, plus opt-in
+thermodynamic layers `dryAdiabats`, `moistAdiabats`, `buoyancy`, and
+`triggerTemperature`).
+
+For the same `validAt` hour, `@azohra/meteo.briefing/hodograph`
+(`buildHodographScene`, `renderHodographSvg`) plots the wind profile as a polar
+spiral coloured by altitude with the climb-band shear vector and interactive
+level hit-testing.
 
 ## Vertical resolution and parcel trace
 

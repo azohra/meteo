@@ -25,6 +25,7 @@ sources = [
   "src/**",
   "test/**",
   "schema/**",
+  "styles.css",
   "vitest.config.ts",
   "tsconfig.json",
   "package.json",

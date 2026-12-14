@@ -3,7 +3,7 @@ import {
   findRecord,
   lambertConeConstant,
   lambertEarthWind,
-  pairSpan,
+  type FetchRecordBatchOptions,
   type IdxRecord,
 } from "@azohra/meteo.grib";
 import type { ForecastSemantics } from "@azohra/meteo.briefing/contract";
@@ -14,20 +14,21 @@ import { dewPointC, dewPointDepressionC } from "@azohra/meteo.briefing/derive";
 import {
   fetchIndex,
   fetchRecord,
+  fetchRecordBatch,
   sampleSites,
-  sampleSitesUv,
   windFromUv,
   type GridPointValue,
   type NoaaOptions,
   type SampleSite,
 } from "../providers/noaa.js";
 import type { Site } from "../sites.js";
-import { DownloadCounters, exists, type TransportFetch } from "../providers/transport.js";
+import { DownloadCounters, type TransportFetch } from "../providers/transport.js";
 import {
   KELVIN,
   emptyHour,
   isCompleteLevel,
   parseCycleStamp,
+  probeLatestCompleteRun,
   profileInstant,
   requiredValue,
   runConcurrent,
@@ -38,29 +39,34 @@ import {
 } from "./common.js";
 import { publishRun } from "./publication.js";
 
+/** Maximum byte gap merged into a single coalesced HTTP 206 Range request. */
+export const COALESCE_MAX_GAP_BYTES = 256 * 1024;
+/** Maximum total span of a single coalesced HTTP 206 Range request. */
+export const COALESCE_MAX_SPAN_BYTES = 16 * 1024 * 1024;
+
 export interface NoaaWire {
   fetchIndex(url: string): Promise<IdxRecord[]>;
   fetchRecord(url: string, record: IdxRecord): Promise<unknown>;
+  fetchRecordBatch?(
+    url: string,
+    records: readonly IdxRecord[],
+    options?: FetchRecordBatchOptions,
+  ): Promise<Map<IdxRecord, unknown>>;
   sampleSites(
     message: unknown,
     sites: readonly SampleSite[],
     maxDistanceKm: number,
   ): Record<string, GridPointValue>;
-  sampleSitesUv?(
-    message: unknown,
-    sites: readonly SampleSite[],
-    maxDistanceKm: number,
-  ): [Record<string, GridPointValue>, Record<string, GridPointValue>];
 }
 
 function liveWire(options: NoaaOptions): NoaaWire {
   return {
     fetchIndex: (url) => fetchIndex(url, options),
     fetchRecord: (url, record) => fetchRecord(url, record, options),
+    fetchRecordBatch: (url, records, batchOptions) =>
+      fetchRecordBatch(url, records, { ...options, ...batchOptions }),
     sampleSites: (message, sites, maxDistanceKm) =>
       sampleSites(message as Uint8Array, sites, maxDistanceKm),
-    sampleSitesUv: (message, sites, maxDistanceKm) =>
-      sampleSitesUv(message as Uint8Array, sites, maxDistanceKm),
   };
 }
 
@@ -82,18 +88,27 @@ export interface NoaaHourTools {
 
 export type NoaaHourTask = (tools: NoaaHourTools) => Promise<void>;
 
+export interface NoaaPlannedRecord {
+  token: string;
+  fileHour: number;
+  variable: string;
+  level: string;
+  forecast?: string;
+  qualifier?: string;
+}
+
 type Convert = (value: number) => number;
 
 /**
  * One NOAA idx-record model: the provider facts the shared engine below
  * consumes. File tokens name the distinct GRIB files a run publishes
- * (RRFS prslev/2dfld, NAM's layered-cloud companion); single-file models
- * use "" and their fileUrl ignores the token.
+ * (RRFS prslev/2dfld); single-file models use "" and their fileUrl ignores
+ * the token.
  */
 export interface NoaaModel {
   slug: string;
   label: string;
-  /** The pinned-cycle grammar's name; both NAM products pin as "NAM". */
+  /** The pinned-cycle grammar's name. */
   cycleName: string;
   runHours: readonly string[];
   forecastHours: readonly number[];
@@ -103,17 +118,14 @@ export interface NoaaModel {
   pressureLevels: readonly number[];
   surfaceToken: string;
   pressureToken: string;
-  /** Layered-cloud companion file; absent means the surface file carries them. */
-  cloudLayerToken?: string;
   fileUrl(token: string, date: string, runHour: string, forecastHour: number): string;
   completionUrls(date: string, runHour: string): string[];
   /** Extra surface-file index hours beyond the slots (GFS windowed companions). */
   extraIndexHours?(slotHours: readonly number[]): number[];
+  /** Records read by hourTasks so they coalesce into each file's single batch. */
+  plannedRecords?(slotHours: readonly number[]): ReadonlyArray<NoaaPlannedRecord>;
   surfaceFields: Record<string, [variable: string, level: string, convert: Convert]>;
   optionalSurfaceFields: Record<string, [variable: string, level: string]>;
-  /** Cloud-layer fields read from cloudLayerToken's file (NAM); others carry
-   * them in optionalSurfaceFields. */
-  cloudLayerFields?: Record<string, [variable: string, level: string]>;
   smokeFields?: Record<
     string,
     [variable: string, level: string, qualifier: string | undefined, convert: Convert]
@@ -130,8 +142,6 @@ export interface NoaaModel {
   };
   /** Lambert-conformal wind rotation; absent on lat-lon grids (GFS). */
   lambert?: { orientationDeg: number; cone: number };
-  /** Coalesce adjacent U/V records into one ranged GET (NAM's slow host). */
-  pairSpanUv?: boolean;
   /** Model-specific per-hour work: precipitation algebra, GFS's windowed fluxes. */
   hourTasks: readonly NoaaHourTask[];
 }
@@ -154,27 +164,12 @@ export async function latestCompleteRun(
   fetchImpl: TransportFetch = globalThis.fetch,
   now: () => Date = () => new Date(),
 ): Promise<NoaaRun | null> {
-  const current = now();
-  for (const dayOffset of [0, 1]) {
-    const day = new Date(current.getTime() - dayOffset * 86_400_000);
-    const date = day.toISOString().slice(0, 10).replaceAll("-", "");
-    for (const hour of model.runHours) {
-      if (dayOffset === 0 && Number.parseInt(hour, 10) > current.getUTCHours()) {
-        continue;
-      }
-      let complete = true;
-      for (const url of model.completionUrls(date, hour)) {
-        if (!(await exists(url, fetchImpl))) {
-          complete = false;
-          break;
-        }
-      }
-      if (complete) {
-        return { date, hour };
-      }
-    }
-  }
-  return null;
+  return probeLatestCompleteRun(
+    model.runHours,
+    (date, hour) => model.completionUrls(date, hour),
+    fetchImpl,
+    now,
+  );
 }
 
 export interface BuildProfilesOptions {
@@ -205,13 +200,7 @@ export async function buildProfiles(
   const firstForecastHour = forecastSlots[0]!.forecastHour;
   const slotHours = forecastSlots.map((slot) => slot.forecastHour);
 
-  const tokens = [
-    ...new Set([
-      model.surfaceToken,
-      model.pressureToken,
-      ...(model.cloudLayerToken !== undefined ? [model.cloudLayerToken] : []),
-    ]),
-  ];
+  const tokens = [...new Set([model.surfaceToken, model.pressureToken])];
   const recordStores = new Map(tokens.map((token) => [token, new Map<number, IdxRecord[]>()]));
   const indexHoursFor = (token: string): number[] =>
     token === model.surfaceToken
@@ -230,7 +219,162 @@ export async function buildProfiles(
     model.fetchConcurrency,
   );
 
-  const recordValues = async (
+  // Plan every needed .idx record per (token, forecastHour) file so contiguous
+  // and near-contiguous fields coalesce into minimal HTTP 206 Range GETs, and
+  // memoize decoded samples so companion fields (e.g. GFS windowed fluxes and
+  // precip) are never fetched or decoded twice across adjacent forecast steps.
+  const recordKey = (token: string, forecastHour: number, record: IdxRecord): string =>
+    `${token}#${forecastHour}#${record.offset}#${record.length ?? "eof"}`;
+  const sampledCache = new Map<string, Promise<Record<string, GridPointValue>>>();
+
+  const plannedByFile = new Map<
+    string,
+    { token: string; forecastHour: number; records: Set<IdxRecord> }
+  >();
+  const addPlannedRecord = (
+    token: string,
+    forecastHour: number,
+    variable: string,
+    level: string,
+    forecast?: string,
+    qualifier?: string,
+    optional = false,
+  ): void => {
+    const indexRecords = recordStores.get(token)?.get(forecastHour);
+    if (indexRecords === undefined) return;
+    let record: IdxRecord;
+    try {
+      record = findRecord(
+        indexRecords,
+        variable,
+        level,
+        forecast ?? `${forecastHour} hour fcst`,
+        qualifier,
+      );
+    } catch (error) {
+      if (optional && isMissingRecord(error)) return;
+      throw error;
+    }
+    const fileKey = `${token}#${forecastHour}`;
+    let entry = plannedByFile.get(fileKey);
+    if (entry === undefined) {
+      entry = { token, forecastHour, records: new Set() };
+      plannedByFile.set(fileKey, entry);
+    }
+    entry.records.add(record);
+  };
+
+  addPlannedRecord(model.surfaceToken, firstForecastHour, "HGT", "surface");
+  for (const slot of forecastSlots) {
+    const h = slot.forecastHour;
+    addPlannedRecord(model.surfaceToken, h, "TMP", "2 m above ground");
+    addPlannedRecord(model.surfaceToken, h, "DPT", "2 m above ground");
+    addPlannedRecord(model.surfaceToken, h, "UGRD", "10 m above ground");
+    addPlannedRecord(model.surfaceToken, h, "VGRD", "10 m above ground");
+    for (const [variable, level] of Object.values(model.surfaceFields)) {
+      addPlannedRecord(model.surfaceToken, h, variable, level);
+    }
+    for (const [variable, level] of Object.values(model.optionalSurfaceFields)) {
+      addPlannedRecord(model.surfaceToken, h, variable, level, undefined, undefined, true);
+    }
+    if (model.smokeFields !== undefined) {
+      const indexRecords = recordStores.get(model.surfaceToken)!.get(h)!;
+      const smokeRecords: IdxRecord[] = [];
+      let allSmokePresent = true;
+      for (const [variable, level, qualifier] of Object.values(model.smokeFields)) {
+        try {
+          smokeRecords.push(findRecord(indexRecords, variable, level, `${h} hour fcst`, qualifier));
+        } catch (error) {
+          if (isMissingRecord(error)) {
+            allSmokePresent = false;
+            break;
+          }
+          throw error;
+        }
+      }
+      if (allSmokePresent) {
+        const fileKey = `${model.surfaceToken}#${h}`;
+        let entry = plannedByFile.get(fileKey);
+        if (entry === undefined) {
+          entry = { token: model.surfaceToken, forecastHour: h, records: new Set() };
+          plannedByFile.set(fileKey, entry);
+        }
+        for (const record of smokeRecords) {
+          entry.records.add(record);
+        }
+      }
+    }
+    for (const pressureHpa of model.pressureLevels) {
+      const level = `${pressureHpa} mb`;
+      addPlannedRecord(model.pressureToken, h, "TMP", level);
+      addPlannedRecord(model.pressureToken, h, model.levelDewPoint ? "DPT" : "RH", level);
+      addPlannedRecord(model.pressureToken, h, "HGT", level);
+      addPlannedRecord(model.pressureToken, h, "UGRD", level);
+      addPlannedRecord(model.pressureToken, h, "VGRD", level);
+      if (model.levelCloudFraction) {
+        addPlannedRecord(model.pressureToken, h, "TCDC", level, undefined, undefined, true);
+      }
+      if (model.verticalVelocity.levels.includes(pressureHpa)) {
+        addPlannedRecord(
+          model.pressureToken,
+          h,
+          model.verticalVelocity.variable,
+          level,
+          undefined,
+          undefined,
+          true,
+        );
+      }
+    }
+  }
+  for (const extra of model.plannedRecords?.(slotHours) ?? []) {
+    addPlannedRecord(
+      extra.token,
+      extra.fileHour,
+      extra.variable,
+      extra.level,
+      extra.forecast,
+      extra.qualifier,
+    );
+  }
+
+  const plannedFiles = [...plannedByFile.values()];
+  const perFileConcurrency = Math.max(
+    1,
+    Math.floor(
+      model.fetchConcurrency / Math.max(1, Math.min(model.fetchConcurrency, plannedFiles.length)),
+    ),
+  );
+  await runConcurrent(
+    plannedFiles.map(({ token, forecastHour, records }) => async (): Promise<void> => {
+      const url = model.fileUrl(token, run.date, run.hour, forecastHour);
+      const recordList = [...records];
+      if (wire.fetchRecordBatch !== undefined) {
+        const fetched = await wire.fetchRecordBatch(url, recordList, {
+          maxGapBytes: COALESCE_MAX_GAP_BYTES,
+          maxSpanBytes: COALESCE_MAX_SPAN_BYTES,
+          concurrency: perFileConcurrency,
+        });
+        for (const [record, data] of fetched) {
+          sampledCache.set(
+            recordKey(token, forecastHour, record),
+            Promise.resolve(wire.sampleSites(data, sites, model.maxNearestKm)),
+          );
+        }
+      } else {
+        for (const record of recordList) {
+          const data = await wire.fetchRecord(url, record);
+          sampledCache.set(
+            recordKey(token, forecastHour, record),
+            Promise.resolve(wire.sampleSites(data, sites, model.maxNearestKm)),
+          );
+        }
+      }
+    }),
+    model.fetchConcurrency,
+  );
+
+  const recordValues = (
     token: string,
     forecastHour: number,
     variable: string,
@@ -245,11 +389,19 @@ export async function buildProfiles(
       forecast ?? `${forecastHour} hour fcst`,
       qualifier,
     );
-    const data = await wire.fetchRecord(
-      model.fileUrl(token, run.date, run.hour, forecastHour),
-      record,
-    );
-    return wire.sampleSites(data, sites, model.maxNearestKm);
+    const key = recordKey(token, forecastHour, record);
+    let cached = sampledCache.get(key);
+    if (cached === undefined) {
+      cached = (async () => {
+        const data = await wire.fetchRecord(
+          model.fileUrl(token, run.date, run.hour, forecastHour),
+          record,
+        );
+        return wire.sampleSites(data, sites, model.maxNearestKm);
+      })();
+      sampledCache.set(key, cached);
+    }
+    return cached;
   };
 
   const windValues = async (
@@ -257,25 +409,8 @@ export async function buildProfiles(
     forecastHour: number,
     level: string,
   ): Promise<Record<string, [number, number] | null>> => {
-    let u: Record<string, GridPointValue>;
-    let v: Record<string, GridPointValue>;
-    if (model.pairSpanUv) {
-      const forecast = `${forecastHour} hour fcst`;
-      const records = recordStores.get(token)!.get(forecastHour)!;
-      const uRecord = findRecord(records, "UGRD", level, forecast);
-      const vRecord = findRecord(records, "VGRD", level, forecast);
-      const url = model.fileUrl(token, run.date, run.hour, forecastHour);
-      if (uRecord.offset === vRecord.offset) {
-        const data = await wire.fetchRecord(url, pairSpan(uRecord, vRecord));
-        [u, v] = wire.sampleSitesUv!(data, sites, model.maxNearestKm);
-      } else {
-        u = wire.sampleSites(await wire.fetchRecord(url, uRecord), sites, model.maxNearestKm);
-        v = wire.sampleSites(await wire.fetchRecord(url, vRecord), sites, model.maxNearestKm);
-      }
-    } else {
-      u = await recordValues(token, forecastHour, "UGRD", level);
-      v = await recordValues(token, forecastHour, "VGRD", level);
-    }
+    const u = await recordValues(token, forecastHour, "UGRD", level);
+    const v = await recordValues(token, forecastHour, "VGRD", level);
     const winds: Record<string, [number, number] | null> = {};
     for (const site of sites) {
       const slug = site.slug;
@@ -517,8 +652,6 @@ export async function buildProfiles(
     },
   });
 
-  const cloudLayerToken = model.cloudLayerToken ?? model.surfaceToken;
-
   const tasksForHour = (hourIndex: number): Array<() => Promise<void>> => [
     temperatureTask(hourIndex),
     surfaceWindTask(hourIndex),
@@ -528,9 +661,6 @@ export async function buildProfiles(
     ),
     ...Object.entries(model.optionalSurfaceFields).map(([fieldName, [variable, level]]) =>
       optionalSurfaceTask(hourIndex, fieldName, variable, level, model.surfaceToken),
-    ),
-    ...Object.entries(model.cloudLayerFields ?? {}).map(([fieldName, [variable, level]]) =>
-      optionalSurfaceTask(hourIndex, fieldName, variable, level, cloudLayerToken),
     ),
     ...(model.smokeFields !== undefined ? [smokeTask(hourIndex)] : []),
     ...model.pressureLevels.map((level) => pressureTask(hourIndex, level)),
@@ -764,6 +894,44 @@ export const GFS: NoaaModel = {
     slotHours
       .filter((hour) => windowStart(hour) !== hour - GFS_STEP_HOURS)
       .map((hour) => hour - GFS_STEP_HOURS),
+  plannedRecords: (slotHours) => {
+    const hours = [
+      ...new Set([
+        ...slotHours,
+        ...slotHours
+          .filter((hour) => windowStart(hour) !== hour - GFS_STEP_HOURS)
+          .map((hour) => hour - GFS_STEP_HOURS),
+      ]),
+    ];
+    const planned: NoaaPlannedRecord[] = [];
+    for (const fileHour of hours) {
+      const window = `${windowStart(fileHour)}-${fileHour} hour`;
+      planned.push(
+        {
+          token: "",
+          fileHour,
+          variable: "LHTFL",
+          level: "surface",
+          forecast: `${window} ave fcst`,
+        },
+        {
+          token: "",
+          fileHour,
+          variable: "SHTFL",
+          level: "surface",
+          forecast: `${window} ave fcst`,
+        },
+        {
+          token: "",
+          fileHour,
+          variable: "APCP",
+          level: "surface",
+          forecast: `${window} acc fcst`,
+        },
+      );
+    }
+    return planned;
+  },
   surfaceFields: {
     cloudCoverPercent: ["TCDC", "entire atmosphere", (v) => v],
     seaLevelPressureHpa: ["PRMSL", "mean sea level", (v) => v / 100.0],
@@ -809,173 +977,12 @@ export const GFS: NoaaModel = {
 };
 
 // ---------------------------------------------------------------------------
-// NAM — two products off one table
-// ---------------------------------------------------------------------------
-
-const NAM_BASE_URL = "https://noaa-nam-pds.s3.amazonaws.com";
-const NAM_PRESSURE_LEVELS = [925, 900, 875, 850, 800, 750, 700, 650, 600] as const;
-
-export interface NamModel extends NoaaModel {
-  hourlyThrough: number; // last hour of the hourly cadence; 3-hourly beyond
-  bucketResetHours: number; // APCP bucket length on the 00/12Z cycles
-  offCycleBucketResetHours: number; // APCP bucket length on 06/18Z
-}
-
-function namFileUrl(token: string, date: string, runHour: string, forecastHour: number): string {
-  const step = String(forecastHour).padStart(2, "0");
-  return `${NAM_BASE_URL}/nam.${date}/nam.t${runHour}z.${token}${step}.tm00.grib2`;
-}
-
-export function precipFetches(
-  product: NamModel,
-  runHour: string,
-  forecastHour: number,
-): [fetches: Array<[fileHour: number, forecast: string]>, windowHours: number] {
-  if (forecastHour > product.hourlyThrough) {
-    return [[[forecastHour, `${forecastHour - 3}-${forecastHour} hour acc fcst`]], 3];
-  }
-  const reset =
-    runHour === "00" || runHour === "12"
-      ? product.bucketResetHours
-      : product.offCycleBucketResetHours;
-  const start = Math.floor((forecastHour - 1) / reset) * reset;
-  const current: [number, string] = [forecastHour, `${start}-${forecastHour} hour acc fcst`];
-  if (forecastHour - start === 1) {
-    return [[current], 1];
-  }
-  return [[current, [forecastHour - 1, `${start}-${forecastHour - 1} hour acc fcst`]], 1];
-}
-
-// NAM buckets accumulate from a per-cycle reset, so a step's millimetres
-// are the bucket minus the previous step's bucket within the same window.
-function namPrecipitationTask(product: NamModel): NoaaHourTask {
-  return async (tools) => {
-    const [fetches, windowHours] = precipFetches(product, tools.runHour, tools.forecastHour);
-    const samples: Array<Record<string, GridPointValue>> = [];
-    for (const [fileHour, forecast] of fetches) {
-      samples.push(await tools.values(fileHour, "APCP", "surface", forecast));
-    }
-    for (const site of tools.sites) {
-      const slug = site.slug;
-      let millimetres = requiredValue("NOAA", samples[0]![slug]!.value, "precipitationMm", site);
-      if (samples.length === 2) {
-        millimetres -= requiredValue("NOAA", samples[1]![slug]!.value, "precipitationMm", site);
-      }
-      tools.set(slug, "precipitationMm", millimetres / windowHours);
-    }
-  };
-}
-
-// NAM publishes PRMSL directly; the PRES:surface record beside it is
-// station pressure, not the contract's MSL pressure.
-const NAM_SURFACE_FIELDS: Record<string, [string, string, Convert]> = {
-  cloudCoverPercent: ["TCDC", "entire atmosphere (considered as a single layer)", (v) => v],
-  latentHeatFluxWm2: ["LHTFL", "surface", (v) => v],
-  seaLevelPressureHpa: ["PRMSL", "mean sea level", (v) => v / 100.0],
-  sensibleHeatFluxWm2: ["SHTFL", "surface", (v) => v],
-};
-const NAM_OPTIONAL_SURFACE_FIELDS: Record<string, [string, string]> = {
-  windGustMps: ["GUST", "surface"],
-  capeJkg: ["CAPE", "surface"],
-  cinJkg: ["CIN", "surface"],
-  pblHeightM: ["HPBL", "surface"],
-};
-export const CLOUD_LAYER_FIELDS: Record<string, [string, string]> = {
-  lowCloudPercent: ["LCDC", "low cloud layer"],
-  midCloudPercent: ["MCDC", "middle cloud layer"],
-  highCloudPercent: ["HCDC", "high cloud layer"],
-};
-
-function namProduct(
-  facts: Pick<
-    NamModel,
-    "slug" | "label" | "forecastHours" | "hourlyThrough" | "bucketResetHours"
-  > & {
-    fileToken: string;
-    offCycleBucketResetHours: number;
-    lambertOrientationDeg: number; // LoV
-    lambertCone: number; // sin(Latin1); one standard parallel on both grids
-    maxNearestKm: number;
-    cloudFileToken: string | null; // layered cloud companion file, if separate
-  },
-): NamModel {
-  const product: NamModel = {
-    slug: facts.slug,
-    label: facts.label,
-    cycleName: "NAM",
-    runHours: ["18", "12", "06", "00"],
-    forecastHours: facts.forecastHours,
-    // noaa-nam-pds serves ranged GETs at ~1 s per request, so connections,
-    // not bandwidth, pace the nest — this gate runs wider than the other
-    // NOAA builders' 10 for that reason.
-    fetchConcurrency: 14,
-    maxNearestKm: facts.maxNearestKm,
-    semantics: { gust: "instant", precipitation: "windowMeanRate" },
-    pressureLevels: NAM_PRESSURE_LEVELS,
-    surfaceToken: facts.fileToken,
-    pressureToken: facts.fileToken,
-    ...(facts.cloudFileToken !== null ? { cloudLayerToken: facts.cloudFileToken } : {}),
-    fileUrl: namFileUrl,
-    completionUrls: (date, runHour) => {
-      const last = facts.forecastHours[facts.forecastHours.length - 1]!;
-      const urls = [namFileUrl(facts.fileToken, date, runHour, last) + ".idx"];
-      if (facts.cloudFileToken !== null) {
-        urls.push(namFileUrl(facts.cloudFileToken, date, runHour, last) + ".idx");
-      }
-      return urls;
-    },
-    surfaceFields: NAM_SURFACE_FIELDS,
-    optionalSurfaceFields: NAM_OPTIONAL_SURFACE_FIELDS,
-    cloudLayerFields: CLOUD_LAYER_FIELDS,
-    levelDewPoint: false,
-    verticalVelocity: { variable: "VVEL", levels: NAM_PRESSURE_LEVELS },
-    lambert: { orientationDeg: facts.lambertOrientationDeg, cone: facts.lambertCone },
-    pairSpanUv: true,
-    hourTasks: [],
-    hourlyThrough: facts.hourlyThrough,
-    bucketResetHours: facts.bucketResetHours,
-    offCycleBucketResetHours: facts.offCycleBucketResetHours,
-  };
-  return { ...product, hourTasks: [namPrecipitationTask(product)] };
-}
-
-export const NAM_PRODUCTS: Record<string, NamModel> = {
-  "nam-conus-nest": namProduct({
-    slug: "nam-conus-nest",
-    label: "NAM CONUS nest",
-    fileToken: "conusnest.hiresf",
-    forecastHours: range(1, 61),
-    hourlyThrough: 60,
-    bucketResetHours: 3,
-    offCycleBucketResetHours: 3,
-    lambertOrientationDeg: 262.5,
-    lambertCone: lambertConeConstant(38.5, 38.5),
-    maxNearestKm: 5.0,
-    cloudFileToken: null,
-  }),
-  nam: namProduct({
-    slug: "nam",
-    label: "NAM 12 km",
-    fileToken: "awphys",
-    forecastHours: [...range(1, 37), ...range(39, 85, 3)],
-    hourlyThrough: 36,
-    bucketResetHours: 12,
-    offCycleBucketResetHours: 3,
-    lambertOrientationDeg: 265.0,
-    lambertCone: lambertConeConstant(25.0, 25.0),
-    maxNearestKm: 15.0,
-    cloudFileToken: "awip12",
-  }),
-};
-
-// ---------------------------------------------------------------------------
 // RRFS
 // ---------------------------------------------------------------------------
 
-// rrfs_public/ is the bucket prefix NOAA GSL's pipelines name as the v1.0
-// destination, with the .idx sidecars the NOMADS trees lack.
+// Operational RRFS v1.0 S3 bucket per SCN 26-48, with .idx sidecars.
 // METEO_RRFS_BASE re-points the builder without a release.
-export const DEFAULT_BASE_URL = "https://noaa-rrfs-pds.s3.amazonaws.com/rrfs_public";
+export const DEFAULT_BASE_URL = "https://noaa-rrfs-ops-pds.s3.amazonaws.com";
 export function baseUrl(): string {
   return (process.env["METEO_RRFS_BASE"] ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
@@ -1038,6 +1045,14 @@ export const RRFS: NoaaModel = {
     rrfsFileUrl("prslev", date, runHour, 84) + ".idx",
     rrfsFileUrl("2dfld", date, runHour, 84) + ".idx",
   ],
+  plannedRecords: (slotHours) =>
+    slotHours.map((fileHour) => ({
+      token: "2dfld",
+      fileHour,
+      variable: "APCP",
+      level: "surface",
+      forecast: `${fileHour - 1}-${fileHour} hour acc fcst`,
+    })),
   surfaceFields: {
     cloudCoverPercent: ["TCDC", "entire atmosphere (considered as a single layer)", (v) => v],
     latentHeatFluxWm2: ["LHTFL", "surface", (v) => v],

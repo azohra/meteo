@@ -19,7 +19,7 @@ import {
   type WindowAgreementFinding,
   type WindowVote,
 } from "../compare.js";
-import type { HistoryRevision } from "./index.js";
+import type { HistoryRevision } from "./types.js";
 
 /** The version of the run-comparison kind set this module emits — a sibling of `COMPARE_VOCABULARY_VERSION`, versioned independently. */
 export const RUN_COMPARISON_VOCABULARY_VERSION = 2;

@@ -6,7 +6,7 @@ import {
   ScenarioError,
   checkScenarioRepository,
   generateScenarioRepository,
-} from "@azohra/meteo.forecast";
+} from "./scenario-generator/index.ts";
 
 function repositoryRoot() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");

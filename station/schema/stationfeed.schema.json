@@ -73,7 +73,7 @@
                 {
                   "type": "number",
                   "minimum": -180,
-                  "exclusiveMaximum": 180
+                  "maximum": 180
                 },
                 {
                   "type": "null"
@@ -245,7 +245,7 @@
                 {
                   "type": "number",
                   "minimum": -180,
-                  "exclusiveMaximum": 180
+                  "maximum": 180
                 },
                 {
                   "type": "null"

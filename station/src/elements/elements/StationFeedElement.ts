@@ -30,6 +30,7 @@ type FeedLikeStore = Pick<StationStore, "subscribe" | "start" | "stop" | "refres
 export class StationFeedElement extends MeteoElement {
   static readonly observedAttributes = [
     "current-poll-seconds",
+    "live",
     "locale",
     "paused",
     "poll-seconds",
@@ -170,7 +171,9 @@ export class StationFeedElement extends MeteoElement {
 
   override attributeChangedCallback(name: string): void {
     if (!this.isConnected) return;
-    if (["current-poll-seconds", "paused", "poll-seconds", "src", "station"].includes(name)) {
+    if (
+      ["current-poll-seconds", "live", "paused", "poll-seconds", "src", "station"].includes(name)
+    ) {
       this.#syncStore();
     }
     this.#notify();
@@ -193,16 +196,17 @@ export class StationFeedElement extends MeteoElement {
     const stationId = this.getAttribute("station");
     const pollSeconds = numberAttribute(this.getAttribute("poll-seconds"));
     const currentPollSeconds = numberAttribute(this.getAttribute("current-poll-seconds"));
+    const live = this.hasAttribute("live");
     const key =
       src == null
         ? null
-        : JSON.stringify([src, stationId, pollSeconds ?? null, currentPollSeconds ?? null]);
+        : JSON.stringify([src, stationId, pollSeconds ?? null, currentPollSeconds ?? null, live]);
 
     if (key !== this.#storeKey) {
       this.#teardownStore();
       this.#storeKey = key;
       if (src != null) {
-        this.#store = this.#buildStore(src, stationId, pollSeconds, currentPollSeconds);
+        this.#store = this.#buildStore(src, stationId, pollSeconds, currentPollSeconds, live);
         this.#unsubscribeStore = this.#store.subscribe(() => this.#onStoreChange());
       }
     }
@@ -218,6 +222,7 @@ export class StationFeedElement extends MeteoElement {
     stationId: string | null,
     pollSeconds: number | undefined,
     currentPollSeconds: number | undefined,
+    live: boolean,
   ): FeedLikeStore {
     const fetchInit = () => this.#fetchInit;
     if (stationId != null) {
@@ -225,6 +230,7 @@ export class StationFeedElement extends MeteoElement {
         ...(pollSeconds != null ? { pollSeconds } : {}),
         ...(currentPollSeconds != null ? { currentPollSeconds } : {}),
         fetchInit,
+        live,
       });
       return {
         ...store,

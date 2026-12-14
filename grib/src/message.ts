@@ -148,7 +148,6 @@ export function parseFields(message: Uint8Array): GribField[] {
       } else {
         throw new Error(`GRIB bitmap indicator ${indicator} is not supported (0, 254, 255)`);
       }
-      current.set(6, section);
     } else {
       current.set(number, section);
     }

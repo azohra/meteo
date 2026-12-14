@@ -12,7 +12,28 @@ import {
 import type { CodeblockTask, ResolutionInfo } from "@azohra/meteo.j2k";
 import type { DecodeJ2k } from "./decode.js";
 
+// Keep relative imports type-only: Node spawns src/j2k-worker.ts directly
+// under Vitest using native type-stripping, which does not rewrite .js to .ts.
+function decodeSampledRegionSpec(codestream: Uint8Array, spec: J2kSampleSpec): Float64Array {
+  const plan = planDecode(codestream);
+  const samples = plan.header.width * plan.header.height;
+  if (samples !== spec.expectedCount) {
+    throw new Error(
+      `GRIB JPEG 2000 codestream decodes to ${samples} samples but section 5 declares ${spec.expectedCount}`,
+    );
+  }
+  const indices = new Uint32Array(spec.indices);
+  const region = decodeRegionFromPlan(codestream, plan, indices);
+  const out = new Float64Array(indices.length);
+  for (let i = 0; i < indices.length; i++) {
+    out[i] = (region.values[i]! * spec.binaryScale + spec.referenceValue) * spec.decimalScale;
+  }
+  return out;
+}
+
 const require = createRequire(import.meta.url);
+
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 /** Which codec decodes <=16-bit codestreams; >16-bit always decodes
  * through @azohra/meteo.j2k. */
@@ -35,27 +56,30 @@ export interface RawJ2kDecoderOptions {
   codec?: J2kCodec;
 }
 
+interface CornerstoneFrame {
+  width: number;
+  height: number;
+  bitsPerSample: number;
+  componentCount: number;
+  isSigned: boolean;
+}
+
 interface CornerstoneDecoder {
   getEncodedBuffer(length: number): Uint8Array;
   decode(): void;
-  getFrameInfo(): {
-    width: number;
-    height: number;
-    bitsPerSample: number;
-    componentCount: number;
-    isSigned: boolean;
-  };
+  getFrameInfo(): CornerstoneFrame;
   getDecodedBuffer(): Uint8Array;
 }
+
 type CornerstoneFactory = (overrides?: {
   print?: (text: string) => void;
   printErr?: (text: string) => void;
 }) => Promise<{ J2KDecoder: new () => CornerstoneDecoder }>;
 
-function decodeWithCornerstone(
+function runCornerstoneDecode(
   decoder: CornerstoneDecoder,
   codestream: Uint8Array,
-): ReturnType<DecodeJ2k> {
+): { frame: CornerstoneFrame; decoded: Uint8Array; sampleCount: number; bytesPerSample: number } {
   decoder.getEncodedBuffer(codestream.length).set(codestream);
   decoder.decode();
   const frame = decoder.getFrameInfo();
@@ -72,11 +96,23 @@ function decodeWithCornerstone(
       `JPEG 2000 decode produced ${decoded.length} bytes for ${sampleCount} samples of ${bytesPerSample} byte(s)`,
     );
   }
+  return { frame, decoded, sampleCount, bytesPerSample };
+}
+
+function decodeWithCornerstone(
+  decoder: CornerstoneDecoder,
+  codestream: Uint8Array,
+): ReturnType<DecodeJ2k> {
+  const { frame, decoded, sampleCount, bytesPerSample } = runCornerstoneDecode(decoder, codestream);
   // Samples are copied out: the codec reuses its decode buffer across calls.
   let values: Int16Array | Uint16Array;
   if (bytesPerSample === 1) {
     values = new Uint16Array(sampleCount);
-    for (let i = 0; i < sampleCount; i++) values[i] = decoded[i]!;
+    values.set(decoded);
+  } else if (IS_LITTLE_ENDIAN && (decoded.byteOffset & 1) === 0) {
+    values = frame.isSigned
+      ? new Int16Array(decoded.buffer, decoded.byteOffset, sampleCount).slice()
+      : new Uint16Array(decoded.buffer, decoded.byteOffset, sampleCount).slice();
   } else {
     const view = new DataView(decoded.buffer, decoded.byteOffset, decoded.byteLength);
     if (frame.isSigned) {
@@ -96,29 +132,117 @@ function decodeWithCornerstone(
 }
 
 /**
+ * Reads only the requested indices directly from the WASM codec's output
+ * buffer without copying the full decoded frame out of WASM memory.
+ */
+function decodeSampledWithCornerstone(
+  decoder: CornerstoneDecoder,
+  codestream: Uint8Array,
+  spec: J2kSampleSpec,
+): Float64Array {
+  const { frame, decoded, sampleCount, bytesPerSample } = runCornerstoneDecode(decoder, codestream);
+  if (sampleCount !== spec.expectedCount) {
+    throw new Error(
+      `GRIB JPEG 2000 codestream decoded to ${sampleCount} samples but section 5 declares ${spec.expectedCount}`,
+    );
+  }
+  const indices = new Uint32Array(spec.indices);
+  const out = new Float64Array(indices.length);
+  const { binaryScale, referenceValue, decimalScale } = spec;
+
+  if (bytesPerSample === 1) {
+    for (let i = 0; i < indices.length; i++) {
+      const index = indices[i]!;
+      if (index >= sampleCount) {
+        throw new Error(`sample index ${index} is outside the ${sampleCount}-sample field`);
+      }
+      out[i] = (decoded[index]! * binaryScale + referenceValue) * decimalScale;
+    }
+    return out;
+  }
+
+  if (IS_LITTLE_ENDIAN && (decoded.byteOffset & 1) === 0) {
+    const samples = frame.isSigned
+      ? new Int16Array(decoded.buffer, decoded.byteOffset, sampleCount)
+      : new Uint16Array(decoded.buffer, decoded.byteOffset, sampleCount);
+    for (let i = 0; i < indices.length; i++) {
+      const index = indices[i]!;
+      if (index >= sampleCount) {
+        throw new Error(`sample index ${index} is outside the ${sampleCount}-sample field`);
+      }
+      out[i] = (samples[index]! * binaryScale + referenceValue) * decimalScale;
+    }
+    return out;
+  }
+
+  const view = new DataView(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+  for (let i = 0; i < indices.length; i++) {
+    const index = indices[i]!;
+    if (index >= sampleCount) {
+      throw new Error(`sample index ${index} is outside the ${sampleCount}-sample field`);
+    }
+    const raw = frame.isSigned ? view.getInt16(index * 2, true) : view.getUint16(index * 2, true);
+    out[i] = (raw * binaryScale + referenceValue) * decimalScale;
+  }
+  return out;
+}
+
+async function instantiateCornerstone(): Promise<CornerstoneDecoder> {
+  // The ./wasmjs export is the real WebAssembly build; the package's main
+  // entry is a wasm2js transpile, several times slower.
+  let factory: CornerstoneFactory;
+  try {
+    factory = require("@cornerstonejs/codec-openjpeg/wasmjs") as CornerstoneFactory;
+  } catch (error) {
+    throw new Error(
+      'J2K codec "wasm" requires optional dependency @cornerstonejs/codec-openjpeg; ' +
+        'install it or use the default "j2k" codec',
+      { cause: error },
+    );
+  }
+  const cornerstone = await factory({ print: () => {}, printErr: () => {} });
+  return new cornerstone.J2KDecoder();
+}
+
+interface WorkerCodec {
+  decode: DecodeJ2k;
+  decodeSampled: (codestream: Uint8Array, spec: J2kSampleSpec) => Float64Array;
+}
+
+async function createWorkerCodec(options: RawJ2kDecoderOptions = {}): Promise<WorkerCodec> {
+  const codec = options.codec ?? DEFAULT_J2K_CODEC;
+  if (codec === "j2k") {
+    return {
+      decode: (codestream) => decodeJ2k(codestream),
+      decodeSampled: (codestream, spec) => decodeSampledRegionSpec(codestream, spec),
+    };
+  }
+  const cornerstoneDecoder = await instantiateCornerstone();
+  return {
+    decode: (codestream) => {
+      if (probeSiz(codestream).bitsPerSample <= 16) {
+        return decodeWithCornerstone(cornerstoneDecoder, codestream);
+      }
+      // The WASM codec clamps its output to uint16, so deeper samples always
+      // decode through @azohra/meteo.j2k.
+      return decodeJ2k(codestream);
+    },
+    decodeSampled: (codestream, spec) => {
+      if (probeSiz(codestream).bitsPerSample <= 16) {
+        return decodeSampledWithCornerstone(cornerstoneDecoder, codestream, spec);
+      }
+      return decodeSampledRegionSpec(codestream, spec);
+    },
+  };
+}
+
+/**
  * Instantiates the selected codec and returns a synchronous DecodeJ2k —
  * the one decoder implementation the main-thread decoder and every pool
  * worker run.
  */
 export async function createRawJ2kDecoder(options: RawJ2kDecoderOptions = {}): Promise<DecodeJ2k> {
-  const codec = options.codec ?? DEFAULT_J2K_CODEC;
-  if (codec === "j2k") {
-    return (codestream) => decodeJ2k(codestream);
-  }
-  // The ./wasmjs export is the real WebAssembly build; the package's main
-  // entry is a wasm2js transpile, several times slower.
-  const factory = require("@cornerstonejs/codec-openjpeg/wasmjs") as CornerstoneFactory;
-  const cornerstone = await factory({ print: () => {}, printErr: () => {} });
-  const cornerstoneDecoder = new cornerstone.J2KDecoder();
-
-  return (codestream) => {
-    if (probeSiz(codestream).bitsPerSample <= 16) {
-      return decodeWithCornerstone(cornerstoneDecoder, codestream);
-    }
-    // The WASM codec clamps its output to uint16, so deeper samples always
-    // decode through @azohra/meteo.j2k.
-    return decodeJ2k(codestream);
-  };
+  return (await createWorkerCodec(options)).decode;
 }
 
 /** workerData tag that arms the bootstrap below. */
@@ -132,11 +256,11 @@ export interface J2kWorkerData {
 
 /**
  * The sampled-decode contract: the worker decodes, GRIB-scales, and
- * gathers these full-grid indexes, so the response carries one double per
+ * gathers these coded-value indexes, so the response carries one double per
  * requested point instead of the whole grid.
  */
 export interface J2kSampleSpec {
-  /** u32 full-grid indexes to gather, transferred. */
+  /** u32 coded-value indexes to gather, transferred. */
   indices: ArrayBuffer;
   referenceValue: number;
   binaryScale: number;
@@ -218,30 +342,6 @@ export function scaleAndGather(
 }
 
 /**
- * The region-decode sampled path: entropy-decodes only the codeblocks the
- * spec's indexes touch and reconstructs those points exactly
- * (@azohra/meteo.j2k's documented contract: bit-identical to a full
- * decode), then GRIB-scales them. Pure TypeScript, so it carries every bit
- * depth — 20-bit RAQDPS included.
- */
-export function decodeSampledRegion(codestream: Uint8Array, spec: J2kSampleSpec): Float64Array {
-  const plan = planDecode(codestream);
-  const samples = plan.header.width * plan.header.height;
-  if (samples !== spec.expectedCount) {
-    throw new Error(
-      `GRIB JPEG 2000 codestream decodes to ${samples} samples but section 5 declares ${spec.expectedCount}`,
-    );
-  }
-  const indices = new Uint32Array(spec.indices);
-  const region = decodeRegionFromPlan(codestream, plan, indices);
-  const out = new Float64Array(indices.length);
-  for (let i = 0; i < indices.length; i++) {
-    out[i] = (region.values[i]! * spec.binaryScale + spec.referenceValue) * spec.decimalScale;
-  }
-  return out;
-}
-
-/**
  * One sampled decode, routed like createRawJ2kDecoder routes full decodes:
  * region decode wherever @azohra/meteo.j2k carries the codestream — codec
  * "j2k" always, and >16-bit codestreams under any codec — and a whole-image
@@ -257,7 +357,7 @@ export function decodeSampled(
   if (codec === "wasm" && probeSiz(codestream).bitsPerSample <= 16) {
     return scaleAndGather(decode(codestream), spec);
   }
-  return decodeSampledRegion(codestream, spec);
+  return decodeSampledRegionSpec(codestream, spec);
 }
 
 /** Tier-1 over one batch of tasks, coefficients placed straight into the
@@ -289,8 +389,8 @@ if (parentPort !== null && bootData?.__gribJ2kWorker === J2K_WORKER_TAG) {
   const post = (response: J2kWorkerResponse, transfer?: ArrayBuffer[]) => {
     port.postMessage(response, transfer ?? []);
   };
-  createRawJ2kDecoder({ codec: bootData.codec }).then(
-    (decode) => {
+  createWorkerCodec({ codec: bootData.codec }).then(
+    (workerCodec) => {
       port.on("message", (request: J2kWorkerRequest) => {
         try {
           if (request.kind === "codeblocks") {
@@ -310,18 +410,16 @@ if (parentPort !== null && bootData?.__gribJ2kWorker === J2K_WORKER_TAG) {
             return;
           }
           if (request.kind === "sample") {
-            const gathered = decodeSampled(
+            const gathered = workerCodec.decodeSampled(
               new Uint8Array(request.codestream),
               request.sample,
-              bootData.codec ?? DEFAULT_J2K_CODEC,
-              decode,
             );
             post({ type: "sampled", id: request.id, samples: gathered.buffer as ArrayBuffer }, [
               gathered.buffer as ArrayBuffer,
             ]);
             return;
           }
-          const result = decode(new Uint8Array(request.codestream));
+          const result = workerCodec.decode(new Uint8Array(request.codestream));
           const kind =
             result.values instanceof Int32Array
               ? "i32"

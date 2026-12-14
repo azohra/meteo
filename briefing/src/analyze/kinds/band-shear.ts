@@ -1,8 +1,16 @@
 import type { ForecastHour } from "../../contract.js";
-import { p50 } from "../../derive/ensemble.js";
 import { vectorShearMps } from "../../derive/shear.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
-import { round1, round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
+import {
+  climbBandLevels,
+  round1,
+  round2,
+  roundDirectionDeg,
+  windowHoursByDayMap,
+  type CitedInstant,
+  type Context,
+  type LocalDayKey,
+} from "./shared.js";
 
 /**
  * Maximum vertical wind-shear rate inside the climb band per thermal-window
@@ -48,30 +56,24 @@ export function findBandShear(
   windows: ThermalWindowFinding[],
 ): BandShearFinding[] {
   if (!context.deterministic) return [];
-  const { profile, launchReferenceM, thresholds } = context;
+  const { launchReferenceM, thresholds, hourByValidAt } = context;
   const { minLayerThicknessM, endpointFloorMps } = thresholds.bandShear;
-  const hourByValidAt = new Map(profile.hours.map((hour) => [hour.validAt, hour]));
-
-  const windowHoursByDay = new Map<string, string[]>();
-  for (const window of windows) {
-    const bucket = windowHoursByDay.get(window.day) ?? [];
-    bucket.push(...window.evidence.hours);
-    windowHoursByDay.set(window.day, bucket);
-  }
+  const { bandMarginM } = thresholds.windSummary;
+  const windowHoursByDay = windowHoursByDayMap(windows);
 
   const hourMax = (hour: ForecastHour): LayerMax | null => {
-    const top = p50(hour.derived.usableLiftTopM);
-    if (top === null) return null;
-    const inBand = hour.levels
-      .flatMap((level) => {
-        const heightM = p50(level.heightM);
-        const speedMps = p50(level.windSpeedMps);
-        const directionDeg = p50(level.windDirectionDeg);
-        if (heightM === null || speedMps === null || directionDeg === null) return [];
-        if (heightM < launchReferenceM || heightM > top) return [];
-        return [{ heightM, speedMps, directionDeg }];
-      })
-      .sort((left, right) => left.heightM - right.heightM);
+    const levels = climbBandLevels(hour, launchReferenceM, bandMarginM);
+    if (levels === null) return null;
+    const inBand = levels
+      .filter(
+        (level): level is typeof level & { windDirectionDeg: number } =>
+          level.windDirectionDeg !== null,
+      )
+      .map((level) => ({
+        heightM: level.heightM,
+        speedMps: level.windSpeedMps,
+        directionDeg: level.windDirectionDeg,
+      }));
     let best: LayerMax | null = null;
     for (let i = 0; i + 1 < inBand.length; i += 1) {
       const lower = inBand[i];
@@ -120,12 +122,12 @@ export function findBandShear(
         at: context.cite(peak.validAt),
         lower: {
           speedMps: round2(max!.lower.speedMps),
-          directionDeg: Math.round(max!.lower.directionDeg),
+          directionDeg: roundDirectionDeg(max!.lower.directionDeg),
           heightM: round1(max!.lower.heightM),
         },
         upper: {
           speedMps: round2(max!.upper.speedMps),
-          directionDeg: Math.round(max!.upper.directionDeg),
+          directionDeg: roundDirectionDeg(max!.upper.directionDeg),
           heightM: round1(max!.upper.heightM),
         },
       },

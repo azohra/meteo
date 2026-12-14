@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { decodeCodeblockTask, finishTile, placeCodeblock, planDecode } from "@azohra/meteo.j2k";
-import { parseFields, sampleFieldValuesAsync, splitMessages } from "../dist/index.js";
+import {
+  decodeFieldValuesAsync,
+  parseFields,
+  sampleFieldValuesAsync,
+  splitMessages,
+} from "../dist/index.js";
 import type { GribField } from "../dist/index.js";
 import { createNodeJ2kDecoderPool } from "../dist/j2k-node.js";
 import type { J2kDecoderPoolOptions } from "../dist/j2k-node.js";
@@ -35,13 +40,20 @@ function siteIndices(field: GribField): number[] {
   return Array.from({ length: 8 }, (_, i) => Math.min(gridPoints - 1, (i + 1) * step));
 }
 
-async function sampleOnce(
+type BenchMode = "sampled" | "full";
+
+async function runOnce(
   pool: Awaited<ReturnType<typeof createNodeJ2kDecoderPool>>,
   field: GribField,
+  mode: BenchMode,
 ): Promise<void> {
-  await sampleFieldValuesAsync(field, siteIndices(field), {
-    decodeJ2kSampled: pool.decodeSampled,
-  });
+  if (mode === "sampled") {
+    await sampleFieldValuesAsync(field, siteIndices(field), {
+      decodeJ2kSampled: pool.decodeSampled,
+    });
+  } else {
+    await decodeFieldValuesAsync(field, { decodeJ2k: pool.decode });
+  }
 }
 
 interface ConfigResult {
@@ -53,24 +65,28 @@ interface ConfigResult {
   gdpsLatencyMs: number;
 }
 
-async function benchConfig(label: string, options: J2kDecoderPoolOptions): Promise<ConfigResult> {
+async function benchConfig(
+  label: string,
+  mode: BenchMode,
+  options: J2kDecoderPoolOptions,
+): Promise<ConfigResult> {
   const pool = await createNodeJ2kDecoderPool({ size: POOL_SIZE, ...options });
   const hrdps = fields.get("hrdps-continental-tmp-2m")!;
   const gdps = fields.get("gdps-tmp-2m")!;
 
-  await Promise.all([...fields.values()].map((field) => sampleOnce(pool, field)));
+  await Promise.all([...fields.values()].map((field) => runOnce(pool, field, mode)));
 
   const t0 = performance.now();
   const jobs: Promise<void>[] = [];
   for (let r = 0; r < ROUNDS; r++) {
-    for (const field of fields.values()) jobs.push(sampleOnce(pool, field));
+    for (const field of fields.values()) jobs.push(runOnce(pool, field, mode));
   }
   await Promise.all(jobs);
   const corpusFps = (ROUNDS * fields.size * 1000) / (performance.now() - t0);
 
   const saturate = async (field: GribField): Promise<number> => {
     const t = performance.now();
-    await Promise.all(Array.from({ length: SATURATION }, () => sampleOnce(pool, field)));
+    await Promise.all(Array.from({ length: SATURATION }, () => runOnce(pool, field, mode)));
     return (SATURATION * 1000) / (performance.now() - t);
   };
   const hrdpsFps = await saturate(hrdps);
@@ -80,7 +96,7 @@ async function benchConfig(label: string, options: J2kDecoderPoolOptions): Promi
     let best = Infinity;
     for (let i = 0; i < 5; i++) {
       const t = performance.now();
-      await sampleOnce(pool, field);
+      await runOnce(pool, field, mode);
       best = Math.min(best, performance.now() - t);
     }
     return best;
@@ -92,20 +108,25 @@ async function benchConfig(label: string, options: J2kDecoderPoolOptions): Promi
   return { label, corpusFps, hrdpsFps, gdpsFps, hrdpsLatencyMs, gdpsLatencyMs };
 }
 
-const configs: Array<[string, J2kDecoderPoolOptions]> = [
-  ["a. wasm, field", { codec: "wasm" }],
-  ["b. j2k, field", { codec: "j2k" }],
-  ["c. j2k, codeblock", { codec: "j2k", strategy: "codeblock" }],
+// Sampled protocol compares whole-image WASM+gather vs pure-TS region decode
+// (strategy is irrelevant on sampled decodes). Full-frame protocol compares
+// field fan-out vs codeblock fan-out where strategy actually applies.
+const configs: Array<[string, BenchMode, J2kDecoderPoolOptions]> = [
+  ["a. wasm, sampled", "sampled", { codec: "wasm" }],
+  ["b. j2k, sampled", "sampled", { codec: "j2k" }],
+  ["c. wasm, full (field)", "full", { codec: "wasm", strategy: "field" }],
+  ["d. j2k, full (field)", "full", { codec: "j2k", strategy: "field" }],
+  ["e. j2k, full (codeblock)", "full", { codec: "j2k", strategy: "codeblock" }],
 ];
 
 console.log(
-  `pool ${POOL_SIZE} workers, sampled protocol, ${fields.size} fixtures, ` +
+  `pool ${POOL_SIZE} workers, ${fields.size} fixtures, ` +
     `saturation ${SATURATION} fields, corpus rounds ${ROUNDS}\n`,
 );
 
 const results: ConfigResult[] = [];
-for (const [label, options] of configs) {
-  results.push(await benchConfig(label, options));
+for (const [label, mode, options] of configs) {
+  results.push(await benchConfig(label, mode, options));
 }
 
 const HRDPS_FIELDS = 345;
@@ -114,7 +135,7 @@ const GDPS_FIELDS = 1045;
 const GDPS_WIRE_S = 113;
 
 console.log(
-  "config".padEnd(20) +
+  "config".padEnd(26) +
     "corpus f/s".padStart(11) +
     "hrdps f/s".padStart(10) +
     "gdps f/s".padStart(10) +
@@ -123,7 +144,7 @@ console.log(
 );
 for (const r of results) {
   console.log(
-    r.label.padEnd(20) +
+    r.label.padEnd(26) +
       r.corpusFps.toFixed(1).padStart(11) +
       r.hrdpsFps.toFixed(1).padStart(10) +
       r.gdpsFps.toFixed(1).padStart(10) +
@@ -141,7 +162,7 @@ for (const r of results) {
   const hrdpsFloor = HRDPS_FIELDS / r.hrdpsFps;
   const gdpsFloor = GDPS_FIELDS / r.gdpsFps;
   console.log(
-    r.label.padEnd(20) +
+    r.label.padEnd(26) +
       `hrdps ${hrdpsFloor.toFixed(1)} s (${((100 * hrdpsFloor) / HRDPS_WIRE_S).toFixed(0)}% of wire)`.padStart(
         28,
       ) +

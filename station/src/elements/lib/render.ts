@@ -38,8 +38,8 @@ export function renderOptional(node: SceneNode | null): Element[] {
 }
 
 /** A run of children with no element of their own to sit in. */
-export function renderChildren(children: SceneChild[]): Array<Node | string> {
+export function renderChildren(children: SceneChild[], svg = false): Array<Node | string> {
   return children
-    .map((child) => renderChild(child))
+    .map((child) => renderChild(child, svg))
     .filter((node): node is Node | string => node !== null);
 }

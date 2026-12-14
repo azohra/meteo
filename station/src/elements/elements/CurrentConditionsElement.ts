@@ -6,6 +6,7 @@ let bezelCounter = 0;
 
 export class CurrentConditionsElement extends MeteoStationElement {
   static readonly observedAttributes = [
+    "favorable-directions",
     "received-at-ms",
     "served-at",
     "station-id",
@@ -19,13 +20,14 @@ export class CurrentConditionsElement extends MeteoStationElement {
 
   protected override render(): void {
     const station = this.requiredStation("meteo-current-conditions");
-    const { formatTime, thresholds, unit, words } = this.display();
+    const { favorableDirections, formatTime, thresholds, unit, words } = this.display();
     const status = this.freshnessOf(station);
 
     this.replaceChildren(
       renderScene(
         currentConditionsScene({
           bezelId: `meteo-bezel-e${++bezelCounter}`,
+          favorableDirections,
           formatTime,
           freshness: status,
           station,

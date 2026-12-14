@@ -1,4 +1,4 @@
-import { PALETTE } from "../palette.js";
+import { chartTokenVar, PALETTE, SHARED_BASE_TOKENS } from "../palette.js";
 
 /**
  * Default values for every `--meteo-board-*` token the board stylesheet
@@ -23,14 +23,29 @@ export const BOARD_TOKEN_DEFAULTS = {
   "ink-soft": PALETTE.inkSoft,
   "ink-mute": PALETTE.inkMute,
   window: PALETTE.usable,
-  limit: "#b3402e",
+  limit: PALETTE.limit,
   cap: PALETTE.cap,
   rain: PALETTE.rain,
+  selection: PALETTE.temp,
 } as const;
 
-/** `var(--meteo-board-<name>, <default>)` with the fallback read from BOARD_TOKEN_DEFAULTS. */
+/** Shared `--meteo-*` base token fallback per compare-board chrome token. */
+export const BOARD_BASE_TOKENS: Readonly<
+  Partial<Record<keyof typeof BOARD_TOKEN_DEFAULTS, string>>
+> = {
+  font: SHARED_BASE_TOKENS.font,
+  surface: SHARED_BASE_TOKENS.surface,
+  lane: SHARED_BASE_TOKENS.panel,
+  rule: SHARED_BASE_TOKENS.rule,
+  ink: SHARED_BASE_TOKENS.ink,
+  "ink-soft": SHARED_BASE_TOKENS.inkSoft,
+  "ink-mute": SHARED_BASE_TOKENS.inkMute,
+  selection: SHARED_BASE_TOKENS.selection,
+};
+
+/** `var(--meteo-board-<name>, [var(--meteo-<base>,] <default>))` with fallback from BOARD_TOKEN_DEFAULTS. */
 function v(name: keyof typeof BOARD_TOKEN_DEFAULTS): string {
-  return `var(--meteo-board-${name}, ${BOARD_TOKEN_DEFAULTS[name]})`;
+  return chartTokenVar("meteo-board", name, BOARD_TOKEN_DEFAULTS[name], BOARD_BASE_TOKENS[name]);
 }
 
 export const DEFAULT_BOARD_STYLESHEET = `
@@ -50,8 +65,8 @@ export const DEFAULT_BOARD_STYLESHEET = `
 .meteo-board-window { fill: ${v("window")}; }
 .meteo-board-window-clip { stroke: ${v("window")}; fill: none; stroke-width: 1.2; }
 .meteo-board-limit { fill: ${v("limit")}; }
-.meteo-board-limit-hatch-line { stroke: ${v("limit")}; }
 .meteo-board-cap { fill: ${v("cap")}; }
 .meteo-board-cap-span { fill: ${v("cap")}; opacity: 0.3; }
 .meteo-board-rain { fill: ${v("rain")}; stroke: ${v("rain")}; }
+.meteo-board-row-selected { fill: ${v("selection")}; opacity: 0.08; }
 `.trim();

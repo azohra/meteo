@@ -247,3 +247,13 @@ export { airRows, airSummary, lastStrikeWords } from "./air.js";
 export type { AirRow } from "./air.js";
 
 export { normalizeWindnerdStationKey, windnerdStationUrl } from "./windnerd.js";
+
+export {
+  dialScene,
+  renderSceneChildrenToMarkup,
+  renderSceneToMarkup,
+  renderSceneToSvgString,
+  windChartScene,
+} from "./scene/index.js";
+export type { SceneAttrValue, SceneChild, SceneNode } from "./scene/node.js";
+export type { SerializeSceneOptions } from "./scene/serialize.js";

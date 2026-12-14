@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sseEvents, type SseEvent } from "../src/sse.js";
 
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
@@ -131,5 +131,19 @@ describe("sseEvents", () => {
       break;
     }
     expect(cancelled).toBe(true);
+  });
+
+  it("removes the abort event listener on normal completion so signals never leak", async () => {
+    const controller = new AbortController();
+    const addSpy = vi.spyOn(controller.signal, "addEventListener");
+    const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+    const events: SseEvent[] = [];
+    for await (const event of sseEvents(streamOf("data: ok\n\n"), { signal: controller.signal })) {
+      events.push(event);
+    }
+    expect(events).toEqual([{ event: "message", data: "ok" }]);
+    expect(addSpy).toHaveBeenCalledTimes(1);
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    expect(removeSpy.mock.calls[0]?.[1]).toBe(addSpy.mock.calls[0]?.[1]);
   });
 });

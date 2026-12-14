@@ -3,7 +3,14 @@ import { localDateKey } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
 import { isSmokeAwareProfile, smokeHoursByValidAt } from "../../derive/smoke.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
-import { round1, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
+import {
+  groupByDayMap,
+  round1,
+  windowHoursByDayMap,
+  type CitedInstant,
+  type Context,
+  type LocalDayKey,
+} from "./shared.js";
 
 /**
  * Daily smoke summary from either `hours[].smoke` (`source: "profile"`) or a
@@ -71,10 +78,8 @@ export function findSmokeImpact(
   const { profile } = context;
 
   const windowHoursByDay = new Map<LocalDayKey, Set<string>>();
-  for (const window of windows) {
-    const set = windowHoursByDay.get(window.day) ?? new Set<string>();
-    for (const hour of window.evidence.hours) set.add(hour);
-    windowHoursByDay.set(window.day, set);
+  for (const [day, hours] of windowHoursByDayMap(windows)) {
+    windowHoursByDay.set(day, new Set(hours));
   }
 
   const profileRows: SmokeRow[] = [];
@@ -161,14 +166,7 @@ export function findSmokeImpact(
 }
 
 function groupByDay(rows: SmokeRow[], context: Context): Map<LocalDayKey, SmokeRow[]> {
-  const byDay = new Map<LocalDayKey, SmokeRow[]>();
-  for (const row of rows) {
-    const day = localDateKey(row.validAt, context.timeZone);
-    const bucket = byDay.get(day) ?? [];
-    bucket.push(row);
-    byDay.set(day, bucket);
-  }
-  return byDay;
+  return groupByDayMap(rows, (row) => row.validAt, context.timeZone);
 }
 
 /** Day-peak surface concentration with its cited instant (first hour wins a tie). */

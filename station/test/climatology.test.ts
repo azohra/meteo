@@ -321,4 +321,80 @@ describe("loadWindnerdClimatology", () => {
       loadWindnerdClimatology(config, { thresholds, slotMinutes: 60, environment }),
     ).rejects.toThrow("slotMinutes");
   });
+
+  it("aligns yearly fetches to the station's local standard year so coverage matches folded slots", async () => {
+    /* Station is UTC-8 (standard_timeoffset "-08:00").
+     * 2026-01-01T02:00:00Z is 2025-12-31 18:00 local standard time — year 2025! */
+    const boundaryRecord = windnerdPayload({
+      date_utc: ["2026-01-01T02:00:00Z"],
+      wind_avg_1D: [5],
+      wind_avg_2D: [5],
+      wind_dir: [270],
+      wind_max: [7],
+      wind_min: [3],
+      temperature_avg: [2],
+      pressure_hpa_avg: [950],
+    });
+    const empty = windnerdPayload({
+      date_utc: [],
+      wind_avg_1D: [],
+      wind_avg_2D: [],
+      wind_dir: [],
+      wind_max: [],
+      wind_min: [],
+      temperature_avg: [],
+      pressure_hpa_avg: [],
+    });
+    const { environment, requests } = stubEnvironment((url) => {
+      if (url.pathname.includes("/api/live-url/")) {
+        return sseResponse({ data: windnerdLiveInitPayload() });
+      }
+      /* 2025 standard year at UTC-8 is 2025-01-01T08:00:00.000Z .. 2026-01-01T08:00:00.000Z */
+      if (url.searchParams.get("from") === "2025-01-01T08:00:00.000Z") {
+        return boundaryRecord;
+      }
+      return empty;
+    });
+    const document = await loadWindnerdClimatology(config, {
+      thresholds,
+      years: 2,
+      environment,
+    });
+    const recordUrls = requests.filter((url) => url.pathname === "/api/records");
+    expect(
+      recordUrls.map((url) => [url.searchParams.get("from"), url.searchParams.get("to")]),
+    ).toEqual([
+      ["2025-01-01T08:00:00.000Z", "2026-01-01T08:00:00.000Z"],
+      ["2026-01-01T08:00:00.000Z", "2027-01-01T08:00:00.000Z"],
+    ]);
+    const year2025 = document.years.find((entry) => entry.year === 2025);
+    const year2026 = document.years.find((entry) => entry.year === 2026);
+    expect(year2025?.sampleCount).toBe(1);
+    expect(year2025?.coveredSlotCount).toBe(1);
+    expect(year2026?.sampleCount).toBe(0);
+    expect(year2026?.coveredSlotCount).toBe(0);
+  });
+
+  it("fetches multi-year slices concurrently with bounded concurrency", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const base = stubEnvironment(route({}));
+    const concurrentEnv = {
+      ...base.environment,
+      fetch: (async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname.includes("/api/live-url/")) {
+          return sseResponse({ data: windnerdLiveInitPayload() });
+        }
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight -= 1;
+        return new Response(windnerdPayload(), { status: 200 });
+      }) as typeof fetch,
+    };
+    await loadWindnerdClimatology(config, { thresholds, years: 8, environment: concurrentEnv });
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+  });
 });

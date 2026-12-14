@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pressureAltitudeTicks } from "../src/scene/altitude-axis.js";
 import { buildMeteogramScene, DEFAULT_OVERLAYS } from "../src/scene/index.js";
 import {
   deterministicSceneProfile,
@@ -22,9 +23,9 @@ describe("scales and layout", () => {
     expect(scene.width).toBe(60 + 44 * 8 + 60);
   });
 
-  it("floors the domain at model elevation and pads the top by 4%", () => {
+  it("floors the domain at model elevation and pads the plot span by 4%", () => {
     expect(scene.scales.floorM).toBe(1072.5);
-    expect(scene.scales.topM).toBeCloseTo(3650 * 1.04, 6);
+    expect(scene.scales.topM).toBeCloseTo(1072.5 + (3650 - 1072.5) * 1.04, 6);
   });
 
   it("shrinks the plot top when a default strip's overlay is off", () => {
@@ -338,10 +339,10 @@ describe("barbs and markers", () => {
       ...TZ,
       launch: { elevationM: 5000 },
     });
-    expect(stretched.scales.topM).toBeCloseTo(5000 * 1.04, 6);
+    expect(stretched.scales.topM).toBeCloseTo(1072.5 + (5000 - 1072.5) * 1.04, 6);
     expect(stretched.launch?.altitudeM).toBe(5000);
     expect(buildMeteogramScene(deterministicSceneProfile(), TZ).scales.topM).toBeCloseTo(
-      3650 * 1.04,
+      1072.5 + (3650 - 1072.5) * 1.04,
       6,
     );
   });
@@ -424,7 +425,7 @@ describe("complete overlay control", () => {
       ...TZ,
       overlays: { cloudBase: false },
     });
-    expect(scene.scales.topM).toBeCloseTo(3450 * 1.04, 6);
+    expect(scene.scales.topM).toBeCloseTo(1072.5 + (3450 - 1072.5) * 1.04, 6);
   });
 
   it("removes even a provided launch under its toggle", () => {
@@ -439,7 +440,7 @@ describe("complete overlay control", () => {
       launch: { elevationM: 5000 },
       overlays: { launch: false },
     });
-    expect(hiddenTall.scales.topM).toBeCloseTo(3650 * 1.04, 6);
+    expect(hiddenTall.scales.topM).toBeCloseTo(1072.5 + (3650 - 1072.5) * 1.04, 6);
   });
 
   it("suppresses the selected-hour highlight while keeping the index computed", () => {
@@ -459,5 +460,124 @@ describe("complete overlay control", () => {
     expect(tall.scales.plotTop).toBe(base.scales.plotTop);
     expect(tall.height).toBe(base.height + (480 - 340));
     expect(tall.axes.altitude[0].y - tall.axes.altitude[5].y).toBeCloseTo(480, 6);
+  });
+
+  it("thins pressure ticks against the last kept tick rather than dropping an entire staircase", () => {
+    // 1000m (floor), 1050m (+50m -> skipped), 1100m (+100m from 1000m -> MUST be kept!).
+    const ticks = pressureAltitudeTicks(
+      [
+        {
+          levels: [
+            { pressureHpa: 890, heightM: 1050 },
+            { pressureHpa: 880, heightM: 1100 },
+            { pressureHpa: 870, heightM: 1150 },
+            { pressureHpa: 860, heightM: 1200 },
+          ],
+        },
+      ],
+      1000,
+      (altitudeM) => 500 - altitudeM * 0.1,
+    );
+    expect(ticks.map((t) => t.altitudeM)).toEqual([1000, 1100, 1200]);
+  });
+
+  it("traces multi-crossing temperature inversions as separate smooth branches and adapts isotherm ranges dynamically", () => {
+    // Cold winter alpine profile with a strong mid-level inversion crossing 0°C THREE times
+    // (-5°C surface -> +4°C at 1500 m -> -6°C at 2400 m -> +2°C at 3100 m -> -18°C at 4200 m).
+    const profile = deterministicSceneProfile();
+    for (const hour of profile.hours) {
+      hour.surface.temperatureC = -5;
+      hour.surface.dewPointC = -12;
+      hour.levels = [
+        {
+          pressureHpa: 850,
+          heightM: 1500,
+          temperatureC: 4,
+          dewPointC: -4,
+          windSpeedMps: 3,
+          windDirectionDeg: 240,
+        },
+        {
+          pressureHpa: 760,
+          heightM: 2400,
+          temperatureC: -6,
+          dewPointC: -14,
+          windSpeedMps: 5,
+          windDirectionDeg: 250,
+        },
+        {
+          pressureHpa: 690,
+          heightM: 3100,
+          temperatureC: 2,
+          dewPointC: -8,
+          windSpeedMps: 7,
+          windDirectionDeg: 260,
+        },
+        {
+          pressureHpa: 600,
+          heightM: 4200,
+          temperatureC: -18,
+          dewPointC: -26,
+          windSpeedMps: 10,
+          windDirectionDeg: 270,
+        },
+      ];
+    }
+    const winterScene = buildMeteogramScene(profile, {
+      ...TZ,
+      overlays: { temperature: true, dewPoint: true },
+    });
+    const freezingLine = winterScene.series.find(
+      (entry) =>
+        entry.key === "isotherm" && entry.className.includes("meteo-gram-isotherm-freezing"),
+    );
+    expect(freezingLine).toBeDefined();
+    // All three 0°C inversion crossings become separate `M...` branches instead of one jagged jump!
+    expect(freezingLine!.path.match(/M/g)?.length).toBeGreaterThanOrEqual(3);
+    // Dynamic range includes sub-zero -10°C isotherm and -20°C dewpoint contour!
+    expect(
+      winterScene.labels.some(
+        (label) => label.className === "meteo-gram-isotherm-label" && label.text === "-10°",
+      ),
+    ).toBe(true);
+    expect(
+      winterScene.labels.some(
+        (label) => label.className === "meteo-gram-dewpoint-label" && label.text === "Td -20°",
+      ),
+    ).toBe(true);
+
+    // Hot summer desert profile reaches >30°C and emits a 30°C isotherm dynamically!
+    const hotProfile = deterministicSceneProfile();
+    for (const hour of hotProfile.hours) {
+      hour.surface.temperatureC = 36;
+      hour.surface.dewPointC = 14;
+      hour.levels = [
+        {
+          pressureHpa: 850,
+          heightM: 1600,
+          temperatureC: 31,
+          dewPointC: 10,
+          windSpeedMps: 3,
+          windDirectionDeg: 220,
+        },
+        {
+          pressureHpa: 700,
+          heightM: 3200,
+          temperatureC: 15,
+          dewPointC: 0,
+          windSpeedMps: 6,
+          windDirectionDeg: 230,
+        },
+      ];
+    }
+    const hotScene = buildMeteogramScene(hotProfile, {
+      ...TZ,
+      overlays: { temperature: true },
+    });
+    expect(
+      hotScene.labels.some(
+        (label) => label.className === "meteo-gram-isotherm-label" && label.text === "30°",
+      ),
+    ).toBe(true);
   });
 });

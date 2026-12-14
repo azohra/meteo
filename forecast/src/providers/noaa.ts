@@ -1,13 +1,15 @@
 import {
   ECCODES_MISSING_VALUE,
-  decodeFieldValues,
   fetchIndex as gribFetchIndex,
   fetchRecord as gribFetchRecord,
+  fetchRecordBatch as gribFetchRecordBatch,
   gridKey,
   nearestGridpoint,
   parseFields,
   parseGrid,
   parseProduct,
+  sampleFieldValues,
+  type FetchRecordBatchOptions,
   type GribField,
   type IdxFetch,
   type IdxRecord,
@@ -44,16 +46,16 @@ function retryingFetch(options: NoaaOptions): IdxFetch {
           settle?.(0, false);
           lastError = new Error(`NOAA ${url} failed with ${response.status}`);
         } else {
-          const body = new Uint8Array(await response.arrayBuffer());
+          const raw = await response.arrayBuffer();
           const carried = response.status === 200 || response.status === 206;
-          settle?.(carried ? body.byteLength : 0, true);
+          settle?.(carried ? raw.byteLength : 0, true);
           if (carried) {
-            options.stats?.recordBytes(body.byteLength);
+            options.stats?.recordBytes(raw.byteLength);
           }
           return {
             status: response.status,
-            text: async () => new TextDecoder().decode(body),
-            arrayBuffer: async () => body.slice().buffer as ArrayBuffer,
+            text: async () => new TextDecoder().decode(new Uint8Array(raw)),
+            arrayBuffer: async () => raw,
           };
         }
       } catch (error) {
@@ -78,6 +80,14 @@ export async function fetchRecord(
   options: NoaaOptions = {},
 ): Promise<Uint8Array> {
   return gribFetchRecord(retryingFetch(options), url, record);
+}
+
+export async function fetchRecordBatch(
+  url: string,
+  records: readonly IdxRecord[],
+  options: NoaaOptions & FetchRecordBatchOptions = {},
+): Promise<Map<IdxRecord, Uint8Array>> {
+  return gribFetchRecordBatch(retryingFetch(options), url, records, options);
 }
 
 export interface GridPointValue {
@@ -181,13 +191,15 @@ function sampleField(
   nearest: NearestLookup,
 ): Record<string, GridPointValue> {
   const points = gridPoints(field, sites, maxDistanceKm, nearest);
-  const decoded = decodeFieldValues(field, { missingValue: ECCODES_MISSING_VALUE });
+  const indices = Uint32Array.from(sites, (site) => points.get(site.slug)!.index);
+  const sampled = sampleFieldValues(field, indices, { missingValue: ECCODES_MISSING_VALUE });
   const samples: Record<string, GridPointValue> = {};
-  for (const site of sites) {
+  for (let i = 0; i < sites.length; i += 1) {
+    const site = sites[i]!;
     const point = points.get(site.slug)!;
-    const masked = decoded.missingMask !== undefined && decoded.missingMask[point.index] === 1;
+    const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
     samples[site.slug] = {
-      value: masked ? null : decoded.values[point.index]!,
+      value: masked ? null : sampled.values[i]!,
       latitude: point.latitude,
       longitude: point.longitude,
       distanceKm: point.distanceKm,

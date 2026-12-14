@@ -1,4 +1,4 @@
-import { PALETTE } from "../palette.js";
+import { chartTokenVar, PALETTE, SHARED_BASE_TOKENS } from "../palette.js";
 
 /**
  * The default stability ramp — the one home for these eight hexes; keys
@@ -82,9 +82,9 @@ export const TOKEN_DEFAULTS = {
   "ti-fair": "#ecc57e",
   "ti-good": "#de9b4e",
   "ti-strong": "#c96a33",
-  "shear-light": "#cfc3de",
-  "shear-moderate": "#a58ec4",
-  "shear-strong": "#7b5ea7",
+  "shear-light": PALETTE.shearLight,
+  "shear-moderate": PALETTE.shearModerate,
+  "shear-strong": PALETTE.shearStrong,
   "rh-60": "#d3e0e3",
   "rh-80": "#a9c7cf",
   "rh-95": "#7fadbb",
@@ -99,8 +99,9 @@ export const TOKEN_DEFAULTS = {
   "cloud-marker": "#f8f3d8",
   usable: PALETTE.usable,
   freezing: "#2b748f",
-  dewpoint: "#3a7d4f",
+  dewpoint: PALETTE.dewpoint,
   wind: "#ffffff",
+  station: "#0f766e",
 } as const;
 
 /** Key-entry id -> the `--meteo-gram-*` token suffix that themes its stroke — the one home for that correspondence. */
@@ -136,9 +137,23 @@ export const FIELD_STYLE_DEFAULTS = {
   Record<string, { token: keyof typeof TOKEN_DEFAULTS; opacity: number }>
 >;
 
-/** `var(--meteo-gram-<name>, <default>)` with the fallback read from TOKEN_DEFAULTS. */
+/** Shared `--meteo-*` base token fallback per Meteogram chrome token. */
+export const GRAM_BASE_TOKENS: Readonly<Partial<Record<keyof typeof TOKEN_DEFAULTS, string>>> = {
+  font: SHARED_BASE_TOKENS.font,
+  surface: SHARED_BASE_TOKENS.surface,
+  "strip-bg": SHARED_BASE_TOKENS.panel,
+  rule: SHARED_BASE_TOKENS.rule,
+  ink: SHARED_BASE_TOKENS.ink,
+  "ink-soft": SHARED_BASE_TOKENS.inkSoft,
+  "ink-mute": SHARED_BASE_TOKENS.inkMute,
+  halo: SHARED_BASE_TOKENS.halo,
+  accent: SHARED_BASE_TOKENS.accent,
+  selection: SHARED_BASE_TOKENS.selection,
+};
+
+/** `var(--meteo-gram-<name>, [var(--meteo-<base>,] <default>))` with fallback from TOKEN_DEFAULTS. */
 function v(name: keyof typeof TOKEN_DEFAULTS): string {
-  return `var(--meteo-gram-${name}, ${TOKEN_DEFAULTS[name]})`;
+  return chartTokenVar("meteo-gram", name, TOKEN_DEFAULTS[name], GRAM_BASE_TOKENS[name]);
 }
 
 /** One field class's stylesheet rule, derived from FIELD_STYLE_DEFAULTS. */
@@ -257,6 +272,11 @@ ${fieldRule("meteo-gram-omega-sink-strong")}
 .meteo-gram-barb-fill { fill: ${v("wind")}; stroke: ${v("wind")}; }
 .meteo-gram-barb-halo { stroke: ${v("halo-barb")}; }
 .meteo-gram-barb-fill-halo { fill: ${v("halo-barb")}; stroke: ${v("halo-barb")}; }
+.meteo-gram-station-anchor { fill: ${v("station")}; stroke: ${haloVar("marker")}; }
+.meteo-gram-station-barb { stroke: ${v("station")}; }
+.meteo-gram-station-barb-fill { fill: ${v("station")}; stroke: ${v("station")}; }
+.meteo-gram-station-temp { fill: ${v("station")}; font-size: ${v("text-surface-temp")}; font-weight: 700; }
+.meteo-gram-station-provenance { fill: ${v("station")}; font-size: 8.5px; font-weight: 600; }
 .meteo-gram-marker-wing { fill: ${v("usable")}; stroke: ${v("usable")}; }
 .meteo-gram-marker-cloud { fill: ${v("cloud-marker")}; stroke: ${v("cloud-base")}; }
 .meteo-gram-marker-halo { fill: ${haloVar("marker")}; stroke: ${haloVar("marker")}; }

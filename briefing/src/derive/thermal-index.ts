@@ -32,19 +32,24 @@ export function thermalIndexC(args: {
   surfaceElevationM: number;
   /** 2 m dew point; omitted, the surface air is treated as fully dry. */
   surfaceDewPointC?: number;
-  level: TemperatureSample & { dewPointC?: number };
+  seaLevelPressureHpa?: number;
+  level: TemperatureSample & { dewPointC?: number; pressureHpa?: number };
 }): number {
   const ascent = parcelAscent(
     {
       temperatureC: args.surfaceTemperatureC,
       dewPointC: args.surfaceDewPointC ?? DRY_DEW_POINT_C,
       elevationM: args.surfaceElevationM,
+      ...(args.seaLevelPressureHpa !== undefined
+        ? { seaLevelPressureHpa: args.seaLevelPressureHpa }
+        : {}),
     },
     [
       {
         heightM: args.level.heightM,
         temperatureC: args.level.temperatureC,
         dewPointC: args.level.dewPointC ?? DRY_DEW_POINT_C,
+        ...(args.level.pressureHpa !== undefined ? { pressureHpa: args.level.pressureHpa } : {}),
       },
     ],
   );
@@ -59,19 +64,22 @@ export function thermalIndexC(args: {
 export function thermalIndexProfile(
   surfaceTemperatureC: number,
   surfaceElevationM: number,
-  levels: readonly (TemperatureSample & { dewPointC?: number })[],
+  levels: readonly (TemperatureSample & { dewPointC?: number; pressureHpa?: number })[],
   surfaceDewPointC?: number,
+  seaLevelPressureHpa?: number,
 ): Array<{ heightM: number; thermalIndexC: number }> {
   const ascent = parcelAscent(
     {
       temperatureC: surfaceTemperatureC,
       dewPointC: surfaceDewPointC ?? DRY_DEW_POINT_C,
       elevationM: surfaceElevationM,
+      ...(seaLevelPressureHpa !== undefined ? { seaLevelPressureHpa } : {}),
     },
     levels.map((level) => ({
       heightM: level.heightM,
       temperatureC: level.temperatureC,
       dewPointC: level.dewPointC ?? DRY_DEW_POINT_C,
+      ...(level.pressureHpa !== undefined ? { pressureHpa: level.pressureHpa } : {}),
     })),
   );
   return ascent.levels.map((sample) => ({

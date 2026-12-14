@@ -1,12 +1,11 @@
-import { CHART_FALLBACK_WIDTH } from "../../geometry.js";
 import {
   CLIMATOLOGY_PATTERN_CLASS,
   hasClimatology,
   climatologyPatternScene,
-  measuredChartWidth,
 } from "../../scene/index.js";
 import type { StationClimatology } from "../../index.js";
 import { MeteoStationElement } from "../lib/base.js";
+import { ChartWidthObserver } from "../lib/chart-width.js";
 import { h } from "../lib/h.js";
 import { renderChildren } from "../lib/render.js";
 import { numberAttribute, parseMonthsAttribute } from "../lib/attributes.js";
@@ -24,8 +23,8 @@ export class ClimatologyDailyPatternElement extends MeteoStationElement {
   ];
 
   #document: StationClimatology | null | undefined;
-  #width: number | null = null;
-  #observer: ResizeObserver | null = null;
+  readonly #widthObserver = new ChartWidthObserver(() => this.requestRender());
+  #wrap: HTMLElement | null = null;
 
   constructor() {
     super();
@@ -41,15 +40,15 @@ export class ClimatologyDailyPatternElement extends MeteoStationElement {
   }
 
   protected override disconnected(): void {
-    this.#observer?.disconnect();
-    this.#observer = null;
+    this.#widthObserver.disconnect();
+    this.#wrap = null;
   }
 
   protected override render(): void {
     const { favorableDirections, thresholds, unit, words } = this.display();
     if (!hasClimatology(this.#document)) {
-      this.#observer?.disconnect();
-      this.#observer = null;
+      this.#widthObserver.disconnect();
+      this.#wrap = null;
       this.replaceChildren(
         ...renderChildren(
           climatologyPatternScene({
@@ -67,10 +66,14 @@ export class ClimatologyDailyPatternElement extends MeteoStationElement {
       return;
     }
 
-    const wrap = h("div", { class: CLIMATOLOGY_PATTERN_CLASS });
-    this.replaceChildren(wrap);
-    this.#observe(wrap);
-    if (this.#width == null) return;
+    let wrap = this.#wrap;
+    if (wrap == null || wrap.parentElement !== this) {
+      wrap = h("div", { class: CLIMATOLOGY_PATTERN_CLASS });
+      this.#wrap = wrap;
+      this.replaceChildren(wrap);
+    }
+    const width = this.#widthObserver.observe(wrap);
+    if (width == null) return;
 
     const scene = climatologyPatternScene({
       document: this.#document,
@@ -81,26 +84,9 @@ export class ClimatologyDailyPatternElement extends MeteoStationElement {
       stationName: this.getAttribute("station-name") ?? undefined,
       thresholds,
       unit,
-      width: this.#width,
+      width,
       words,
     });
     wrap.replaceChildren(...renderChildren(scene));
-  }
-
-  #observe(wrap: HTMLElement): void {
-    this.#observer?.disconnect();
-    if (typeof ResizeObserver === "undefined") {
-      this.#width = CHART_FALLBACK_WIDTH;
-      this.#observer = null;
-      return;
-    }
-    this.#observer = new ResizeObserver((entries) => {
-      const width = measuredChartWidth(entries[0]?.contentRect.width ?? 0);
-      if (width !== this.#width) {
-        this.#width = width;
-        this.requestRender();
-      }
-    });
-    this.#observer.observe(wrap);
   }
 }

@@ -1,0 +1,227 @@
+---
+title: Club starter
+description: Publish forecasts and live launch wind for a soaring club in one workflow and one page, using custom elements or React.
+---
+
+This guide puts the forecast engine and live station display together for a club
+site: one site catalogue, one GitHub Actions workflow, one station feed handler,
+and one page rendering `<meteo-forecast-deck>` beside `<meteo-station-feed>`.
+
+## 1. List your launches
+
+Create `sites.json` in your forecast repository and upload it once to the root
+of your static dataset bucket (`sites.json`). Each site needs a lowercase slug,
+a display name, coordinates, and an IANA time zone:
+
+```json
+{
+  "schemaVersion": 2,
+  "sites": [
+    {
+      "slug": "south-ridge",
+      "name": "South Ridge",
+      "latitude": 49.4581,
+      "longitude": -117.3956,
+      "timeZone": "America/Vancouver"
+    }
+  ]
+}
+```
+
+See [Configure launches](/docs/forecast/configure-launches/) for optional
+elevation notes and multi-site catalogues.
+
+## 2. Publish forecasts on a schedule
+
+Install `@azohra/meteo.forecast` in your forecast repository and add one
+scheduled workflow. Set `METEO_R2_BUCKET`, `METEO_S3_ENDPOINT`,
+`AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` as repository secrets
+([Environment and credentials](/docs/forecast/environment/)).
+
+```yaml
+# .github/workflows/forecasts.yml
+name: Publish forecasts
+on:
+  schedule:
+    - cron: "15 4,10,16,22 * * *" # after ECCC 00/06/12/18Z cycles publish
+  workflow_dispatch:
+
+concurrency:
+  group: forecasts
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      METEO_R2_BUCKET: ${{ secrets.METEO_R2_BUCKET }}
+      METEO_S3_ENDPOINT: ${{ secrets.METEO_S3_ENDPOINT }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm exec meteo forecast terrain --sync
+      - run: pnpm exec meteo forecast publish --models
+      - run: pnpm exec meteo forecast build --model hrdps-continental --sites dataset --output ./data
+      - run: pnpm exec meteo forecast publish --model hrdps-continental --data ./data
+      - run: pnpm exec meteo forecast build --model hrrr-conus --sites dataset --output ./data
+      - run: pnpm exec meteo forecast publish --model hrrr-conus --data ./data
+```
+
+Each command is idempotent: `terrain --sync` measures site elevation and aspect
+only when `sites.json` changes, `build` skips already-published runs, and
+`publish` writes history archives, site documents, `manifest.json`, and
+`runs.json` in commit order. See [Schedule builds](/docs/forecast/schedule-builds/)
+and [Publish static output](/docs/forecast/static-output/) for multi-host
+scheduling and cache headers.
+
+## 3. Serve your live stations
+
+Mount `createStationFeedHandler` on any runtime that speaks web-standard
+`Request` and `Response` (Cloudflare Workers, Node 22+, Deno, or a framework API
+route). Attach a `StationArchive` when an adapter does not retain its own
+history.
+
+```ts
+import {
+  createStationFeedHandler,
+  memoryStationArchive,
+} from "@azohra/meteo.station/server";
+
+const archive = memoryStationArchive();
+
+const handler = createStationFeedHandler({
+  stations: [
+    {
+      vendor: "openwindmap",
+      id: "south-ridge",
+      name: "South Ridge",
+      stationId: 123,
+    },
+    {
+      vendor: "metar",
+      id: "valley-airport",
+      name: "Valley Airport",
+      icao: "CYCG",
+      archive,
+    },
+  ],
+  primaryStationId: "south-ridge",
+  cors: true,
+});
+
+export default { fetch: handler };
+```
+
+Swap in `windnerd`, `tempest`, `ecowitt`, `campbell`, `holfuy`, or a custom
+loader from [Adapters](/docs/station/adapters/).
+
+## 4. Render forecasts and live wind on one page
+
+Install the two display packages in your club site:
+
+```sh
+pnpm add @azohra/meteo.briefing @azohra/meteo.station
+```
+
+### Custom elements (framework-free)
+
+Load both stylesheets in your page CSS (or bundler entry):
+
+```css
+@import "@azohra/meteo.briefing/styles.css";
+@import "@azohra/meteo.station/styles.css";
+```
+
+Register both element sets in your page entry script:
+
+```ts
+import "@azohra/meteo.briefing/elements/register";
+import "@azohra/meteo.station/elements/register";
+```
+
+Then drop `<meteo-forecast-deck>` and `<meteo-station-feed>` into your HTML.
+Both read `--meteo-*` CSS custom properties from `.meteo-root`, so one theme
+override styles forecasts and stations together.
+
+```html
+<main class="meteo-root">
+  <section aria-label="Live wind">
+    <meteo-station-feed
+      src="/api/wind"
+      station="south-ridge"
+      live
+      thresholds='{"unit":"kmh","values":[12,20,28]}'
+      favorable-directions='[{"fromDeg":190,"toDeg":270}]'
+    >
+      <meteo-station-card station-id="south-ridge"></meteo-station-card>
+    </meteo-station-feed>
+  </section>
+
+  <section aria-label="Forecast">
+    <meteo-forecast-deck
+      src="https://forecasts.your.club/data"
+      site="south-ridge"
+      model="hrdps-continental"
+      time-zone="America/Vancouver"
+    ></meteo-forecast-deck>
+  </section>
+</main>
+```
+
+`<meteo-forecast-deck>` renders model and day pickers, an interactive Meteogram,
+a linked sounding and polar hodograph, a multi-model compare board when two or
+more models publish, and a multi-site overview when two or more sites publish.
+
+### React
+
+The React bindings expose the same views and share the same stylesheets. A
+`Station` object from `useStation` satisfies `ObservedStationSeries`
+structurally, so passing it to `stationObservations` plots observed surface wind
+directly over the forecast Meteogram:
+
+```tsx
+import { ForecastDeck } from "@azohra/meteo.briefing/react";
+import "@azohra/meteo.briefing/styles.css";
+import { StationCard, StationFeedProvider, useStation } from "@azohra/meteo.station/react";
+import "@azohra/meteo.station/styles.css";
+
+export function ClubWeatherPage() {
+  const { feed, receivedAtMs } = useStation("/api/wind", "south-ridge", { live: true });
+  const launchStation = feed?.stations.find((s) => s.id === "south-ridge") ?? null;
+
+  return (
+    <main className="meteo-root">
+      {feed && (
+        <StationFeedProvider
+          feed={feed}
+          receivedAtMs={receivedAtMs}
+          thresholds={{ unit: "kmh", values: [12, 20, 28] }}
+          favorableDirections={[{ fromDeg: 190, toDeg: 270 }]}
+        >
+          <StationCard stationId="south-ridge" />
+        </StationFeedProvider>
+      )}
+
+      <ForecastDeck
+        baseUrl="https://forecasts.your.club/data"
+        defaultSite="south-ridge"
+        defaultModel="hrdps-continental"
+        timeZone="America/Vancouver"
+        launchWindows={[{ fromDeg: 190, toDeg: 270 }]}
+        stationObservations={launchStation}
+      />
+    </main>
+  );
+}
+```
+
+## Try it live
+
+Open the [Playground](/playground/) to scrub through committed soaring
+scenarios, edit launch elevation and wind arcs, overlay station observations on
+the Meteogram, and inspect verification scorecards directly in your browser.

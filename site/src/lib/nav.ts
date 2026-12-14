@@ -1,4 +1,11 @@
-export type NavKey = "briefing" | "forecast" | "station" | "docs" | "logbook" | "about";
+export type NavKey =
+  | "briefing"
+  | "forecast"
+  | "station"
+  | "playground"
+  | "docs"
+  | "logbook"
+  | "about";
 
 export interface NavLink {
   label: string;
@@ -10,6 +17,7 @@ export const PRODUCT_LINKS: readonly NavLink[] = [
   { label: "Briefing", href: "/briefing/", key: "briefing" },
   { label: "Forecast", href: "/forecast/", key: "forecast" },
   { label: "Station", href: "/station/", key: "station" },
+  { label: "Playground", href: "/playground/", key: "playground" },
 ];
 
 export const DOCS_LINK: NavLink = { label: "Docs", href: "/docs/", key: "docs" };

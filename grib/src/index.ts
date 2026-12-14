@@ -13,6 +13,7 @@ export type { NearestGridpoint } from "./nearest.js";
 export {
   decodeFieldValues,
   decodeFieldValuesAsync,
+  sampleFieldValues,
   sampleFieldValuesAsync,
   codesPower,
   ECCODES_MISSING_VALUE,
@@ -21,25 +22,38 @@ export type {
   DecodeJ2k,
   DecodeJ2kAsync,
   DecodeJ2kSampled,
+  DecodeJ2kSampledSync,
   DecodeOptions,
   DecodeOptionsAsync,
   DecodedField,
   J2kSamples,
   J2kScaling,
+  SampleOptions,
   SampleOptionsAsync,
   SampledFieldValues,
 } from "./decode.js";
+
+export { decodeSampledRegion, createPureJ2kDecoder, createPureJ2kSampledDecoder } from "./j2k.js";
 
 export {
   parseIdx,
   findRecord,
   byteRange,
   pairSpan,
+  coalesceRecords,
   fetchIndex,
   fetchRecord,
+  fetchRecordBatch,
   MissingRecordError,
 } from "./idx.js";
-export type { IdxRecord, IdxFetch, IdxResponse } from "./idx.js";
+export type {
+  IdxRecord,
+  IdxFetch,
+  IdxResponse,
+  CoalesceOptions,
+  CoalescedRange,
+  FetchRecordBatchOptions,
+} from "./idx.js";
 
 export {
   earthWind,

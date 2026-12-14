@@ -27,6 +27,27 @@ const GZIP_FEXTRA = 0x04;
 const GZIP_FNAME = 0x08;
 const GZIP_FCOMMENT = 0x10;
 
+// IEEE 802.3 CRC32 lookup table (polynomial 0xedb88320) for RFC 1952 trailer verification.
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let bit = 0; bit < 8; bit += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 /**
  * Splits a month archive into its independent gzip members and decompresses
  * each; returns `null` on structurally corrupt bytes, never throws, and
@@ -78,8 +99,15 @@ export function splitHistoryArchive(bytes: Uint8Array): HistoryArchiveMember[] |
     offset += deflateLength;
 
     // RFC 1952 member trailer: 4-byte CRC32, then ISIZE = decompressed
-    // length mod 2^32, checked so a misaligned split cannot pass silently.
+    // length mod 2^32, checked so a misaligned split or bit flip cannot pass silently.
     if (offset + 8 > bytes.length) return null;
+    const expectedCrc32 =
+      (bytes[offset] |
+        (bytes[offset + 1] << 8) |
+        (bytes[offset + 2] << 16) |
+        (bytes[offset + 3] << 24)) >>>
+      0;
+    if (crc32(inflated) !== expectedCrc32) return null;
     const isize =
       (bytes[offset + 4] |
         (bytes[offset + 5] << 8) |

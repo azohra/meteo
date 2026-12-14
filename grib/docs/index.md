@@ -11,14 +11,18 @@ RAQDPS field. The other is multi-field messages, which NCEP uses to pair U
 and V wind.
 
 The core runs in the browser. It does no I/O and imports nothing from
-`node:` ([what the core never does](/docs/grib/coverage/#what-the-core-never-does)).
-Node callers get a JPEG 2000 decoder and a worker pool from the separate
+`node:` ([what the core never does](/docs/grib/coverage/#what-the-core-never-does)),
+including browser-safe pure-TypeScript JPEG 2000 helpers
+(`createPureJ2kDecoder` and `createPureJ2kSampledDecoder`). Node callers get a
+`worker_threads` pool and optional WASM codec selection from the separate
 `@azohra/meteo.grib/j2k-node` subpath, described in
 [JPEG 2000 and the pool](/docs/grib/jpeg2000/).
 
 The package needs Node 22 or later and is ESM-only. It does not pull in the
 [forecast engine](/docs/forecast/) or any forecast documents.
-`@cornerstonejs/codec-openjpeg`, the selectable WASM codec, installs with it.
+`@cornerstonejs/codec-openjpeg` (the selectable WASM whole-frame codec) is an
+optional dependency; the default `@azohra/meteo.j2k` codec runs in pure
+TypeScript without WASM.
 
 ```sh
 pnpm add @azohra/meteo.grib
@@ -135,11 +139,13 @@ src/message.ts     the section walk: messages, multi-field submessages, identifi
 src/product.ts     section 4 product definitions
 src/grid.ts        section 3 grids — regular, rotated, Lambert — with analytic inverses
 src/nearest.ts     O(1) nearest-gridpoint lookup, great-circle distance reported
-src/decode.ts      sections 5–7: simple and complex unpacking, bitmaps, scaling, the J2K seam
+src/decode.ts      sections 5–7: simple, streaming sampled complex unpacking, bitmaps, scaling, the J2K seam
+src/j2k.ts         browser-safe pure-TS J2K full and sampled region decoders
 src/wind.ts        grid-relative → earth-relative wind rotation, Lambert cone constant
 src/sphere.ts      rotated-pole coordinate transforms
-src/idx.ts         NOMADS .idx parsing and ranged-fetch helpers
+src/idx.ts         NOMADS .idx parsing, range coalescing, and ranged-fetch helpers
 src/index.ts       the browser-safe barrel
+src/j2k-pool-core.ts  shared pool scheduling logic
 src/j2k-node.ts    Node-only JPEG 2000 wiring: in-process decoder and worker pool
 src/j2k-worker.ts  the codecs and the pool's worker entry — shipped in dist
 test/              module suites, the ecCodes golden gate, and the @azohra/meteo.j2k gates;

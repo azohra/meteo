@@ -126,6 +126,53 @@ describe("meteo-station-feed", () => {
     expect(urls).toContain("/wind/current?station=test-station");
   });
 
+  it("opens the /live stream when the live attribute is present with a station id", async () => {
+    const encoder = new TextEncoder();
+    const initFrame = {
+      type: "init",
+      schemaVersion: 2,
+      servedAt: iso(BASE_MS + 30_000),
+      station: {
+        ...okStation(),
+        reading: { ...okStation().reading, observedAt: iso(BASE_MS + 30_000), windAvgMps: 11.1 },
+        history: null,
+        samples: {
+          intervalSeconds: 3,
+          points: [{ observedAt: iso(BASE_MS + 30_000), windMps: 11.1, windDirectionDeg: 270 }],
+        },
+      },
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/live")) {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(initFrame)}\n\n`));
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      return jsonResponse(JSON.stringify(feedFixture()));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = document.createElement("meteo-station-feed") as StationFeedElement;
+    provider.setAttribute("src", "/wind");
+    provider.setAttribute("station", "test-station");
+    provider.setAttribute("live", "");
+    provider.setAttribute("poll-seconds", "86400");
+    mount(provider);
+
+    await vi.waitFor(() => {
+      expect(provider.feed?.stations[0]?.reading?.windAvgMps).toBe(11.1);
+    });
+    const urls = fetchMock.mock.calls.map((call) => call[0]);
+    expect(urls).toContain("/wind/feed");
+    expect(urls).toContain("/wind/live?station=test-station");
+    provider.remove();
+  });
+
   it("stops its loops on disconnect — no timers or fetches leak", async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn(async (_url: string) => jsonResponse(JSON.stringify(feedFixture())));

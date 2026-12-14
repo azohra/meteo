@@ -17,9 +17,9 @@
  * whose full dependency cone (raw inputs within +-2, intermediate lifted
  * lows within +-1) lies inside the window. Windows carry a 2-sample margin
  * on every side that is not a true image boundary; where the window edge is
- * the true boundary, `lift`'s index clamping is exactly the full decoder's
- * boundary extension. So the exact region of each window is its unexpanded
- * core, and the recurrence only ever reads cores.
+ * the true boundary, `liftInterleaved`'s boundary peeling matches the full
+ * decoder's boundary extension. So the exact region of each window is its
+ * unexpanded core, and the recurrence only ever reads cores.
  *
  * Sharing: windows that overlap at any level merge into one node whose
  * demand is the bounding rectangle of its members' demands — the windowed
@@ -27,19 +27,24 @@
  * core, so nearby points (and every point's converging coarse-level
  * ancestry) never recompute shared work. Coefficients live in per-window
  * patch buffers sized to each rectangle; the full-resolution tile is never
- * allocated. Codeblocks are selected through a uniform grid index over the
- * tile-buffer layout and each selected codeblock is entropy-decoded exactly
- * once.
+ * allocated unless dense indices already cover nearly the whole image.
  */
-import { lift } from "./dwt.js";
-import { sampleRange } from "./image.js";
-import type { CodeblockTask, ResolutionInfo } from "./packets.js";
+import type { CodestreamHeader } from "./codestream.js";
+import { parseCodestream } from "./codestream.js";
+import { liftInterleaved } from "./dwt.js";
+import { finishTile, sampleRange } from "./image.js";
+import type { BandPatchFilter, CodeblockTask, ResolutionInfo } from "./packets.js";
+import { parsePackets, parsePacketsFiltered, resolutionLadder } from "./packets.js";
 import type { DecodePlan } from "./parallel.js";
-import { decodeCodeblockTask, planDecode } from "./parallel.js";
+import { copyScratchRect, decodeCodeblockInto, decodeCodeblockScratch } from "./t1.js";
 
 /** Half the 5/3 synthesis filter support, rounded up: the per-side,
  * per-level window margin that keeps every dependency in-window. */
 const MARGIN = 2;
+
+/** Fraction of codeblock-sized image blocks that triggers the flat full-tile
+ * decode + gather path instead of windowed region reconstruction. */
+const DENSE_BLOCK_COVERAGE = 0.85;
 
 /** Inclusive index span; empty when hi < lo. */
 interface Span {
@@ -82,6 +87,25 @@ const patchOf = (x0: number, y0: number, w: number, h: number): Patch => ({
   h,
   data: new Int32Array(w * h),
 });
+
+interface PatchGroup extends BandPatchFilter {
+  patches: Patch[];
+}
+
+function addToGroup(groups: Array<PatchGroup | undefined>, slot: number, patch: Patch): void {
+  const x1 = patch.x0 + patch.w - 1;
+  const y1 = patch.y0 + patch.h - 1;
+  const existing = groups[slot];
+  if (existing === undefined) {
+    groups[slot] = { minX: patch.x0, minY: patch.y0, maxX: x1, maxY: y1, patches: [patch] };
+  } else {
+    if (patch.x0 < existing.minX) existing.minX = patch.x0;
+    if (patch.y0 < existing.minY) existing.minY = patch.y0;
+    if (x1 > existing.maxX) existing.maxX = x1;
+    if (y1 > existing.maxY) existing.maxY = y1;
+    existing.patches.push(patch);
+  }
+}
 
 /**
  * One level transition's windowed-IDWT node: the merged exact-output
@@ -194,8 +218,7 @@ function mergeDemands(
   }
 }
 
-/** Builds one transition's node from its merged demand: the same window
- * and span geometry the feasibility spike proved, applied to a rectangle. */
+/** Builds one transition's node from its merged demand. */
 function nodeOf(res: ResolutionInfo, demand: Rect): RegionNode {
   const hcas = res.x0 & 1;
   const vcas = res.y0 & 1;
@@ -306,8 +329,56 @@ function planRegion(
   return { stages, basePatches, owner };
 }
 
-/** Every coefficient patch in the plan, in one list for codeblock
- * selection and placement. */
+/** Groups patches by `(r << 2) | band` slot for region-aware packet walking. */
+function patchGroupsBySlot(
+  plan: RegionPlan,
+  resolutions: ResolutionInfo[],
+): Array<PatchGroup | undefined> {
+  const groups: Array<PatchGroup | undefined> = Array.from({ length: resolutions.length << 2 });
+  for (const patch of plan.basePatches) addToGroup(groups, 0, patch);
+  for (let r = 1; r < resolutions.length; r++) {
+    const baseSlot = r << 2;
+    for (const node of plan.stages[r]!) {
+      if (node.hl !== undefined) addToGroup(groups, baseSlot | 1, node.hl);
+      if (node.lh !== undefined) addToGroup(groups, baseSlot | 2, node.lh);
+      if (node.hh !== undefined) addToGroup(groups, baseSlot | 3, node.hh);
+    }
+  }
+  return groups;
+}
+
+/** Groups patches by band kind `0..3` for plan-based selection without building a TaskGrid. */
+function patchGroupsByBand(plan: RegionPlan): {
+  groups: Array<PatchGroup | undefined>;
+  totalPatches: number;
+} {
+  const groups: Array<PatchGroup | undefined> = [undefined, undefined, undefined, undefined];
+  let totalPatches = 0;
+  for (const patch of plan.basePatches) {
+    addToGroup(groups, 0, patch);
+    totalPatches++;
+  }
+  for (const nodes of plan.stages) {
+    if (nodes === undefined) continue;
+    for (const node of nodes) {
+      if (node.hl !== undefined) {
+        addToGroup(groups, 1, node.hl);
+        totalPatches++;
+      }
+      if (node.lh !== undefined) {
+        addToGroup(groups, 2, node.lh);
+        totalPatches++;
+      }
+      if (node.hh !== undefined) {
+        addToGroup(groups, 3, node.hh);
+        totalPatches++;
+      }
+    }
+  }
+  return { groups, totalPatches };
+}
+
+/** Every coefficient patch in the plan, in one list for TaskGrid queries. */
 function allPatches(plan: RegionPlan): Patch[] {
   const patches = [...plan.basePatches];
   for (const nodes of plan.stages) {
@@ -322,81 +393,181 @@ function allPatches(plan: RegionPlan): Patch[] {
 }
 
 /** A uniform-grid spatial index over the codeblock tasks' tile-buffer
- * rectangles: flat counting-sorted buckets, built once per decode. */
+ * rectangles: flat counting-sorted buckets, cached per DecodePlan when needed. */
 interface TaskGrid {
   cellW: number;
   cellH: number;
   cols: number;
   rows: number;
-  /** bucketStart[c] .. bucketStart[c + 1] indexes into taskIds. */
   bucketStart: Int32Array;
   taskIds: Int32Array;
 }
 
-function buildTaskGrid(
-  tasks: readonly CodeblockTask[],
-  width: number,
-  height: number,
-  cellW: number,
-  cellH: number,
-): TaskGrid {
-  const cols = Math.max(1, Math.ceil(width / cellW));
-  const rows = Math.max(1, Math.ceil(height / cellH));
+const taskGridCache = new WeakMap<DecodePlan, TaskGrid>();
+
+function getTaskGrid(plan: DecodePlan): TaskGrid {
+  const cached = taskGridCache.get(plan);
+  if (cached !== undefined) return cached;
+  const { tasks, header } = plan;
+  const cellW = header.codeblockWidth;
+  const cellH = header.codeblockHeight;
+  const cols = Math.max(1, Math.ceil(header.width / cellW));
+  const rows = Math.max(1, Math.ceil(header.height / cellH));
   const counts = new Int32Array(cols * rows + 1);
-  const cellRange = (task: CodeblockTask): [number, number, number, number] => [
-    Math.floor(task.tileX / cellW),
-    Math.floor((task.tileX + task.width - 1) / cellW),
-    Math.floor(task.tileY / cellH),
-    Math.floor((task.tileY + task.height - 1) / cellH),
-  ];
-  for (const task of tasks) {
-    const [cx0, cx1, cy0, cy1] = cellRange(task);
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i]!;
+    const cx0 = Math.floor(task.tileX / cellW);
+    const cx1 = Math.floor((task.tileX + task.width - 1) / cellW);
+    const cy0 = Math.floor(task.tileY / cellH);
+    const cy1 = Math.floor((task.tileY + task.height - 1) / cellH);
     for (let cy = cy0; cy <= cy1; cy++) {
-      for (let cx = cx0; cx <= cx1; cx++) counts[cy * cols + cx + 1]++;
+      for (let cx = cx0; cx <= cx1; cx++) counts[cy * cols + cx + 1]!++;
     }
   }
   for (let i = 1; i < counts.length; i++) counts[i]! += counts[i - 1]!;
   const bucketStart = counts.slice();
   const taskIds = new Int32Array(counts[counts.length - 1]!);
-  const cursor = counts.slice(0, -1);
-  tasks.forEach((task, taskId) => {
-    const [cx0, cx1, cy0, cy1] = cellRange(task);
+  for (let taskId = 0; taskId < tasks.length; taskId++) {
+    const task = tasks[taskId]!;
+    const cx0 = Math.floor(task.tileX / cellW);
+    const cx1 = Math.floor((task.tileX + task.width - 1) / cellW);
+    const cy0 = Math.floor(task.tileY / cellH);
+    const cy1 = Math.floor((task.tileY + task.height - 1) / cellH);
     for (let cy = cy0; cy <= cy1; cy++) {
       for (let cx = cx0; cx <= cx1; cx++) {
-        taskIds[cursor[cy * cols + cx]!++] = taskId;
+        taskIds[counts[cy * cols + cx]!++] = taskId;
       }
     }
-  });
-  return { cellW, cellH, cols, rows, bucketStart, taskIds };
+  }
+  const grid: TaskGrid = { cellW, cellH, cols, rows, bucketStart, taskIds };
+  taskGridCache.set(plan, grid);
+  return grid;
 }
 
-/** Copies the intersection of a decoded codeblock into a patch. */
-function placeIntoPatch(patch: Patch, task: CodeblockTask, coefficients: Int32Array): void {
-  const x0 = Math.max(task.tileX, patch.x0);
-  const y0 = Math.max(task.tileY, patch.y0);
-  const x1 = Math.min(task.tileX + task.width - 1, patch.x0 + patch.w - 1);
-  const y1 = Math.min(task.tileY + task.height - 1, patch.y0 + patch.h - 1);
-  for (let y = y0; y <= y1; y++) {
-    const from = (y - task.tileY) * task.width - task.tileX;
-    const to = (y - patch.y0) * patch.w - patch.x0;
-    for (let x = x0; x <= x1; x++) patch.data[to + x] = coefficients[from + x]!;
+/** Copies the intersection of the last scratch-decoded codeblock into `patch`. */
+function scatterScratchIntoPatch(stripeStride: number, task: CodeblockTask, patch: Patch): void {
+  const x0 = task.tileX > patch.x0 ? task.tileX : patch.x0;
+  const y0 = task.tileY > patch.y0 ? task.tileY : patch.y0;
+  const tx1 = task.tileX + task.width - 1;
+  const px1 = patch.x0 + patch.w - 1;
+  const x1 = tx1 < px1 ? tx1 : px1;
+  const ty1 = task.tileY + task.height - 1;
+  const py1 = patch.y0 + patch.h - 1;
+  const y1 = ty1 < py1 ? ty1 : py1;
+  copyScratchRect(
+    stripeStride,
+    x0 - task.tileX,
+    y0 - task.tileY,
+    x1 - task.tileX,
+    y1 - task.tileY,
+    patch.data,
+    patch.w,
+    x0 - patch.x0,
+    y0 - patch.y0,
+  );
+}
+
+/** Decodes one task into the scratch workspace and scatters it into `patch`. */
+function decodeTaskIntoPatches(
+  codestream: Uint8Array,
+  task: CodeblockTask,
+  patches: readonly Patch[],
+  exactSingle: boolean,
+): void {
+  const stripeStride = decodeCodeblockScratch(
+    codestream,
+    task.byteOffset,
+    task.byteLength,
+    task.width,
+    task.height,
+    task.band,
+    task.numbps,
+    task.passes,
+  );
+  if (stripeStride === 0) return;
+  if (exactSingle) {
+    scatterScratchIntoPatch(stripeStride, task, patches[0]!);
+    return;
+  }
+  const tx1 = task.tileX + task.width - 1;
+  const ty1 = task.tileY + task.height - 1;
+  for (let i = 0; i < patches.length; i++) {
+    const p = patches[i]!;
+    if (
+      task.tileX <= p.x0 + p.w - 1 &&
+      tx1 >= p.x0 &&
+      task.tileY <= p.y0 + p.h - 1 &&
+      ty1 >= p.y0
+    ) {
+      scatterScratchIntoPatch(stripeStride, task, p);
+    }
   }
 }
 
 /**
- * Entropy-decodes exactly the codeblocks the patches touch — each selected
- * codeblock once, found through the grid index — and scatters each into
- * every patch it intersects. Returns how many codeblocks were decoded.
+ * Selects and decodes codeblocks from a pre-built DecodePlan. For sparse patch
+ * counts (the common sampled workload), scans `plan.tasks` directly against
+ * per-band bounding boxes with zero grid/stamp/Map allocations; for large patch
+ * counts, uses the cached TaskGrid.
  */
-function fillPatches(
+function fillPatchesFromPlan(
   codestream: Uint8Array,
-  tasks: readonly CodeblockTask[],
-  grid: TaskGrid,
-  patches: readonly Patch[],
+  plan: DecodePlan,
+  regionPlan: RegionPlan,
 ): number {
+  const { groups, totalPatches } = patchGroupsByBand(regionPlan);
+  if (totalPatches === 0) return 0;
+  const tasks = plan.tasks;
+
+  if (totalPatches <= 64) {
+    let decoded = 0;
+    for (let i = 0; i < tasks.length; i++) {
+      const task = tasks[i]!;
+      const group = groups[task.band];
+      if (group === undefined) continue;
+      const tx1 = task.tileX + task.width - 1;
+      const ty1 = task.tileY + task.height - 1;
+      if (
+        task.tileX > group.maxX ||
+        tx1 < group.minX ||
+        task.tileY > group.maxY ||
+        ty1 < group.minY
+      ) {
+        continue;
+      }
+      const patches = group.patches;
+      if (patches.length === 1) {
+        decodeTaskIntoPatches(codestream, task, patches, true);
+        decoded++;
+        continue;
+      }
+      let hits = false;
+      for (let j = 0; j < patches.length; j++) {
+        const p = patches[j]!;
+        if (
+          task.tileX <= p.x0 + p.w - 1 &&
+          tx1 >= p.x0 &&
+          task.tileY <= p.y0 + p.h - 1 &&
+          ty1 >= p.y0
+        ) {
+          hits = true;
+          break;
+        }
+      }
+      if (hits) {
+        decodeTaskIntoPatches(codestream, task, patches, false);
+        decoded++;
+      }
+    }
+    return decoded;
+  }
+
+  const grid = getTaskGrid(plan);
+  const patches = allPatches(regionPlan);
   const stamp = new Int32Array(tasks.length).fill(-1);
   const targets = new Map<number, Patch[]>();
-  patches.forEach((patch, patchId) => {
+  for (let patchId = 0; patchId < patches.length; patchId++) {
+    const patch = patches[patchId]!;
     const cx0 = Math.floor(patch.x0 / grid.cellW);
     const cx1 = Math.min(grid.cols - 1, Math.floor((patch.x0 + patch.w - 1) / grid.cellW));
     const cy0 = Math.floor(patch.y0 / grid.cellH);
@@ -422,14 +593,21 @@ function fillPatches(
         }
       }
     }
-  });
+  }
   for (const [taskId, list] of targets) {
     const task = tasks[taskId]!;
-    const coefficients = decodeCodeblockTask(
-      codestream.subarray(task.byteOffset, task.byteOffset + task.byteLength),
-      task,
+    const stripeStride = decodeCodeblockScratch(
+      codestream,
+      task.byteOffset,
+      task.byteLength,
+      task.width,
+      task.height,
+      task.band,
+      task.numbps,
+      task.passes,
     );
-    for (const patch of list) placeIntoPatch(patch, task, coefficients);
+    if (stripeStride === 0) continue;
+    for (let i = 0; i < list.length; i++) scatterScratchIntoPatch(stripeStride, task, list[i]!);
   }
   return targets.size;
 }
@@ -438,8 +616,7 @@ function fillPatches(
  * Runs the windowed inverse lifts, coarse to fine: per node, a windowed
  * horizontal lift over the window's rows (low rows read the parent's core
  * plus this level's HL coefficients; high rows read LH plus HH), then a
- * windowed vertical lift. Bit-identical to inverseDwt53 on every core by
- * the margin argument at the top of this file.
+ * windowed vertical lift. Bit-identical to inverseDwt53 on every core.
  */
 function reconstruct(plan: RegionPlan, resolutions: ResolutionInfo[]): void {
   let maxLen = 1;
@@ -449,7 +626,6 @@ function reconstruct(plan: RegionPlan, resolutions: ResolutionInfo[]): void {
       maxLen = Math.max(maxLen, node.xi1 - node.xi0 + 1, node.yi1 - node.yi0 + 1);
     }
   }
-  const line = new Int32Array(maxLen);
   const scratch = new Int32Array(maxLen + 1);
 
   for (let r = 1; r < resolutions.length; r++) {
@@ -465,71 +641,186 @@ function reconstruct(plan: RegionPlan, resolutions: ResolutionInfo[]): void {
       const ylN = spanCount(node.yl);
       const yhN = spanCount(node.yh);
       const out = node.out;
-      // The parent's exact core holds this node's LL demand: a base patch
-      // at r === 1, the previous transition's window buffer above it.
       const base = r === 1 ? plan.basePatches[node.parent] : undefined;
       const parent = r === 1 ? undefined : prevNodes![node.parent];
-      // Window-relative parity of the first low sample; an all-high window
-      // is a lone high sample, which lift() treats as startParity 1.
       const hParity = xlN > 0 ? hcas + 2 * node.xl.lo - node.xi0 : 1;
       const vParity = ylN > 0 ? vcas + 2 * node.yl.lo - node.yi0 : 1;
-      // Mirror inverseDwt53's skip conditions exactly.
       const liftRows = res.width > 1 || hcas === 1;
       const liftColumns = res.height > 1 || vcas === 1;
+      const hLoOff = hParity;
+      const hHiOff = 1 - hParity;
 
       for (let j = 0; j < yiH; j++) {
         const p = node.yi0 + j;
         if ((p & 1) === vcas) {
-          // A low row: resolution r-1 samples from the parent's core, then
-          // this level's HL coefficients.
           const u = (p - vcas) >> 1;
           if (xlN > 0) {
             if (base !== undefined) {
-              const from = (u - base.y0) * base.w - base.x0;
-              for (let i = 0; i < xlN; i++) line[i] = base.data[from + node.xl.lo + i]!;
+              const from = (u - base.y0) * base.w - base.x0 + node.xl.lo;
+              for (let i = 0; i < xlN; i++) scratch[hLoOff + (i << 1)] = base.data[from + i]!;
             } else {
               const pw = parent!;
-              const from = (u - pw.yi0) * (pw.xi1 - pw.xi0 + 1) - pw.xi0;
-              for (let i = 0; i < xlN; i++) line[i] = pw.out[from + node.xl.lo + i]!;
+              const from = (u - pw.yi0) * (pw.xi1 - pw.xi0 + 1) - pw.xi0 + node.xl.lo;
+              for (let i = 0; i < xlN; i++) scratch[hLoOff + (i << 1)] = pw.out[from + i]!;
             }
           }
           if (xhN > 0) {
             const hl = node.hl!;
             const from = (u - hl.y0) * hl.w;
-            for (let i = 0; i < xhN; i++) line[xlN + i] = hl.data[from + i]!;
+            for (let i = 0; i < xhN; i++) scratch[hHiOff + (i << 1)] = hl.data[from + i]!;
           }
         } else {
-          // A high row: this level's LH then HH coefficients.
           const k = (p - (1 - vcas)) >> 1;
           if (xlN > 0) {
             const lh = node.lh!;
             const from = (k + resolutions[r - 1]!.height - lh.y0) * lh.w;
-            for (let i = 0; i < xlN; i++) line[i] = lh.data[from + i]!;
+            for (let i = 0; i < xlN; i++) scratch[hLoOff + (i << 1)] = lh.data[from + i]!;
           }
           if (xhN > 0) {
             const hh = node.hh!;
             const from = (k + resolutions[r - 1]!.height - hh.y0) * hh.w;
-            for (let i = 0; i < xhN; i++) line[xlN + i] = hh.data[from + i]!;
+            for (let i = 0; i < xhN; i++) scratch[hHiOff + (i << 1)] = hh.data[from + i]!;
           }
         }
-        if (liftRows) lift(line, scratch, xlN, xhN, hParity);
-        for (let x = 0; x < xiW; x++) out[j * xiW + x] = line[x]!;
+        if (liftRows) liftInterleaved(scratch, xlN, xhN, hParity);
+        const dstRow = j * xiW;
+        for (let x = 0; x < xiW; x++) out[dstRow + x] = scratch[x]!;
       }
 
       if (liftColumns) {
+        const vLoOff = vParity;
+        const vHiOff = 1 - vParity;
+        const ylStart = vcas + 2 * node.yl.lo - node.yi0;
+        const yhStart = 1 - vcas + 2 * node.yh.lo - node.yi0;
         for (let x = 0; x < xiW; x++) {
           for (let i = 0; i < ylN; i++) {
-            line[i] = out[(vcas + 2 * (node.yl.lo + i) - node.yi0) * xiW + x]!;
+            scratch[vLoOff + (i << 1)] = out[(ylStart + (i << 1)) * xiW + x]!;
           }
           for (let i = 0; i < yhN; i++) {
-            line[ylN + i] = out[(1 - vcas + 2 * (node.yh.lo + i) - node.yi0) * xiW + x]!;
+            scratch[vHiOff + (i << 1)] = out[(yhStart + (i << 1)) * xiW + x]!;
           }
-          lift(line, scratch, ylN, yhN, vParity);
-          for (let j = 0; j < yiH; j++) out[j * xiW + x] = line[j]!;
+          liftInterleaved(scratch, ylN, yhN, vParity);
+          for (let j = 0; j < yiH; j++) out[j * xiW + x] = scratch[j]!;
         }
       }
     }
   }
+}
+
+/** Validates indices and splits them into `(px, py)` raster coordinates. */
+function splitIndices(
+  indices: ArrayLike<number>,
+  width: number,
+  height: number,
+): { px: Int32Array; py: Int32Array } {
+  const samples = width * height;
+  const count = indices.length;
+  const px = new Int32Array(count);
+  const py = new Int32Array(count);
+  for (let i = 0; i < count; i++) {
+    const index = indices[i]!;
+    if (!Number.isInteger(index) || index < 0 || index >= samples) {
+      throw new RangeError(`sample index ${index} is outside the ${samples}-sample image`);
+    }
+    const y = Math.floor(index / width);
+    px[i] = index - y * width;
+    py[i] = y;
+  }
+  return { px, py };
+}
+
+/** True when requested points already touch >= 85% of codeblock-sized image blocks. */
+function isDenseCoverage(
+  px: Int32Array,
+  py: Int32Array,
+  width: number,
+  height: number,
+  cbw: number,
+  cbh: number,
+): boolean {
+  const cols = Math.ceil(width / cbw);
+  const rows = Math.ceil(height / cbh);
+  const blocks = cols * rows;
+  const threshold = Math.ceil(blocks * DENSE_BLOCK_COVERAGE);
+  if (px.length < threshold) return false;
+  const seen = new Uint8Array(blocks);
+  let hit = 0;
+  for (let i = 0; i < px.length; i++) {
+    const cell = Math.floor(py[i]! / cbh) * cols + Math.floor(px[i]! / cbw);
+    if (seen[cell] === 0) {
+      seen[cell] = 1;
+      if (++hit >= threshold) return true;
+    }
+  }
+  return false;
+}
+
+/** Flat full-tile decode + gather fallback for dense point sets. */
+function decodeDenseAndGather(
+  codestream: Uint8Array,
+  header: CodestreamHeader,
+  resolutions: ResolutionInfo[],
+  tasks: readonly CodeblockTask[],
+  indices: ArrayLike<number>,
+): J2kRegionDecodeResult {
+  const { width, height, bitsPerSample, isSigned } = header;
+  const tile = new Int32Array(width * height);
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i]!;
+    decodeCodeblockInto(
+      codestream,
+      task.byteOffset,
+      task.byteLength,
+      task.width,
+      task.height,
+      task.band,
+      task.numbps,
+      task.passes,
+      tile,
+      width,
+      task.tileX,
+      task.tileY,
+    );
+  }
+  finishTile(tile, resolutions, bitsPerSample, isSigned);
+  const values = new Int32Array(indices.length);
+  for (let i = 0; i < indices.length; i++) values[i] = tile[indices[i]!]!;
+  return {
+    values,
+    width,
+    height,
+    bitsPerSample,
+    isSigned,
+    componentCount: 1,
+    codeblocksDecoded: tasks.length,
+    codeblocksTotal: tasks.length,
+  };
+}
+
+/** Extracts, DC-shifts, and range-clamps the requested points from a reconstructed RegionPlan. */
+function gatherRegionValues(
+  regionPlan: RegionPlan,
+  resolutions: ResolutionInfo[],
+  header: CodestreamHeader,
+  px: Int32Array,
+  py: Int32Array,
+): Int32Array {
+  const finest = resolutions.length - 1;
+  const { shift, min, max } = sampleRange(header.bitsPerSample, header.isSigned);
+  const values = new Int32Array(px.length);
+  for (let i = 0; i < px.length; i++) {
+    let raw: number;
+    if (finest === 0) {
+      const patch = regionPlan.basePatches[regionPlan.owner[i]!]!;
+      raw = patch.data[(py[i]! - patch.y0) * patch.w + (px[i]! - patch.x0)]!;
+    } else {
+      const node = regionPlan.stages[finest]![regionPlan.owner[i]!]!;
+      raw = node.out[(py[i]! - node.yi0) * (node.xi1 - node.xi0 + 1) + (px[i]! - node.xi0)]!;
+    }
+    const v = raw + shift;
+    values[i] = v < min ? min : v > max ? max : v;
+  }
+  return values;
 }
 
 /** What a region decode returns: the header facts of the codestream and
@@ -561,39 +852,30 @@ export function decodeRegionFromPlan(
 ): J2kRegionDecodeResult {
   const { header, resolutions, tasks } = plan;
   const { width, height } = header;
-  const samples = width * height;
+  const { px, py } = splitIndices(indices, width, height);
 
-  const px = new Int32Array(indices.length);
-  const py = new Int32Array(indices.length);
-  for (let i = 0; i < indices.length; i++) {
-    const index = indices[i]!;
-    if (!Number.isInteger(index) || index < 0 || index >= samples) {
-      throw new RangeError(`sample index ${index} is outside the ${samples}-sample image`);
-    }
-    px[i] = index % width;
-    py[i] = Math.floor(index / width);
+  if (indices.length === 0) {
+    return {
+      values: new Int32Array(0),
+      width,
+      height,
+      bitsPerSample: header.bitsPerSample,
+      isSigned: header.isSigned,
+      componentCount: 1,
+      codeblocksDecoded: 0,
+      codeblocksTotal: tasks.length,
+    };
+  }
+
+  if (isDenseCoverage(px, py, width, height, header.codeblockWidth, header.codeblockHeight)) {
+    return decodeDenseAndGather(codestream, header, resolutions, tasks, indices);
   }
 
   const regionPlan = planRegion(resolutions, px, py);
-  const grid = buildTaskGrid(tasks, width, height, header.codeblockWidth, header.codeblockHeight);
-  const codeblocksDecoded = fillPatches(codestream, tasks, grid, allPatches(regionPlan));
+  const codeblocksDecoded = fillPatchesFromPlan(codestream, plan, regionPlan);
   reconstruct(regionPlan, resolutions);
+  const values = gatherRegionValues(regionPlan, resolutions, header, px, py);
 
-  const finest = resolutions.length - 1;
-  const { shift, min, max } = sampleRange(header.bitsPerSample, header.isSigned);
-  const values = new Int32Array(indices.length);
-  for (let i = 0; i < indices.length; i++) {
-    let raw: number;
-    if (finest === 0) {
-      const patch = regionPlan.basePatches[regionPlan.owner[i]!]!;
-      raw = patch.data[(py[i]! - patch.y0) * patch.w + (px[i]! - patch.x0)]!;
-    } else {
-      const node = regionPlan.stages[finest]![regionPlan.owner[i]!]!;
-      raw = node.out[(py[i]! - node.yi0) * (node.xi1 - node.xi0 + 1) + (px[i]! - node.xi0)]!;
-    }
-    const v = raw + shift;
-    values[i] = v < min ? min : v > max ? max : v;
-  }
   return {
     values,
     width,
@@ -608,10 +890,10 @@ export function decodeRegionFromPlan(
 
 /**
  * Decodes a raw JPEG 2000 codestream at the requested full-grid raster
- * indexes only (index = y * width + x): full header and packet-structure
- * parse (unavoidable — packet lengths are only discoverable sequentially),
- * then entropy decode and windowed inverse DWT restricted to the
- * codeblocks and windows the points actually touch.
+ * indexes only (index = y * width + x): computes the region plan from the
+ * header before walking packets, allocates tasks only for codeblocks whose
+ * tile rectangles intersect the planned patches, then entropy-decodes and
+ * runs windowed inverse DWT restricted to those windows.
  *
  * The exactness contract: every returned value equals
  * `decodeJ2k(codestream).values[index]` bit for bit — region decode is a
@@ -626,5 +908,59 @@ export function decodeJ2kRegion(
   codestream: Uint8Array,
   indices: ArrayLike<number>,
 ): J2kRegionDecodeResult {
-  return decodeRegionFromPlan(codestream, planDecode(codestream), indices);
+  const header = parseCodestream(codestream);
+  const { width, height } = header;
+  const { px, py } = splitIndices(indices, width, height);
+
+  if (
+    indices.length > 0 &&
+    isDenseCoverage(px, py, width, height, header.codeblockWidth, header.codeblockHeight)
+  ) {
+    const { resolutions, tasks } = parsePackets(codestream, header);
+    return decodeDenseAndGather(codestream, header, resolutions, tasks, indices);
+  }
+
+  const resolutions = resolutionLadder(header);
+  if (indices.length === 0) {
+    const { totalCodeblocks } = parsePacketsFiltered(codestream, header, resolutions, []);
+    return {
+      values: new Int32Array(0),
+      width,
+      height,
+      bitsPerSample: header.bitsPerSample,
+      isSigned: header.isSigned,
+      componentCount: 1,
+      codeblocksDecoded: 0,
+      codeblocksTotal: totalCodeblocks,
+    };
+  }
+
+  const regionPlan = planRegion(resolutions, px, py);
+  const slotGroups = patchGroupsBySlot(regionPlan, resolutions);
+  const { tasks, slots, totalCodeblocks } = parsePacketsFiltered(
+    codestream,
+    header,
+    resolutions,
+    slotGroups,
+  );
+
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i]!;
+    const group = slotGroups[slots[i]!]!;
+    decodeTaskIntoPatches(codestream, task, group.patches, group.patches.length === 1);
+  }
+
+  reconstruct(regionPlan, resolutions);
+  const values = gatherRegionValues(regionPlan, resolutions, header, px, py);
+
+  return {
+    values,
+    width,
+    height,
+    bitsPerSample: header.bitsPerSample,
+    isSigned: header.isSigned,
+    componentCount: 1,
+    codeblocksDecoded: tasks.length,
+    codeblocksTotal: totalCodeblocks,
+  };
 }

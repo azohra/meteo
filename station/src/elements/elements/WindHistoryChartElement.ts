@@ -1,7 +1,5 @@
-import { CHART_FALLBACK_WIDTH } from "../../geometry.js";
 import {
   WIND_CHART_CLASS,
-  measuredChartWidth,
   readoutAriaLive,
   windChartGate,
   windChartScene,
@@ -14,23 +12,16 @@ import type {
   SpeedUnit,
   StationStrings,
 } from "../../index.js";
-import type { ReadoutPart, WindChartScene } from "../../scene/index.js";
+import type { WindChartScene } from "../../scene/index.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
-import { windArrowSvg } from "../lib/fragments.js";
+import { ChartWidthObserver } from "../lib/chart-width.js";
+import { readoutSpan } from "../lib/fragments.js";
 import { PinnedCursor } from "../lib/pinned-cursor.js";
 import { h } from "../lib/h.js";
 import { renderChildren, renderScene } from "../lib/render.js";
-import type { ElementChild } from "../lib/h.js";
 
 let hatchCounter = 0;
-
-function readoutSpan(parts: ReadoutPart[]): HTMLElement {
-  const children: ElementChild[] = parts.map((part) =>
-    part.kind === "arrow" ? windArrowSvg(part.deg) : part.text,
-  );
-  return h("span", null, ...children);
-}
 
 export class WindHistoryChartElement extends MeteoStationElement {
   static readonly observedAttributes = [
@@ -44,8 +35,7 @@ export class WindHistoryChartElement extends MeteoStationElement {
     "window-hours",
   ];
 
-  #width: number | null = null;
-  #observer: ResizeObserver | null = null;
+  readonly #widthObserver = new ChartWidthObserver(() => this.requestRender());
   #scene: WindChartScene | null = null;
   #readout: HTMLElement | null = null;
   #wrap: HTMLElement | null = null;
@@ -56,8 +46,8 @@ export class WindHistoryChartElement extends MeteoStationElement {
   });
 
   protected override disconnected(): void {
-    this.#observer?.disconnect();
-    this.#observer = null;
+    this.#widthObserver.disconnect();
+    this.#wrap = null;
   }
 
   protected override render(): void {
@@ -66,8 +56,10 @@ export class WindHistoryChartElement extends MeteoStationElement {
 
     const gate = windChartGate(station, words);
     if (gate.kind !== "draw") {
-      this.#observer?.disconnect();
-      this.#observer = null;
+      this.#widthObserver.disconnect();
+      this.#wrap = null;
+      this.#scene = null;
+      this.#readout = null;
       if (gate.kind === "hidden") {
         this.replaceChildren();
       } else {
@@ -76,10 +68,14 @@ export class WindHistoryChartElement extends MeteoStationElement {
       return;
     }
 
-    const wrap = h("div", { class: WIND_CHART_CLASS });
-    this.replaceChildren(wrap);
-    this.#observe(wrap);
-    if (this.#width == null) return;
+    let wrap = this.#wrap;
+    if (wrap == null || wrap.parentElement !== this) {
+      wrap = h("div", { class: WIND_CHART_CLASS });
+      this.#wrap = wrap;
+      this.replaceChildren(wrap);
+    }
+    const width = this.#widthObserver.observe(wrap);
+    if (width == null) return;
 
     this.#buildChart(
       wrap,
@@ -89,29 +85,12 @@ export class WindHistoryChartElement extends MeteoStationElement {
       unit,
       words,
       formatTime,
-      this.#width,
+      width,
       station.name,
       this.hasAttribute("night-shading")
         ? { latitude: station.latitude, longitude: station.longitude }
         : null,
     );
-  }
-
-  #observe(wrap: HTMLElement): void {
-    this.#observer?.disconnect();
-    if (typeof ResizeObserver === "undefined") {
-      this.#width = CHART_FALLBACK_WIDTH;
-      this.#observer = null;
-      return;
-    }
-    this.#observer = new ResizeObserver((entries) => {
-      const width = measuredChartWidth(entries[0]?.contentRect.width ?? 0);
-      if (width !== this.#width) {
-        this.#width = width;
-        this.requestRender();
-      }
-    });
-    this.#observer.observe(wrap);
   }
 
   #buildChart(
@@ -148,7 +127,6 @@ export class WindHistoryChartElement extends MeteoStationElement {
       class: scene.readout.className,
     });
     this.#readout = readout;
-    this.#wrap = wrap;
 
     wrap.replaceChildren(readout, this.#drawSvg());
     this.#updateCursor();
@@ -184,6 +162,8 @@ export class WindHistoryChartElement extends MeteoStationElement {
     const hit = svg?.querySelector(".meteo-hit") ?? null;
     if (svg == null) return;
     for (const mark of [...svg.querySelectorAll(".meteo-cursor, .meteo-cursor-dot")]) mark.remove();
-    for (const node of renderChildren(inspection.cursor)) svg.insertBefore(node as Node, hit);
+    for (const node of renderChildren(inspection.cursor, true)) {
+      svg.insertBefore(node as Node, hit);
+    }
   }
 }

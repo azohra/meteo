@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import { parseStationClimatology, parseStationFeed, parseStationHistory } from "../src/index.js";
+import {
+  aggregateArchivePoints,
+  createStationFeedHandler,
+  loadStationClimatology,
+  loadStationFeed,
+  loadStationHistory,
+  memoryStationArchive,
+  parseArchiveJsonl,
+  serializeArchiveJsonl,
+  standardOffsetForTimeZone,
+  type StationConfigInput,
+  type StationSample,
+} from "../src/server/index.js";
+import { stubEnvironment, tempestPayload } from "./support.js";
+
+function sample(iso: string, windAvgMps: number, dir: number | null = 270): StationSample {
+  return {
+    observedAt: iso,
+    windAvgMps,
+    windGustMps: windAvgMps + 2,
+    windLullMps: Math.max(0, windAvgMps - 1),
+    windDirectionDeg: dir,
+    temperatureC: 18,
+    seaLevelPressureHpa: 1014,
+  };
+}
+
+describe("memoryStationArchive & JSONL persistence", () => {
+  it("appends, deduplicates by observedAt, reads ranges, and caps capacity", async () => {
+    const archive = memoryStationArchive({ maxSamplesPerStation: 3 });
+    await archive.append("s1", [
+      sample("2026-08-05T12:00:00.000Z", 4),
+      sample("2026-08-05T12:05:00.000Z", 5),
+      sample("2026-08-05T12:05:00.000Z", 6),
+      sample("2026-08-05T12:10:00.000Z", 7),
+      sample("2026-08-05T12:15:00.000Z", 8),
+    ]);
+    const all = await archive.readAll?.("s1");
+    expect(all?.map((p) => [p.observedAt, p.windAvgMps])).toEqual([
+      ["2026-08-05T12:05:00.000Z", 6],
+      ["2026-08-05T12:10:00.000Z", 7],
+      ["2026-08-05T12:15:00.000Z", 8],
+    ]);
+
+    const range = await archive.readRange(
+      "s1",
+      Date.parse("2026-08-05T12:05:00.000Z"),
+      Date.parse("2026-08-05T12:15:00.000Z"),
+    );
+    expect(range).toHaveLength(2);
+  });
+
+  it("round-trips samples through JSONL and rejects malformed lines", () => {
+    const input = [sample("2026-08-05T12:10:00.000Z", 7), sample("2026-08-05T12:00:00.000Z", 4)];
+    const jsonl = serializeArchiveJsonl(input);
+    const parsed = parseArchiveJsonl(`${jsonl}\n`);
+    expect(parsed.map((p) => p.observedAt)).toEqual([
+      "2026-08-05T12:00:00.000Z",
+      "2026-08-05T12:10:00.000Z",
+    ]);
+    expect(parsed[0]?.windAvgMps).toBe(4);
+    expect(() => parseArchiveJsonl('{"bad":true}\n')).toThrow();
+    expect(() => parseArchiveJsonl("not json\n")).toThrow("line 1");
+  });
+
+  it("aggregates samples into coarser buckets with vector-averaged direction", () => {
+    const points = [
+      sample("2026-08-05T12:00:00.000Z", 4, 350),
+      sample("2026-08-05T12:05:00.000Z", 6, 10),
+    ];
+    const aggregated = aggregateArchivePoints(points, 15);
+    expect(aggregated).toHaveLength(1);
+    expect(aggregated[0]?.windAvgMps).toBe(5);
+    expect(aggregated[0]?.windGustMps).toBe(8);
+    expect(aggregated[0]?.windLullMps).toBe(3);
+    expect(aggregated[0]?.windDirectionDeg).toBeCloseTo(2, 0);
+  });
+
+  it("computes non-DST standard offsets for IANA time zones", () => {
+    expect(standardOffsetForTimeZone("America/Vancouver")).toBe(-480);
+    expect(standardOffsetForTimeZone("Europe/Zurich")).toBe(60);
+    expect(standardOffsetForTimeZone("Australia/Sydney")).toBe(600);
+    expect(standardOffsetForTimeZone("UTC")).toBe(0);
+    expect(standardOffsetForTimeZone(null)).toBe(0);
+  });
+});
+
+describe("StationArchive integration in feed, /history, and /climatology", () => {
+  it("populates rolling history, /history, and /climatology for a history-less Tempest station", async () => {
+    const archive = memoryStationArchive();
+    await archive.append("base", [
+      sample("2026-08-05T20:00:00.000Z", 4.0, 270),
+      sample("2026-08-05T21:00:00.000Z", 5.0, 280),
+    ]);
+    const stations: StationConfigInput[] = [
+      {
+        vendor: "tempest",
+        id: "base",
+        name: "Ridge Meadow",
+        stationId: 12345,
+        token: "tok",
+        timeZone: "America/Vancouver",
+        archive,
+      },
+    ];
+    const { environment } = stubEnvironment(
+      () => tempestPayload({ timestamp: Math.floor(Date.parse("2026-08-05T22:00:00Z") / 1_000) }),
+      "2026-08-05T22:13:00Z",
+    );
+
+    const feed = await loadStationFeed({ stations, environment });
+    expect(parseStationFeed(feed)).not.toBeNull();
+    const base = feed.stations[0];
+    expect(base?.capabilities.history).toBe(true);
+    expect(base?.status === "ok" && base.history?.points).toHaveLength(3);
+
+    const history = await loadStationHistory({
+      stations,
+      stationId: "base",
+      fromMs: Date.parse("2026-08-05T19:00:00Z"),
+      toMs: Date.parse("2026-08-05T23:00:00Z"),
+      periodMinutes: 60,
+      environment,
+    });
+    expect(parseStationHistory(history)).not.toBeNull();
+    expect(history.history.points).toHaveLength(3);
+
+    const climo = await loadStationClimatology({
+      stations,
+      stationId: "base",
+      thresholds: { unit: "kmh", values: [12, 20, 28] },
+      environment,
+    });
+    expect(parseStationClimatology(climo)).not.toBeNull();
+    expect(climo.utcOffsetMinutes).toBe(-480);
+    expect(climo.years.at(-1)?.sampleCount).toBe(3);
+
+    const handler = createStationFeedHandler({
+      stations,
+      climatology: { thresholds: { unit: "kmh", values: [12, 20, 28] } },
+      environment,
+    });
+    expect(
+      (
+        await handler(
+          new Request(
+            "http://host/api/history?station=base&from=2026-08-05T19:00:00Z&to=2026-08-05T23:00:00Z&period=60",
+          ),
+        )
+      ).status,
+    ).toBe(200);
+    expect((await handler(new Request("http://host/api/climatology?station=base"))).status).toBe(
+      200,
+    );
+  });
+});

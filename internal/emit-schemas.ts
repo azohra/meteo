@@ -7,7 +7,7 @@ import {
   renderSchemaArtifact,
   type ExampleArtifact,
   type SchemaArtifact,
-} from "@azohra/meteo.core";
+} from "@azohra/meteo.core/schema";
 import { CAPABILITIES } from "../capabilities.js";
 
 /* Runs from dist/internal/, two directory levels below the repo root. */

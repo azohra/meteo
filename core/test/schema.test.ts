@@ -28,12 +28,13 @@ describe("positionFields", () => {
     );
   });
 
-  it("holds latitude to [-90, 90] and longitude to [-180, 180)", () => {
+  it("holds latitude to [-90, 90] and longitude to [-180, 180]", () => {
     expect(position.safeParse({ latitude: 49.2827, longitude: -123.1207 }).success).toBe(true);
     expect(position.safeParse({ longitude: -180 }).success).toBe(true);
+    expect(position.safeParse({ longitude: 180 }).success).toBe(true);
     expect(position.safeParse({ latitude: 90.001 }).success).toBe(false);
-    // The antimeridian is written -180, never +180.
-    expect(position.safeParse({ longitude: 180 }).success).toBe(false);
+    expect(position.safeParse({ longitude: 180.001 }).success).toBe(false);
+    expect(position.safeParse({ longitude: -180.001 }).success).toBe(false);
   });
 
   it("refuses a non-finite elevation", () => {

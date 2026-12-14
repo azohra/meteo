@@ -211,6 +211,28 @@ elevation delta before reading large angles: in live measurements, most daytime
 maximum separations spanned model-terrain differences over 300 m, reflecting
 different flow regimes rather than disagreement on the same wind.
 
+## Multi-site overview (`compareSites`)
+
+`compareSites(inputs, dateKey)` compares multiple sites on one local day,
+returning a `SiteOverview` with per-site summaries (`thermalWindow`,
+`ridgeWindow`, `launchAlignment`, `ceiling`, `wind`, `storms`, `smoke`, and
+trapped lee-wave `wave` indicators when profiles are passed) and a ranked
+`flyableSiteIds` list. `<meteo-site-overview>` and `<SiteOverviewBoard />`
+render this overview directly.
+
+## Forecast verification scorecards
+
+`scoreForecastAgainstObservations(forecasts, observations, options?)` pairs one
+or more `SiteForecast` runs against surface station observations
+(`ObservedStationSeries` or `ObservedWindPoint[]`) and/or GOES-18 irradiance
+`ObservationDocument` files. It reports signed bias, MAE, RMSE, and calm-gated
+circular wind-direction MAE overall and across forecast lead-time buckets
+(`DEFAULT_LEAD_TIME_BUCKETS`: `0-12h`, `12-24h`, `24-48h`, `48h+`).
+`rankModelScorecards(scorecards, { metric, minSamples })` orders models from
+lowest error to highest (default `"composite"`, or `"windSpeedRmse"`,
+`"windSpeedMae"`, `"windDirectionMae"`, `"temperatureMae"`, `"irradianceMae"`)
+while disqualifying under-sampled models explicitly instead of guessing.
+
 ## Versioning
 
 `COMPARE_VOCABULARY_VERSION` versions these kinds separately from profile

@@ -35,6 +35,31 @@ export interface PacketPlan {
   tasks: CodeblockTask[];
 }
 
+/** Axis-aligned rectangle in tile-buffer coordinates (half-open width/height). */
+export interface PatchRect {
+  x0: number;
+  y0: number;
+  w: number;
+  h: number;
+}
+
+/** Per-(resolution, band) filter used by region-aware packet walking. */
+export interface BandPatchFilter {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  patches: readonly PatchRect[];
+}
+
+export interface FilteredPacketPlan {
+  tasks: CodeblockTask[];
+  /** For each task in `tasks`, the `(r << 2) | band` slot that matched it. */
+  slots: number[];
+  /** Total included codeblocks in the codestream (including unmatched ones). */
+  totalCodeblocks: number;
+}
+
 const ceilDiv2 = (value: number, exponent: number): number => Math.ceil(value / 2 ** exponent);
 
 const floorLog2 = (value: number): number => 31 - Math.clz32(value);
@@ -53,8 +78,26 @@ export class HeaderBitReader {
     this.position = start;
   }
 
+  private readByte(): void {
+    if (this.position >= this.end) {
+      throw new J2kFormatError("packet header runs past the end of the tile-part");
+    }
+    const b = this.data[this.position++]!;
+    if (this.skipNextBit) {
+      this.buffer = (this.buffer << 7) | b;
+      this.bufferSize += 7;
+      this.skipNextBit = false;
+    } else {
+      this.buffer = (this.buffer << 8) | b;
+      this.bufferSize += 8;
+    }
+    if (b === 0xff) this.skipNextBit = true;
+  }
+
   readBit(): number {
-    return this.readBits(1);
+    if (this.bufferSize === 0) this.readByte();
+    this.bufferSize--;
+    return (this.buffer >>> this.bufferSize) & 1;
   }
 
   readBits(count: number): number {
@@ -63,22 +106,7 @@ export class HeaderBitReader {
       // the next byte shifts in.
       throw new J2kFormatError(`packet header field of ${count} bits exceeds the 25-bit reader`);
     }
-    while (this.bufferSize < count) {
-      if (this.position >= this.end) {
-        throw new J2kFormatError("packet header runs past the end of the tile-part");
-      }
-      const b = this.data[this.position]!;
-      this.position++;
-      if (this.skipNextBit) {
-        this.buffer = (this.buffer << 7) | b;
-        this.bufferSize += 7;
-        this.skipNextBit = false;
-      } else {
-        this.buffer = (this.buffer << 8) | b;
-        this.bufferSize += 8;
-      }
-      if (b === 0xff) this.skipNextBit = true;
-    }
+    while (this.bufferSize < count) this.readByte();
     this.bufferSize -= count;
     return (this.buffer >>> this.bufferSize) & ((1 << count) - 1);
   }
@@ -139,7 +167,8 @@ function bandRect(
   };
 }
 
-function resolutionLadder(header: CodestreamHeader): ResolutionInfo[] {
+/** Derives the resolution-level geometry directly from the main header. */
+export function resolutionLadder(header: CodestreamHeader): ResolutionInfo[] {
   const n = header.decompositionLevels;
   const resolutions: ResolutionInfo[] = [];
   for (let r = 0; r <= n; r++) {
@@ -195,12 +224,42 @@ function bandsOf(header: CodestreamHeader, r: number, resolutions: ResolutionInf
 
 const DEFAULT_PRECINCT_SIZE = 1 << 15;
 
-export function parsePackets(codestream: Uint8Array, header: CodestreamHeader): PacketPlan {
-  const resolutions = resolutionLadder(header);
+function matchesFilter(
+  filter: BandPatchFilter,
+  tileX: number,
+  tileY: number,
+  width: number,
+  height: number,
+): boolean {
+  const x1 = tileX + width - 1;
+  const y1 = tileY + height - 1;
+  if (tileX > filter.maxX || x1 < filter.minX || tileY > filter.maxY || y1 < filter.minY) {
+    return false;
+  }
+  const patches = filter.patches;
+  if (patches.length === 1) return true;
+  for (let i = 0; i < patches.length; i++) {
+    const p = patches[i]!;
+    if (tileX <= p.x0 + p.w - 1 && x1 >= p.x0 && tileY <= p.y0 + p.h - 1 && y1 >= p.y0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function walkPackets(
+  codestream: Uint8Array,
+  header: CodestreamHeader,
+  resolutions: ResolutionInfo[],
+  bandFilters: readonly (BandPatchFilter | undefined)[] | undefined,
+): FilteredPacketPlan {
   const reader = new HeaderBitReader(codestream, header.bodyStart, header.bodyEnd);
   const tasks: CodeblockTask[] = [];
+  const slots: number[] = [];
   const cbw = header.codeblockWidth;
   const cbh = header.codeblockHeight;
+  const collectAll = bandFilters === undefined;
+  let totalCodeblocks = 0;
 
   for (let r = 0; r < resolutions.length; r++) {
     const res = resolutions[r]!;
@@ -224,8 +283,8 @@ export function parsePackets(codestream: Uint8Array, header: CodestreamHeader): 
     for (let ppy = pgy0; ppy < pgy1; ppy++) {
       for (let ppx = pgx0; ppx < pgx1; ppx++) {
         reader.alignToByte();
-        const contributions: Array<{ task: Omit<CodeblockTask, "byteOffset">; length: number }> =
-          [];
+        const packetTaskStart = tasks.length;
+        let packetBodyBytes = 0;
         if (reader.readBit() === 1) {
           for (const band of bands) {
             if (band.tbx1 - band.tbx0 === 0 || band.tby1 - band.tby0 === 0) continue;
@@ -240,12 +299,20 @@ export function parsePackets(codestream: Uint8Array, header: CodestreamHeader): 
             const gh = Math.ceil(pby1 / cbh) - gy0;
             const inclusion = new TagTree(gw, gh);
             const zeroBitplanes = new TagTree(gw, gh);
+            const slot = (r << 2) | band.kind;
+            const filter = collectAll ? undefined : bandFilters[slot];
+
             for (let gy = 0; gy < gh; gy++) {
+              const cbY0 = (gy0 + gy) * cbh;
+              const y0 = cbY0 > pby0 ? cbY0 : pby0;
+              const cbY1 = cbY0 + cbh;
+              const y1 = cbY1 < pby1 ? cbY1 : pby1;
+              const tileY = band.placeY + (y0 - band.tby0);
+              const height = y1 - y0;
               for (let gx = 0; gx < gw; gx++) {
                 const leaf = gy * gw + gx;
                 if (!inclusion.decode(reader, leaf, 1)) continue;
-                let zb = 0;
-                while (!zeroBitplanes.decode(reader, leaf, zb + 1)) zb++;
+                const zb = zeroBitplanes.decodeValue(reader, leaf);
                 const numbps = band.mb - zb;
                 if (numbps < 0) {
                   throw new J2kFormatError(
@@ -256,31 +323,55 @@ export function parsePackets(codestream: Uint8Array, header: CodestreamHeader): 
                 let lblock = 3;
                 while (reader.readBit() === 1) lblock++;
                 const length = reader.readBits(lblock + floorLog2(passes));
+                totalCodeblocks++;
 
-                const x0 = Math.max((gx0 + gx) * cbw, pbx0);
-                const y0 = Math.max((gy0 + gy) * cbh, pby0);
-                const x1 = Math.min((gx0 + gx + 1) * cbw, pbx1);
-                const y1 = Math.min((gy0 + gy + 1) * cbh, pby1);
-                contributions.push({
-                  task: {
+                if (collectAll) {
+                  const cbX0 = (gx0 + gx) * cbw;
+                  const x0 = cbX0 > pbx0 ? cbX0 : pbx0;
+                  const cbX1 = cbX0 + cbw;
+                  const x1 = cbX1 < pbx1 ? cbX1 : pbx1;
+                  tasks.push({
+                    byteOffset: packetBodyBytes,
                     byteLength: length,
                     width: x1 - x0,
-                    height: y1 - y0,
+                    height,
                     band: band.kind,
                     numbps,
                     passes,
                     tileX: band.placeX + (x0 - band.tbx0),
-                    tileY: band.placeY + (y0 - band.tby0),
-                  },
-                  length,
-                });
+                    tileY,
+                  });
+                } else if (filter !== undefined) {
+                  const cbX0 = (gx0 + gx) * cbw;
+                  const x0 = cbX0 > pbx0 ? cbX0 : pbx0;
+                  const cbX1 = cbX0 + cbw;
+                  const x1 = cbX1 < pbx1 ? cbX1 : pbx1;
+                  const width = x1 - x0;
+                  const tileX = band.placeX + (x0 - band.tbx0);
+                  if (matchesFilter(filter, tileX, tileY, width, height)) {
+                    tasks.push({
+                      byteOffset: packetBodyBytes,
+                      byteLength: length,
+                      width,
+                      height,
+                      band: band.kind,
+                      numbps,
+                      passes,
+                      tileX,
+                      tileY,
+                    });
+                    slots.push(slot);
+                  }
+                }
+                packetBodyBytes += length;
               }
             }
           }
         }
         reader.alignToByte();
-        for (const { task, length } of contributions) {
-          tasks.push({ ...task, byteOffset: reader.takeBytes(length) });
+        const bodyBase = reader.takeBytes(packetBodyBytes);
+        for (let i = packetTaskStart; i < tasks.length; i++) {
+          tasks[i]!.byteOffset += bodyBase;
         }
       }
     }
@@ -292,5 +383,25 @@ export function parsePackets(codestream: Uint8Array, header: CodestreamHeader): 
         "the packet walk and the tile-part disagree",
     );
   }
+  return { tasks, slots, totalCodeblocks };
+}
+
+export function parsePackets(codestream: Uint8Array, header: CodestreamHeader): PacketPlan {
+  const resolutions = resolutionLadder(header);
+  const { tasks } = walkPackets(codestream, header, resolutions, undefined);
   return { resolutions, tasks };
+}
+
+/**
+ * Region-aware packet walk: validates every packet header and body length in
+ * the codestream, counts all included codeblocks, and allocates `CodeblockTask`
+ * entries only for codeblocks whose tile rectangles intersect `bandFilters`.
+ */
+export function parsePacketsFiltered(
+  codestream: Uint8Array,
+  header: CodestreamHeader,
+  resolutions: ResolutionInfo[],
+  bandFilters: readonly (BandPatchFilter | undefined)[],
+): FilteredPacketPlan {
+  return walkPackets(codestream, header, resolutions, bandFilters);
 }

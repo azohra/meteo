@@ -1,4 +1,11 @@
 import { buoyancyShearRatio, surfaceToBoundaryLayerShearMps } from "../derive/index.js";
+import {
+  convertPressure,
+  convertSpeed,
+  pressureUnitLabel,
+  resolveDisplayUnits,
+  type DisplayUnits,
+} from "../units.js";
 import { bandPath, pointPath, sampledPath, short, type PlotPoint } from "./path.js";
 import { capeCappedHour, type Band, type ResolvedHour } from "./resolve.js";
 import type { CapeClassThresholds, MetricStrip, OverlayName, StripCell } from "./types.js";
@@ -23,6 +30,12 @@ export interface StripGeometry {
   plotWidth: number;
 }
 
+/** Layout-independent strip cell metadata; x and width are assigned during layoutStrips. */
+export interface StripCellData {
+  className: string;
+  opacity?: number;
+}
+
 export interface StripSpec {
   key: MetricStrip["key"];
   label: string;
@@ -31,15 +44,15 @@ export interface StripSpec {
   bands: Array<Band>;
   minimum: number;
   maximum: number;
-  cells?: Array<StripCell | null>;
+  cells?: Array<StripCellData | null>;
   /** Native-cadence measurements as fractional column offsets, gaps as nulls; present, the line draws from these instead of the hourly `values`, and lone samples surface as dots. */
   samples?: ReadonlyArray<{ columnOffset: number; value: number } | null>;
   /** Published-but-qualified measurements (nonzero provider DQF where the strip's policy keeps them off the line); each renders as a dimmed dot, never joined. */
   degradedSamples?: ReadonlyArray<{ columnOffset: number; value: number }>;
   /** Fractional column offset of the newest measured instant; the region beyond it is not-yet-measured and renders as pending. Null when measurement covers the window. */
   measuredTo?: number | null;
-  /** Row cells without geometry; tops are assigned once the strip has one. */
-  rows?: Array<{ label: string; cells: Array<StripCell | null> }>;
+  /** Row cells without geometry; tops and x/width are assigned during layout. */
+  rows?: Array<{ label: string; cells: Array<StripCellData | null> }>;
   /** MetricStrip.provenance; absent means "model". */
   provenance?: MetricStrip["provenance"];
   /** MetricStrip.sourceLabel — the inline provenance statement. */
@@ -103,7 +116,8 @@ export function buildStripSpecs(args: {
   aotObservationSamples?: ReadonlyArray<{ columnOffset: number; value: number } | null>;
   /** The AOT strip's newest measured instant as a column offset (StripSpec.measuredTo). */
   aotObservationMeasuredTo?: number | null;
-  geometry: StripGeometry;
+  /** Display units for pressure (kPa/hPa) and vertical velocity (m/s or kt). */
+  units?: DisplayUnits;
 }): StripSpec[] {
   const {
     hours,
@@ -122,26 +136,28 @@ export function buildStripSpecs(args: {
     observationSourceLabel,
     aotObservationSourceLabel,
   } = args;
-  const { marginLeft, columnWidth } = args.geometry;
+  const units = resolveDisplayUnits(args.units);
   const stripSpecs: StripSpec[] = [];
 
   if (overlays.pressure) {
-    const values = hours.map((hour) => hour.surface.seaLevelPressureHpa / 10);
+    const pUnit = units.pressure;
+    const values = hours.map((hour) => convertPressure(hour.surface.seaLevelPressureHpa, pUnit));
+    const scaleStep = pUnit === "kPa" ? 10 : 1;
     stripSpecs.push({
       key: "pressure",
       label: "Pressure",
-      unit: "kPa",
+      unit: pressureUnitLabel(pUnit),
       values,
       bands: hours.map((hour) =>
         hour.bands.seaLevelPressureHpa
           ? {
-              p25: hour.bands.seaLevelPressureHpa.p25 / 10,
-              p75: hour.bands.seaLevelPressureHpa.p75 / 10,
+              p25: convertPressure(hour.bands.seaLevelPressureHpa.p25, pUnit),
+              p75: convertPressure(hour.bands.seaLevelPressureHpa.p75, pUnit),
             }
           : null,
       ),
-      minimum: Math.floor(Math.min(...finite(values)) * 10) / 10,
-      maximum: Math.ceil(Math.max(...finite(values)) * 10) / 10,
+      minimum: Math.floor(Math.min(...finite(values)) * scaleStep) / scaleStep,
+      maximum: Math.ceil(Math.max(...finite(values)) * scaleStep) / scaleStep,
     });
   }
   if (overlays.precipitation) {
@@ -184,12 +200,10 @@ export function buildStripSpecs(args: {
         maximum: 100,
         rows: layerRows.map((row) => ({
           label: row.label,
-          cells: row.values.map((value, index) =>
+          cells: row.values.map((value) =>
             value == null
               ? null
               : {
-                  x: marginLeft + index * columnWidth,
-                  width: columnWidth,
                   className: "meteo-gram-cloud-cell",
                   opacity: Number((Math.min(100, Math.max(0, value)) / 100).toFixed(2)),
                 },
@@ -209,12 +223,10 @@ export function buildStripSpecs(args: {
       bands: smokeSeries.map(() => null),
       minimum: 0,
       maximum: Math.max(50, ...finite(surface)),
-      cells: smokeSeries.map((entry, index) =>
+      cells: smokeSeries.map((entry) =>
         entry === null || entry.aot === null || entry.aot <= 0
           ? null
           : {
-              x: marginLeft + index * columnWidth,
-              width: columnWidth,
               className: "meteo-gram-smoke-cell",
               opacity: hazeTintOpacity(entry.aot),
             },
@@ -247,12 +259,10 @@ export function buildStripSpecs(args: {
         ...sampleValues(observationSamples),
         ...(observationDegradedSamples ?? []).map((sample) => sample.value),
       ),
-      cells: observationSeries.map((entry, index) =>
+      cells: observationSeries.map((entry) =>
         entry === null || entry.transmittance === null || entry.transmittance >= 1
           ? null
           : {
-              x: marginLeft + index * columnWidth,
-              width: columnWidth,
               className: "meteo-gram-dim-cell",
               opacity: Number(Math.min(1, 1 - entry.transmittance).toFixed(2)),
             },
@@ -277,12 +287,10 @@ export function buildStripSpecs(args: {
       bands: aotObservationSeries.map(() => null),
       minimum: 0,
       maximum: Math.max(3, ...finite(measuredAot), ...sampleValues(aotObservationSamples)),
-      cells: aotObservationSeries.map((entry, index) =>
+      cells: aotObservationSeries.map((entry) =>
         entry === null || entry.aot <= 0
           ? null
           : {
-              x: marginLeft + index * columnWidth,
-              width: columnWidth,
               className: "meteo-gram-smoke-cell",
               opacity: hazeTintOpacity(entry.aot),
             },
@@ -290,15 +298,27 @@ export function buildStripSpecs(args: {
     });
   }
   if (overlays.thermalStrength) {
-    const wStar = hours.map((hour) => hour.derived.thermalVelocityMps);
+    const useKt = units.speed === "kt";
+    const wStar = hours.map((hour) =>
+      useKt ? convertSpeed(hour.derived.thermalVelocityMps, "kt") : hour.derived.thermalVelocityMps,
+    );
     stripSpecs.push({
       key: "thermalStrength",
       label: "w*",
-      unit: "m/s",
+      unit: useKt ? "kt" : "m/s",
       values: wStar,
-      bands: hours.map((hour) => hour.bands.thermalVelocityMps),
+      bands: hours.map((hour) =>
+        hour.bands.thermalVelocityMps
+          ? useKt
+            ? {
+                p25: convertSpeed(hour.bands.thermalVelocityMps.p25, "kt"),
+                p75: convertSpeed(hour.bands.thermalVelocityMps.p75, "kt"),
+              }
+            : hour.bands.thermalVelocityMps
+          : null,
+      ),
       minimum: 0,
-      maximum: Math.max(3, ...finite(wStar)),
+      maximum: Math.max(useKt ? 6 : 3, ...finite(wStar)),
     });
   }
   if (overlays.cape) {
@@ -312,7 +332,7 @@ export function buildStripSpecs(args: {
         bands: hours.map((hour) => hour.bands.capeJkg),
         minimum: 0,
         maximum: Math.max(capeClasses.severeJkg, ...finite(capeValues)),
-        cells: hours.map((hour, index) => {
+        cells: hours.map((hour) => {
           const cape = hour.surface.capeJkg;
           if (cape == null) return null;
           const riskClass =
@@ -325,8 +345,6 @@ export function buildStripSpecs(args: {
                   : "meteo-gram-cape-severe";
           const capped = capeCappedHour(hour.surface, capeClasses.cappedCinJkg) === true;
           return {
-            x: marginLeft + index * columnWidth,
-            width: columnWidth,
             className: capped ? `${riskClass} meteo-gram-cape-capped` : riskClass,
           };
         }),
@@ -357,11 +375,9 @@ export function buildStripSpecs(args: {
       maximum: Math.max(5, ...finite(ratios)),
     };
     if (perHour.some((entry) => entry.unopposed)) {
-      spec.cells = perHour.map((entry, index) =>
+      spec.cells = perHour.map((entry) =>
         entry.unopposed
           ? {
-              x: marginLeft + index * columnWidth,
-              width: columnWidth,
               className: "meteo-gram-bs-unopposed",
             }
           : null,
@@ -481,14 +497,25 @@ export function layoutStrips(
     if (measuredToX !== null && plotRight - measuredToX > 0.5) {
       strip.measuredToX = short(measuredToX);
     }
-    if (spec.cells) strip.cells = spec.cells;
+    const placeCells = (cells: ReadonlyArray<StripCellData | null>): Array<StripCell | null> =>
+      cells.map((cell, index) =>
+        cell === null
+          ? null
+          : {
+              x: marginLeft + index * columnWidth,
+              width: columnWidth,
+              className: cell.className,
+              ...(cell.opacity !== undefined ? { opacity: cell.opacity } : {}),
+            },
+      );
+    if (spec.cells) strip.cells = placeCells(spec.cells);
     if (spec.rows) {
       const rowHeight = METRIC_BAND_HEIGHT / spec.rows.length;
       strip.rows = spec.rows.map((row, rowIndex) => ({
         label: row.label,
         top: top + rowIndex * rowHeight,
         height: rowHeight,
-        cells: row.cells,
+        cells: placeCells(row.cells),
       }));
     }
     return strip;

@@ -1,8 +1,17 @@
 import type { ForecastHour } from "../../contract.js";
-import { localDateKey } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
-import { round1, round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
+import {
+  climbBandLevels,
+  groupByDayMap,
+  round1,
+  round2,
+  roundDirectionDeg,
+  windowHoursByDayMap,
+  type CitedInstant,
+  type Context,
+  type LocalDayKey,
+} from "./shared.js";
 
 /**
  * Daily maximum surface gust (with declared semantics) and maximum climb-band
@@ -28,9 +37,8 @@ export interface WindSummaryFinding {
     at: CitedInstant;
     persistenceHours: number;
   };
-  /** Wind maxima scoped to `windowHours`; present only on days with at least one `thermalWindow`. A clipped window reflects a data boundary rather than calm outside it. */
+  /** Wind maxima scoped to `evidence.hours`; present only on days with at least one `thermalWindow`. A clipped window reflects a data boundary rather than calm outside it. */
   duringWindow?: {
-    windowHours: string[];
     maxGust?: {
       gustMps: number;
       meanWindMps: number | null;
@@ -68,50 +76,30 @@ export function climbBandMaxWind(
   heightM: number;
   pressureHpa: number | null;
 } | null {
-  const top = p50(hour.derived.usableLiftTopM);
-  if (top === null) return null;
-  let best: ReturnType<typeof climbBandMaxWind> = null;
-  for (const level of hour.levels) {
-    const heightM = p50(level.heightM);
-    const windMps = p50(level.windSpeedMps);
-    if (heightM === null || windMps === null) continue;
-    if (heightM < launchReferenceM - bandMarginM || heightM > top + bandMarginM) continue;
-    if (best === null || windMps > best.windMps) {
-      best = {
-        windMps,
-        directionDeg: p50(level.windDirectionDeg),
-        heightM,
-        pressureHpa: p50(level.pressureHpa),
-      };
-    }
+  const levels = climbBandLevels(hour, launchReferenceM, bandMarginM);
+  if (levels === null || levels.length === 0) return null;
+  let best = levels[0];
+  for (let i = 1; i < levels.length; i += 1) {
+    if (levels[i].windSpeedMps > best.windSpeedMps) best = levels[i];
   }
-  return best;
+  return {
+    windMps: best.windSpeedMps,
+    directionDeg: best.windDirectionDeg,
+    heightM: best.heightM,
+    pressureHpa: best.pressureHpa,
+  };
 }
 
 export function findWindSummaries(
   context: Context,
   windows: ThermalWindowFinding[],
 ): WindSummaryFinding[] {
-  const { profile, thresholds, launchReferenceM } = context;
+  const { profile, thresholds, launchReferenceM, hourByValidAt } = context;
   const { bandMarginM, persistenceFractionOfMax } = thresholds.windSummary;
 
-  const byDay = new Map<string, ForecastHour[]>();
-  for (const hour of profile.hours) {
-    const day = localDateKey(hour.validAt, context.timeZone);
-    const bucket = byDay.get(day) ?? [];
-    bucket.push(hour);
-    byDay.set(day, bucket);
-  }
-
+  const byDay = groupByDayMap(profile.hours, (hour) => hour.validAt, context.timeZone);
   const bandMax = (hour: ForecastHour) => climbBandMaxWind(hour, launchReferenceM, bandMarginM);
-
-  const hourByValidAt = new Map(profile.hours.map((hour) => [hour.validAt, hour]));
-  const windowHoursByDay = new Map<string, string[]>();
-  for (const window of windows) {
-    const bucket = windowHoursByDay.get(window.day) ?? [];
-    bucket.push(...window.evidence.hours);
-    windowHoursByDay.set(window.day, bucket);
-  }
+  const windowHoursByDay = windowHoursByDayMap(windows);
 
   const findings: WindSummaryFinding[] = [];
   for (const [day, hours] of byDay) {
@@ -171,7 +159,9 @@ export function findWindSummaries(
       finding.maxWindInBand = {
         windMps: round2(peakEntry.max.windMps),
         directionDeg:
-          peakEntry.max.directionDeg === null ? null : Math.round(peakEntry.max.directionDeg),
+          peakEntry.max.directionDeg === null
+            ? null
+            : roundDirectionDeg(peakEntry.max.directionDeg),
         heightM: round1(peakEntry.max.heightM),
         pressureHpa: peakEntry.max.pressureHpa,
         at: context.cite(peakEntry.hour.validAt),
@@ -187,7 +177,6 @@ export function findWindSummaries(
       });
 
       const duringWindow: NonNullable<WindSummaryFinding["duringWindow"]> = {
-        windowHours: [...windowHours],
         evidence: {
           hours: [...windowHours],
           windGustMps: scoped.map((entry) => (entry.gust === null ? null : round2(entry.gust))),
@@ -223,7 +212,9 @@ export function findWindSummaries(
         duringWindow.maxWindInBand = {
           windMps: round2(bandPeak.band!.windMps),
           directionDeg:
-            bandPeak.band!.directionDeg === null ? null : Math.round(bandPeak.band!.directionDeg),
+            bandPeak.band!.directionDeg === null
+              ? null
+              : roundDirectionDeg(bandPeak.band!.directionDeg),
           heightM: round1(bandPeak.band!.heightM),
           at: context.cite(bandPeak.hour.validAt),
         };

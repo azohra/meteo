@@ -57,6 +57,7 @@ export const HRDPS_WEST: DatamartModel = {
   terrainVariable: TERRAIN_VARIABLE,
   // The alpha tree has no hour-0 directory; terrain rides the first slot.
   terrainHour: "firstSlot",
+  maxNearestKm: 5.0,
   levelsForHour: () => PRESSURE_LEVELS,
   // Every level publishes every hour; a missing level file is a broken run.
   missingLevelFileFatal: true,

@@ -2,7 +2,7 @@
 import { useId } from "react";
 import { resolveDisplay, stationFreshnessThresholds } from "../../index.js";
 import { currentConditionsScene } from "../../scene/index.js";
-import type { SpeedUnit, Station } from "../../index.js";
+import type { FavorableDirection, SpeedUnit, Station } from "../../index.js";
 import { useFreshness } from "../hooks/useFreshness.js";
 import type { FormatTime, StationStringOverrides } from "../../index.js";
 import type { SpeedThresholds } from "../../index.js";
@@ -15,6 +15,7 @@ export function CurrentConditions({
   servedAt: servedAtProp,
   receivedAtMs: receivedAtMsProp,
   thresholds: thresholdsProp,
+  favorableDirections: favorableDirectionsProp,
   unit: unitProp,
   strings: stringsProp,
   formatTime: formatTimeProp,
@@ -24,6 +25,7 @@ export function CurrentConditions({
   servedAt?: string | null;
   receivedAtMs?: number | null;
   thresholds?: SpeedThresholds | null;
+  favorableDirections?: FavorableDirection[] | null;
   unit?: SpeedUnit;
   strings?: StationStringOverrides;
   formatTime?: FormatTime;
@@ -38,7 +40,8 @@ export function CurrentConditions({
   const servedAt = servedAtProp ?? context?.feed?.servedAt ?? null;
   const receivedAtMs =
     receivedAtMsProp !== undefined ? receivedAtMsProp : (context?.receivedAtMs ?? null);
-  const { formatTime, thresholds, unit, words } = resolveDisplay(context, {
+  const { favorableDirections, formatTime, thresholds, unit, words } = resolveDisplay(context, {
+    favorableDirections: favorableDirectionsProp,
     formatTime: formatTimeProp,
     strings: stringsProp,
     thresholds: thresholdsProp,
@@ -55,6 +58,7 @@ export function CurrentConditions({
   return renderScene(
     currentConditionsScene({
       bezelId: `meteo-bezel-${bezelId.replace(/[^a-zA-Z0-9_-]/g, "")}`,
+      favorableDirections,
       formatTime,
       freshness: status,
       station,

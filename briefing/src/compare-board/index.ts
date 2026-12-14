@@ -4,9 +4,19 @@
    rendering for goldens and documentation. */
 export { compareBoardDayAxis, DEFAULT_TICK_HOURS, xForBoardTime } from "./axis.js";
 export { DEFAULT_DAY_END_HOUR, DEFAULT_DAY_START_HOUR } from "../derive/day-window.js";
+export {
+  COMPARE_BOARD_LAYOUT,
+  compareBoardClientPointToScene,
+  compareBoardDimensions,
+  compareBoardHitTest,
+  type CompareBoardColumnKey,
+  type CompareBoardHit,
+  type CompareBoardMountRect,
+} from "./hit-test.js";
 export { buildCompareBoardScene } from "./scene.js";
 export { renderCompareBoardSvg, type RenderCompareBoardSvgOptions } from "./svg.js";
-export { BOARD_TOKEN_DEFAULTS, DEFAULT_BOARD_STYLESHEET } from "./theme.js";
+export { BOARD_BASE_TOKENS, BOARD_TOKEN_DEFAULTS, DEFAULT_BOARD_STYLESHEET } from "./theme.js";
+export type { AltitudeUnit, DisplayUnits, SpeedUnit } from "../units.js";
 export type {
   BoardInstant,
   BoardSpan,

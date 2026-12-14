@@ -9,14 +9,29 @@ import {
   MANIFEST_SCHEMA_VERSION,
   OBSERVATION_SCHEMA_VERSION,
 } from "@azohra/meteo.briefing/contract";
+import { documentPaths } from "@azohra/meteo.briefing/transport";
 import { appendHistoryLines } from "../history.js";
 import { manifestStats, roundDocument, writeJson, type PublishedManifest } from "../publish.js";
 import { parseSites } from "../sites.js";
-import { DownloadCounters, USER_AGENT, type TransportFetch } from "../providers/transport.js";
+import {
+  DownloadCounters,
+  USER_AGENT,
+  transportBackoff,
+  type TransportFetch,
+} from "../providers/transport.js";
 import { runConcurrent } from "./common.js";
-import { openGranule, type GranuleReader } from "./granule.js";
+import {
+  openGranule,
+  openRangedGranule,
+  type GranuleReader,
+  type RangeFetchResult,
+} from "./granule.js";
 
 export const BUCKET = "https://noaa-goes18.s3.amazonaws.com";
+
+export function goesBase(): string {
+  return (process.env["METEO_GOES_BASE"] || BUCKET).replace(/\/+$/, "");
+}
 // The bucket is its own host, so the granule walk gets the same per-bucket
 // connection budget as the other NOAA builders.
 export const FETCH_CONCURRENCY = 10;
@@ -85,6 +100,7 @@ export type SiteIndices = Record<string, readonly [number, number]>;
 export interface GoesWire {
   fetch: TransportFetch;
   sleep: (ms: number) => Promise<void>;
+  random?: () => number;
 }
 
 export interface GranuleSample {
@@ -185,7 +201,7 @@ export async function buildGoesProduct(product: Product, options: GoesBuildOptio
   const sampleAt = async (index: number): Promise<void> => {
     const [key] = keys[index]!;
     const { indices: located, samples } = await sampler(
-      `${BUCKET}/${key}`,
+      `${goesBase()}/${key}`,
       product,
       sites,
       indices,
@@ -193,7 +209,7 @@ export async function buildGoesProduct(product: Product, options: GoesBuildOptio
       wire,
     );
     indices ??= located;
-    log(`  ${key.split("/").pop()!}: whole-file`);
+    log(`  ${key.split("/").pop()!}: sampled`);
     samplesByKey[index] = samples;
   };
   await sampleAt(0);
@@ -291,7 +307,7 @@ export async function scanKeysSince(
       `${product.prefix}/${cursor.getUTCFullYear()}/` +
       `${String(dayOfYear(cursor)).padStart(3, "0")}/` +
       `${String(cursor.getUTCHours()).padStart(2, "0")}/`;
-    const payload = await fetchGoes(`${BUCKET}/?list-type=2&prefix=${prefix}`, stats, wire);
+    const payload = await fetchGoes(`${goesBase()}/?list-type=2&prefix=${prefix}`, stats, wire);
     for (const key of listedKeys(new TextDecoder().decode(payload))) {
       const observed = scanKeyDate(key);
       if (observed !== null && observed.getTime() > lastObserved.getTime()) {
@@ -347,7 +363,31 @@ function scanKeyDate(key: string): Date | null {
 }
 
 export const sampleGranule: GranuleSampler = async (url, product, sites, indices, stats, wire) => {
-  const payload = await fetchGoes(url, stats, wire);
+  let fullBytes: Uint8Array | null = null;
+  const opened = await openRangedGranule((start, endInclusive) =>
+    fetchGoesRange(url, start, endInclusive, stats, wire),
+  );
+  fullBytes = opened.fullBytes;
+  if (opened.granule !== null) {
+    const ranged = opened.granule;
+    let located = indices;
+    let ready = true;
+    if (located === null) {
+      ready = await ranged.prepareNavigation();
+      if (ready) {
+        located = Object.fromEntries(sites.map((site) => [site.slug, siteIndex(ranged, site)]));
+      }
+    }
+    if (ready && located !== null) {
+      const coords = sites.map((site) => located[site.slug]!);
+      if (await ranged.preparePixels([product.variable, "DQF"], coords)) {
+        return sampleSites(ranged, product, sites, located);
+      }
+    }
+    fullBytes = ranged.fullBytes;
+  }
+
+  const payload = fullBytes ?? (await fetchGoes(url, stats, wire));
   const granule = await openGranule(payload);
   try {
     return sampleSites(granule, product, sites, indices);
@@ -443,7 +483,7 @@ export async function mergedWindow(
   fetchPublishedBytes: (path: string) => Promise<Uint8Array | null>,
 ): Promise<{ window: ObservationEntry[]; newlyAdded: ObservationEntry[] }> {
   const merged = new Map<string, ObservationEntry>();
-  const payload = await fetchPublishedBytes(`${product.slug}/sites/${siteSlug}.json`);
+  const payload = await fetchPublishedBytes(documentPaths.siteDocument(product.slug, siteSlug));
   if (payload !== null) {
     const published = JSON.parse(new TextDecoder().decode(payload)) as {
       observations?: ObservationEntry[];
@@ -530,6 +570,74 @@ export async function appendGoesHistory(
   }
 }
 
+function parseContentRangeTotal(header: string | null): number | null {
+  if (header === null) return null;
+  const match = /^bytes\s+\d+-\d+\/(\d+)$/i.exec(header.trim());
+  return match === null ? null : Number.parseInt(match[1]!, 10);
+}
+
+async function fetchGoesRange(
+  url: string,
+  start: number,
+  endInclusive: number,
+  stats: DownloadCounters,
+  wire: GoesWire,
+): Promise<RangeFetchResult> {
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    stats.recordRequest(attempt > 0);
+    const settle = stats.timeRequest(url);
+    let status: number | null = null;
+    let payload: Uint8Array | null = null;
+    let contentRange: string | null = null;
+    try {
+      const response = await wire.fetch(url, {
+        headers: { "user-agent": USER_AGENT, range: `bytes=${start}-${endInclusive}` },
+        signal: AbortSignal.timeout(GOES_REQUEST_TIMEOUT_S * 1000),
+      });
+      status = response.status;
+      if (status === 200 || status === 206) {
+        payload = new Uint8Array(await response.arrayBuffer());
+        contentRange = response.headers.get("content-range");
+      }
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      status = null;
+    }
+    if (status !== null) {
+      if (status === 206) {
+        settle(payload!.byteLength, true);
+        stats.recordBytes(payload!.byteLength);
+        return {
+          bytes: payload!,
+          totalSize: parseContentRangeTotal(contentRange),
+          fullFile: false,
+        };
+      }
+      if (status === 200) {
+        settle(payload!.byteLength, true);
+        stats.recordBytes(payload!.byteLength);
+        return {
+          bytes: payload!,
+          totalSize: payload!.byteLength,
+          fullFile: true,
+        };
+      }
+      settle(0, false);
+      if (status !== 429 && status < 500) {
+        throw new Error(`GOES ${url} failed with ${status}`);
+      }
+      lastError = new Error(`GOES ${url} failed with ${status}`);
+    } else {
+      settle(0, false);
+    }
+    if (attempt < 2) {
+      await transportBackoff(attempt, wire);
+    }
+  }
+  throw new Error(`GOES ${url} failed after retries`, { cause: lastError });
+}
+
 async function fetchGoes(
   url: string,
   stats: DownloadCounters,
@@ -561,7 +669,7 @@ async function fetchGoes(
         return payload!;
       }
       settle(0, false);
-      if (status < 500) {
+      if (status !== 429 && status < 500) {
         throw new Error(`GOES ${url} failed with ${status}`);
       }
       lastError = new Error(`GOES ${url} failed with ${status}`);
@@ -569,7 +677,7 @@ async function fetchGoes(
       settle(0, false);
     }
     if (attempt < 2) {
-      await wire.sleep(2 ** attempt * 1000);
+      await transportBackoff(attempt, wire);
     }
   }
   throw new Error(`GOES ${url} failed after retries`, { cause: lastError });

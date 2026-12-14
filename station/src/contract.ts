@@ -224,7 +224,7 @@ const stationMetaShape = {
   sourceLabel: z.string(),
   pageUrl: z.string().nullable(),
   latitude: z.number().finite().min(-90).max(90).nullable(),
-  longitude: z.number().finite().min(-180).lt(180).nullable(),
+  longitude: z.number().finite().min(-180).max(180).nullable(),
   timeZone: z.string().min(1).nullable(),
   elevationM: z.number().finite().nullable(),
   /* Vendor-declared spot data, never a judgment default: components do not

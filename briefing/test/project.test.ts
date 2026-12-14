@@ -88,4 +88,26 @@ describe("projectForecast", () => {
     projectForecast(original, { day: "2026-08-08", dropLevels: true, fields: { surface: [] } });
     expect(original).toEqual(snapshot);
   });
+
+  it("preserves hour.smoke on structural copy and supports fields.smoke subsetting", () => {
+    const withSmoke = hrrr();
+    withSmoke.hours[0].smoke = {
+      surfaceUgm3: 42.5,
+      columnMgm2: 180,
+      aot: 0.65,
+    };
+    const copied = projectForecast(withSmoke);
+    expect(copied.hours[0].smoke).toEqual({
+      surfaceUgm3: 42.5,
+      columnMgm2: 180,
+      aot: 0.65,
+    });
+    expect(copied.hours[0].smoke).not.toBe(withSmoke.hours[0].smoke);
+
+    const subset = projectForecast(withSmoke, {
+      fields: { smoke: ["surfaceUgm3", "aot"] },
+    });
+    expect(subset.hours[0].smoke).toEqual({ surfaceUgm3: 42.5, aot: 0.65 });
+    expect(subset.hours[1].smoke).toBeUndefined();
+  });
 });

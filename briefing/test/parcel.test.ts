@@ -134,4 +134,44 @@ describe("parcelAscent", () => {
     expect(ascent.levels).toEqual([]);
     expect(ascent.lclM).toBeNull();
   });
+
+  it("interpolates supplied pressure profile nodes in log-pressure instead of unconditionally using ISA", () => {
+    // Deep synoptic low (~960 hPa at sea level, ~660 hPa at 3000 m) shifts the
+    // conserved mixing ratio and LCL compared to ISA (1013.25 hPa).
+    const surface = { temperatureC: 25, dewPointC: 15, elevationM: 0 };
+    const isaAscent = parcelAscent(surface, [
+      { heightM: 1500, temperatureC: 10, dewPointC: -5 },
+      { heightM: 3000, temperatureC: -2, dewPointC: -20 },
+    ]);
+    const lowPressureAscent = parcelAscent({ ...surface, pressureHpa: 960 }, [
+      { heightM: 1500, pressureHpa: 805, temperatureC: 10, dewPointC: -5 },
+      { heightM: 3000, pressureHpa: 660, temperatureC: -2, dewPointC: -20 },
+    ]);
+    expect(isaAscent.lclM).not.toBeNull();
+    expect(lowPressureAscent.lclM).not.toBeNull();
+    // Lower surface pressure increases initial mixing ratio w0, which alters the moist adiabat.
+    expect(lowPressureAscent.levels[1].parcelTempC).toBeGreaterThan(
+      isaAscent.levels[1].parcelTempC,
+    );
+    expect(
+      lowPressureAscent.levels[1].parcelTempC - isaAscent.levels[1].parcelTempC,
+    ).toBeGreaterThan(0.1);
+  });
+
+  it("handles duplicate level heights without NaN in environment or parcel values", () => {
+    const ascent = parcelAscent(
+      { temperatureC: 24, dewPointC: 10, elevationM: 500, seaLevelPressureHpa: 1012 },
+      [
+        { heightM: 1200, pressureHpa: 875, temperatureC: 18, dewPointC: 4 },
+        { heightM: 1200, pressureHpa: 875, temperatureC: 18, dewPointC: 4 },
+        { heightM: 2200, pressureHpa: 775, temperatureC: 10, dewPointC: -2 },
+      ],
+      { entrainmentPerM: 1e-4 },
+    );
+    expect(ascent.levels).toHaveLength(3);
+    for (const sample of ascent.levels) {
+      expect(Number.isFinite(sample.parcelTempC)).toBe(true);
+      expect(Number.isFinite(sample.buoyancyC)).toBe(true);
+    }
+  });
 });

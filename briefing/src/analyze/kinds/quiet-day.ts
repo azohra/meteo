@@ -1,8 +1,9 @@
 import type { ForecastHour } from "../../contract.js";
-import { localDateKey, localHourOfDay } from "../../derive/day-window.js";
+import { localHourOfDay } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
 import { windowTouchedDays, type ThermalWindowFinding } from "./thermal-window.js";
 import {
+  groupByDayMap,
   leadHoursTo,
   round1,
   round2,
@@ -102,13 +103,7 @@ export function findQuietDays(
   const windowDays = new Set(
     windows.flatMap((window) => windowTouchedDays(window, context.timeZone)),
   );
-  const byDay = new Map<string, ForecastHour[]>();
-  for (const hour of profile.hours) {
-    const day = localDateKey(hour.validAt, context.timeZone);
-    const group = byDay.get(day) ?? [];
-    group.push(hour);
-    byDay.set(day, group);
-  }
+  const byDay = groupByDayMap(profile.hours, (hour) => hour.validAt, context.timeZone);
 
   const findings: QuietDayFinding[] = [];
   for (const [day, hours] of byDay) {

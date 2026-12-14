@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { createStationHistoryStore } from "../src/client/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStationHistoryStore, stationHistoryFetcher } from "../src/client/index.js";
 import type { StationHistory } from "../src/index.js";
 import { iso, BASE_MS } from "./fixtures.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function documentFor(_fromMs: number): StationHistory {
   return {
@@ -63,5 +67,28 @@ describe("createStationHistoryStore", () => {
     healthy = true;
     expect(await store.window(query(0))).not.toBeNull();
     expect(calls).toBe(2);
+  });
+});
+
+describe("stationHistoryFetcher", () => {
+  it("composes caller AbortSignal with the request timeout", async () => {
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        seenSignal = init?.signal;
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        });
+      }),
+    );
+    const fetcher = stationHistoryFetcher("/api", "bluff", () => ({ signal: controller.signal }));
+    const pending = fetcher({ fromMs: 0, toMs: 3_600_000, periodMinutes: 60 });
+    controller.abort();
+    expect(await pending).toBeNull();
+    expect(seenSignal?.aborted).toBe(true);
   });
 });

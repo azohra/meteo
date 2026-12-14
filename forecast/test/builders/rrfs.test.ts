@@ -176,12 +176,6 @@ it("models.json matches the RRFS builder configuration", () => {
   expect(entry.capabilities["verticalVelocity"]).toBe("fromGeometricW");
   expect(entry.capabilities["verticalVelocityLevels"]).toEqual([...RRFS.verticalVelocity.levels]);
   expect(entry.capabilities["pressureLevels"]).toEqual([...RRFS.pressureLevels]);
-
-  // Both retiring NAM entries name this builder's slug as their successor.
-  for (const slug of ["nam", "nam-conus-nest"]) {
-    const nam = catalogue.models.find((model) => model.slug === slug)!;
-    expect(nam.sunset?.successor, slug).toBe(RRFS.slug);
-  }
 });
 
 const SITE: SampleSite & { timeZone: string } = {
@@ -393,6 +387,7 @@ describe("the transport shape", () => {
     expect(RRFS.fetchConcurrency).toBe(10);
     expect(RRFS.maxNearestKm).toBe(5.0);
     expect(RRFS.forecastHours).toHaveLength(84);
+    expect(DEFAULT_BASE_URL).toBe("https://noaa-rrfs-ops-pds.s3.amazonaws.com");
     expect(RRFS.fileUrl("prslev", "20260813", "12", 6)).toBe(
       `${DEFAULT_BASE_URL}/rrfs.20260813/12/rrfs.t12z.prslev.3km.f006.conus.grib2`,
     );

@@ -53,11 +53,23 @@ export function hourIndexForX(
   return Math.min(hourCount - 1, Math.max(0, Math.floor((x - plotLeft) / columnWidth)));
 }
 
+const hourTimesCache = new WeakMap<MeteogramScene, number[]>();
+
+function hourTimesMsOf(scene: MeteogramScene): number[] {
+  let cached = hourTimesCache.get(scene);
+  if (!cached) {
+    cached = scene.hourValidAts.map((candidate) => Date.parse(candidate));
+    hourTimesCache.set(scene, cached);
+  }
+  return cached;
+}
+
 /** The rendered hour index whose `validAt` names the same instant (compared as timestamps, not strings); null when the scene renders no such hour — the pin-carry primitive across rebuilds. */
 export function hourIndexForValidAt(scene: MeteogramScene, validAt: string | Date): number | null {
   const ms = validAt instanceof Date ? validAt.getTime() : Date.parse(validAt);
   if (Number.isNaN(ms)) return null;
-  const index = scene.hourValidAts.findIndex((candidate) => Date.parse(candidate) === ms);
+  const times = hourTimesMsOf(scene);
+  const index = times.indexOf(ms);
   return index === -1 ? null : index;
 }
 
@@ -76,14 +88,21 @@ export function xForTime(
   const { plotLeft, plotWidth, hourCount } = scene.scales;
   const ms = validAt instanceof Date ? validAt.getTime() : Date.parse(validAt);
   if (Number.isNaN(ms) || hourCount === 0) return null;
-  const times = scene.hourValidAts.map((candidate) => Date.parse(candidate));
+  const times = hourTimesMsOf(scene);
   if (hourCount === 1) {
     return ms === times[0] || options.clamp ? xForHour(scene, 0) : null;
   }
-  const found = times.findIndex((time) => time >= ms);
-  const upper = Math.min(hourCount - 1, Math.max(1, found === -1 ? hourCount - 1 : found));
+  let low = 0;
+  let high = hourCount - 1;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (times[mid] < ms) low = mid + 1;
+    else high = mid;
+  }
+  const upper = Math.min(hourCount - 1, Math.max(1, low));
   const lower = upper - 1;
-  const fraction = (ms - times[lower]) / (times[upper] - times[lower]);
+  const span = times[upper] - times[lower];
+  const fraction = span === 0 ? 0 : (ms - times[lower]) / span;
   const x = xForHour(scene, lower) + fraction * (xForHour(scene, upper) - xForHour(scene, lower));
   if (options.clamp) return Math.min(plotLeft + plotWidth, Math.max(plotLeft, x));
   return x < plotLeft || x > plotLeft + plotWidth ? null : x;
@@ -195,5 +214,13 @@ export function cursorReading(scene: MeteogramScene, x: number, y: number): Curs
     observedAot: sampling.aotObservation === null ? null : sampling.aotObservation.aot,
     observedAotQuality:
       sampling.aotObservation === null ? null : (sampling.aotObservation.quality ?? 0),
+    observedWindSpeedMps:
+      sampling.stationObservation === null ? null : sampling.stationObservation.windSpeedMps,
+    observedWindGustMps:
+      sampling.stationObservation === null ? null : sampling.stationObservation.windGustMps,
+    observedWindDirectionDeg:
+      sampling.stationObservation === null ? null : sampling.stationObservation.windDirectionDeg,
+    observedTemperatureC:
+      sampling.stationObservation === null ? null : sampling.stationObservation.temperatureC,
   };
 }

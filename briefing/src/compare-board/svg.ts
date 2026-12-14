@@ -1,4 +1,14 @@
 import { el, escapeXml, text } from "../xml.js";
+import {
+  altitudeUnitLabel,
+  convertAltitude,
+  convertSpeed,
+  speedUnitLabel,
+  type AltitudeUnit,
+  type DisplayUnits,
+  type SpeedUnit,
+} from "../units.js";
+import { COMPARE_BOARD_LAYOUT } from "./hit-test.js";
 import type { CompareBoardRow, CompareBoardScene, CompareBoardVote } from "./types.js";
 import { DEFAULT_BOARD_STYLESHEET } from "./theme.js";
 
@@ -7,6 +17,10 @@ export interface RenderCompareBoardSvgOptions {
   stylesheet?: string | null;
   /** Prefix for generated element ids — give each board on a page its own so pattern ids cannot collide. Default "meteo-board". */
   idPrefix?: string;
+  /** Optional display units overriding `scene.units` (`speed` defaults to `"mps"`, `altitude` to `"m"` to preserve existing goldens). */
+  units?: DisplayUnits;
+  /** Optional selected model slug or member key to highlight. */
+  selectedModel?: string | null;
 }
 
 /** Short numeric attribute value (two decimals, no trailing zeros). */
@@ -14,9 +28,14 @@ function sh(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
 
-/** m/s to one decimal — the board never converts units for display. */
-function mps(value: number): string {
-  return String(Math.round(value * 10) / 10);
+/** Formats speed in the active speed unit (one decimal for m/s, integer for km/h/kt/mph). */
+function fmtSpeed(speedMps: number, unit: SpeedUnit): string {
+  const val = convertSpeed(speedMps, unit);
+  return unit === "mps" ? String(Math.round(val * 10) / 10) : String(Math.round(val));
+}
+
+function fmtAlt(altitudeM: number, unit: AltitudeUnit): string {
+  return `${Math.round(convertAltitude(altitudeM, unit))} ${altitudeUnitLabel(unit)}`;
 }
 
 /** The cited instant's local clock, "HH:MM". */
@@ -24,27 +43,17 @@ function clock(at: { local: string }): string {
   return at.local.slice(11);
 }
 
-/* The lane's fixed vertical anatomy inside a row (row-relative y). */
-const LANE_TOP = 8;
-const LANE_H = 34;
-const BAR_TOP = 12;
-const BAR_H = 10;
-const LIMIT_TOPS = { surfaceWind: 25, gust: 30, bandWind: 35 } as const;
-const LIMIT_H = 4;
-
-const COLS = {
-  pad: 12,
-  model: { x: 12, w: 132 },
-  lane: { x: 152, w: 260 },
-  launch: { x: 424, w: 140 },
-  gust: { x: 576, w: 68 },
-  aloft: { x: 656, w: 100 },
-  top: { x: 768, w: 88 },
-  storms: { x: 868, w: 132 },
-} as const;
-const WIDTH = COLS.storms.x + COLS.storms.w + COLS.pad;
-const HEAD_H = 30;
-const ROW_H = 52;
+/* The lane's fixed vertical anatomy inside a row (row-relative y), from shared layout. */
+const LANE_TOP = COMPARE_BOARD_LAYOUT.laneTop;
+const LANE_H = COMPARE_BOARD_LAYOUT.laneHeight;
+const BAR_TOP = COMPARE_BOARD_LAYOUT.barTop;
+const BAR_H = COMPARE_BOARD_LAYOUT.barHeight;
+const LIMIT_TOPS = COMPARE_BOARD_LAYOUT.limitTops;
+const LIMIT_H = COMPARE_BOARD_LAYOUT.limitHeight;
+const COLS = { pad: COMPARE_BOARD_LAYOUT.pad, ...COMPARE_BOARD_LAYOUT.cols };
+const WIDTH = COMPARE_BOARD_LAYOUT.width;
+const HEAD_H = COMPARE_BOARD_LAYOUT.headHeight;
+const ROW_H = COMPARE_BOARD_LAYOUT.rowHeight;
 
 const QUANTITY_WORDS = {
   surfaceWind: "surface wind",
@@ -52,7 +61,7 @@ const QUANTITY_WORDS = {
   bandWind: "band wind",
 } as const;
 
-function voteWords(vote: CompareBoardVote): string | null {
+function voteWords(vote: CompareBoardVote, altUnit: AltitudeUnit): string | null {
   switch (vote.kind) {
     case "window":
       return null;
@@ -61,14 +70,14 @@ function voteWords(vote: CompareBoardVote): string | null {
     case "abstained":
       return vote.reason === "outOfHorizon" ? "no call — out of horizon" : "no call — partial day";
     case "benched":
-      return `not counted — terrain ${sh(vote.deltaM)} m`;
+      return `not counted — terrain ${sh(convertAltitude(vote.deltaM, altUnit))} ${altitudeUnitLabel(altUnit)}`;
   }
 }
 
 /** The row's full text equivalent — every mark on the lane, in words. */
-function rowWords(row: CompareBoardRow): string {
+function rowWords(row: CompareBoardRow, speedUnit: SpeedUnit, altUnit: AltitudeUnit): string {
   const parts: string[] = [];
-  const note = voteWords(row.vote);
+  const note = voteWords(row.vote, altUnit);
   if (note) parts.push(note);
   for (const window of row.windows) {
     /* Clip flags keep a horizon from reading as a forecast: an edge at
@@ -81,10 +90,11 @@ function rowWords(row: CompareBoardRow): string {
       : `closes ${clock(window.end)}`;
     parts.push(`window ${opens}, ${closes}`);
   }
+  const sUnit = speedUnitLabel(speedUnit);
   for (const exceedance of row.exceedances) {
     for (const run of exceedance.runs) {
       parts.push(
-        `${QUANTITY_WORDS[exceedance.quantity]} at or above ${mps(exceedance.thresholdMps)} m/s ${clock(run.start)}–${clock(run.end)} (peak ${mps(run.peakMps)})`,
+        `${QUANTITY_WORDS[exceedance.quantity]} at or above ${fmtSpeed(exceedance.thresholdMps, speedUnit)} ${sUnit} ${clock(run.start)}–${clock(run.end)} (peak ${fmtSpeed(run.peakMps, speedUnit)})`,
       );
     }
   }
@@ -184,24 +194,25 @@ interface Cell {
 
 const BLANK: Cell = { lines: ["—"], class: "meteo-board-cell-blank", title: "Not available" };
 
-function launchCell(row: CompareBoardRow): Cell {
+function launchCell(row: CompareBoardRow, speedUnit: SpeedUnit): Cell {
   if (!row.launch) return BLANK;
+  const sUnit = speedUnitLabel(speedUnit);
   const sample = (endpoint: { directionDeg: number | null; speedMps: number }) =>
     endpoint.directionDeg === null
-      ? `· ${mps(endpoint.speedMps)}`
-      : `${Math.round(endpoint.directionDeg)}° ${mps(endpoint.speedMps)}`;
+      ? `· ${fmtSpeed(endpoint.speedMps, speedUnit)}`
+      : `${Math.round(endpoint.directionDeg)}° ${fmtSpeed(endpoint.speedMps, speedUnit)}`;
   const notes = [
     `Surface wind from window open (${clock(row.launch.window.start)}) to close (${clock(
       row.launch.window.end,
-    )}); at peak lift ${sample(row.launch.peakLift)} m/s (${clock(row.launch.peakLift.at.at)}).`,
-    `· marks wind below ${mps(row.launch.directionFloorMps)} m/s with direction omitted.`,
+    )}); at peak lift ${sample(row.launch.peakLift)} ${sUnit} (${clock(row.launch.peakLift.at.at)}).`,
+    `· marks wind below ${fmtSpeed(row.launch.directionFloorMps, speedUnit)} ${sUnit} with direction omitted.`,
   ];
   if (row.overCeiling.surfaceWind) {
     notes.push("Hours at or above the surface wind limit are marked on the timeline.");
   }
   return {
     lines: [
-      `${sample(row.launch.start)} → ${sample(row.launch.end)} m/s`,
+      `${sample(row.launch.start)} → ${sample(row.launch.end)} ${sUnit}`,
       row.launch.netVeerDeg === null ? "" : `veer ${Math.round(row.launch.netVeerDeg)}°`,
     ].filter(Boolean),
     class: row.overCeiling.surfaceWind ? "meteo-board-cell-over" : "meteo-board-cell",
@@ -209,7 +220,7 @@ function launchCell(row: CompareBoardRow): Cell {
   };
 }
 
-function gustCell(row: CompareBoardRow): Cell {
+function gustCell(row: CompareBoardRow, speedUnit: SpeedUnit): Cell {
   if (!row.gust) return BLANK;
   const classWord =
     row.gust.semantics === "hourMax" ? "hr-max" : row.gust.semantics === "instant" ? "inst" : "";
@@ -221,17 +232,17 @@ function gustCell(row: CompareBoardRow): Cell {
         : "unspecified type";
   const scope = row.gust.scope === "duringWindow" ? "during the thermal window" : "for the day";
   return {
-    lines: [`${mps(row.gust.gustMps)}${classWord ? ` ${classWord}` : ""}`],
+    lines: [`${fmtSpeed(row.gust.gustMps, speedUnit)}${classWord ? ` ${classWord}` : ""}`],
     class: row.overCeiling.gust ? "meteo-board-cell-over" : "meteo-board-cell",
     title: `Strongest gust ${scope} at ${clock(row.gust.at.at)} (${gustType}). Hourly maximum and instantaneous gusts are not directly comparable.`,
   };
 }
 
-function aloftCell(row: CompareBoardRow): Cell {
+function aloftCell(row: CompareBoardRow, speedUnit: SpeedUnit, altUnit: AltitudeUnit): Cell {
   if (!row.aloft) return BLANK;
   const scope = row.aloft.scope === "duringWindow" ? "during the thermal window" : "for the day";
   return {
-    lines: [`${mps(row.aloft.windMps)} @ ${Math.round(row.aloft.heightM)} m`],
+    lines: [`${fmtSpeed(row.aloft.windMps, speedUnit)} @ ${fmtAlt(row.aloft.heightM, altUnit)}`],
     class: row.overCeiling.bandWind ? "meteo-board-cell-over" : "meteo-board-cell",
     title: `Strongest wind in the climb band ${scope} at ${clock(row.aloft.at.at)}${
       row.aloft.directionDeg === null ? "" : `, from ${Math.round(row.aloft.directionDeg)}°`
@@ -239,11 +250,13 @@ function aloftCell(row: CompareBoardRow): Cell {
   };
 }
 
-function topCell(row: CompareBoardRow): Cell {
+function topCell(row: CompareBoardRow, altUnit: AltitudeUnit): Cell {
   if (!row.top) return BLANK;
   const notes = [
     `Peak usable-lift top at ${clock(row.top.at.at)}${
-      row.top.aboveLaunchM === null ? "" : ` (${Math.round(row.top.aboveLaunchM)} m above launch)`
+      row.top.aboveLaunchM === null
+        ? ""
+        : ` (${fmtAlt(row.top.aboveLaunchM, altUnit)} above launch)`
     }.`,
   ];
   if (row.top.cloudCapped === true) {
@@ -253,7 +266,7 @@ function topCell(row: CompareBoardRow): Cell {
   }
   return {
     lines: [
-      `${Math.round(row.top.liftTopM)} m`,
+      fmtAlt(row.top.liftTopM, altUnit),
       row.top.cloudCapped === true ? "cloud base" : "",
     ].filter(Boolean),
     class: "meteo-board-cell",
@@ -338,6 +351,10 @@ export function renderCompareBoardSvg(
   const idPrefix = options.idPrefix ?? "meteo-board";
   const stylesheet =
     options.stylesheet === undefined ? DEFAULT_BOARD_STYLESHEET : options.stylesheet;
+  const speedUnit: SpeedUnit = options.units?.speed ?? scene.units?.speed ?? "mps";
+  const altUnit: AltitudeUnit = options.units?.altitude ?? scene.units?.altitude ?? "m";
+  const sUnit = speedUnitLabel(speedUnit);
+  const aUnit = altitudeUnitLabel(altUnit);
   const height = HEAD_H + scene.rows.length * ROW_H + COLS.pad;
   const laneX = (fraction: number) => COLS.lane.x + fraction * COLS.lane.w;
 
@@ -368,10 +385,10 @@ export function renderCompareBoardSvg(
   const headY = 19;
   body.push(
     text({ x: COLS.model.x, y: headY, class: "meteo-board-head" }, "MODEL"),
-    text({ x: COLS.launch.x, y: headY, class: "meteo-board-head" }, "LAUNCH m/s"),
-    text({ x: COLS.gust.x, y: headY, class: "meteo-board-head" }, "GUST m/s"),
-    text({ x: COLS.aloft.x, y: headY, class: "meteo-board-head" }, "ALOFT m/s"),
-    text({ x: COLS.top.x, y: headY, class: "meteo-board-head" }, "TOP m"),
+    text({ x: COLS.launch.x, y: headY, class: "meteo-board-head" }, `LAUNCH ${sUnit}`),
+    text({ x: COLS.gust.x, y: headY, class: "meteo-board-head" }, `GUST ${sUnit}`),
+    text({ x: COLS.aloft.x, y: headY, class: "meteo-board-head" }, `ALOFT ${sUnit}`),
+    text({ x: COLS.top.x, y: headY, class: "meteo-board-head" }, `TOP ${aUnit}`),
     text({ x: COLS.storms.x, y: headY, class: "meteo-board-head" }, "STORMS"),
   );
   for (const tick of scene.axis.ticks) {
@@ -391,13 +408,27 @@ export function renderCompareBoardSvg(
   scene.rows.forEach((row, index) => {
     const rowY = HEAD_H + index * ROW_H;
     const parts: string[] = [];
-    const words = rowWords(row);
+    const words = rowWords(row, speedUnit, altUnit);
     if (words) parts.push(el("title", {}, escapeXml(words)));
+    if (
+      options.selectedModel != null &&
+      (options.selectedModel === row.model || options.selectedModel === row.member)
+    ) {
+      parts.push(
+        el("rect", {
+          x: 1,
+          y: rowY,
+          width: WIDTH - 2,
+          height: ROW_H,
+          class: "meteo-board-row-selected",
+        }),
+      );
+    }
 
     parts.push(text({ x: COLS.model.x, y: rowY + 20, class: "meteo-board-model" }, row.model));
     const noteLines: Array<{ content: string; class: string }> = [];
     if (row.kind === "ensemble") noteLines.push({ content: "ENSEMBLE", class: "meteo-board-kind" });
-    const note = voteWords(row.vote);
+    const note = voteWords(row.vote, altUnit);
     if (note) noteLines.push({ content: note, class: "meteo-board-note" });
     noteLines.forEach((line, lineIndex) => {
       parts.push(
@@ -427,10 +458,10 @@ export function renderCompareBoardSvg(
     }
     parts.push(laneMarks(row, rowY, laneX));
 
-    parts.push(cellText(launchCell(row), COLS.launch.x, rowY));
-    parts.push(cellText(gustCell(row), COLS.gust.x, rowY));
-    parts.push(cellText(aloftCell(row), COLS.aloft.x, rowY));
-    parts.push(cellText(topCell(row), COLS.top.x, rowY));
+    parts.push(cellText(launchCell(row, speedUnit), COLS.launch.x, rowY));
+    parts.push(cellText(gustCell(row, speedUnit), COLS.gust.x, rowY));
+    parts.push(cellText(aloftCell(row, speedUnit, altUnit), COLS.aloft.x, rowY));
+    parts.push(cellText(topCell(row, altUnit), COLS.top.x, rowY));
     parts.push(cellText(stormsCell(row), COLS.storms.x, rowY));
 
     body.push(el("g", { class: "meteo-board-row" }, parts.join("")));

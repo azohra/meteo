@@ -34,8 +34,9 @@ produced solely by the error mapper.
 - `unavailableReasonForError(error)` maps any thrown value to an
   `UpstreamFailureReason`: an `UpstreamError` preserves its `reason`, an
   `Error` named `TimeoutError` or `AbortError` maps to `timeout`, a
-  `TypeError` maps to `upstream_error` (because `fetch` rejects network
-  refusals with `TypeError`), and anything else maps to `contract_break`.
+  fetch or network `TypeError` maps to `upstream_error`, and anything else
+  (including non-network `TypeError`s from malformed payloads) maps to
+  `contract_break`.
 
 ```ts
 import { UpstreamError, unavailableReasonForError } from "@azohra/meteo.core";
@@ -66,10 +67,7 @@ are reused across capability configs:
 - `httpUrl`: validates parseable URLs with an `http:` or `https:` protocol.
 - `positionFields`: the optional position fields spread into station
   configs — `elevationM` (finite), `latitude` (−90 to 90), and `longitude`
-  (−180 inclusive to 180 exclusive). Rejecting 180 gives every meridian one
-  canonical longitude (the
-  [Tempest adapter](/docs/station/adapters/tempest/) normalizes 180 to −180
-  before validating). All three fields are nullish, so omitted positions
+  (−180 to 180 inclusive). All three fields are nullish, so omitted positions
   validate as `null` or `undefined`.
 
 ## Schema artifacts

@@ -1,23 +1,30 @@
 import type { DatasetOptions } from "../dataset.js";
-import { datamartBase } from "../providers/datamart.js";
+import {
+  FETCH_CONCURRENCY,
+  TASK_CONCURRENCY,
+  datamartBase,
+  liveDatamartWire,
+  type DatamartWire,
+} from "../providers/datamart.js";
 import { SMOKE_SCHEMA_VERSION } from "@azohra/meteo.briefing/contract";
 import type { Site } from "../sites.js";
 import {
   DownloadCounters,
-  exists,
+  concurrencyLimit,
   keepAliveFetch,
   type TransportFetch,
 } from "../providers/transport.js";
 import {
   parseCycleStamp,
+  probeLatestCompleteRun,
   profileInstant,
   runConcurrent,
   runReferenceTime,
   validTime,
 } from "./common.js";
 import { publishRun } from "./publication.js";
-import { TASK_CONCURRENCY, liveDatamartWire, type DatamartWire } from "../providers/datamart.js";
-import { concurrencyLimit } from "../providers/transport.js";
+
+export { FETCH_CONCURRENCY };
 
 export const SLUG = "raqdps";
 export const PATH = "model_raqdps/10km/grib2";
@@ -25,7 +32,6 @@ export const FILE_PREFIX = "MSC_RAQDPS";
 export const GRID_TOKEN = "RLatLon0.09";
 export const RUN_HOURS = ["12", "00"] as const; // probed newest-first
 export const FORECAST_HOURS = 72;
-export const FETCH_CONCURRENCY = 5;
 export const MAX_NEAREST_KM = 15.0;
 
 export const SMOKE_FIELDS: Record<string, [variable: string, convert: (v: number) => number]> = {
@@ -54,21 +60,12 @@ export async function latestCompleteRun(
   fetchImpl: TransportFetch = keepAliveFetch,
   now: () => Date = () => new Date(),
 ): Promise<RaqdpsRun | null> {
-  const current = now();
-  for (const dayOffset of [0, 1]) {
-    const day = new Date(current.getTime() - dayOffset * 86_400_000);
-    const date = day.toISOString().slice(0, 10).replaceAll("-", "");
-    for (const hour of RUN_HOURS) {
-      if (dayOffset === 0 && Number.parseInt(hour, 10) > current.getUTCHours()) {
-        continue;
-      }
-      const probe = fileUrl(date, hour, FORECAST_HOURS, SMOKE_FIELDS["pm25Ugm3"]![0]);
-      if (await exists(probe, fetchImpl)) {
-        return { date, hour };
-      }
-    }
-  }
-  return null;
+  return probeLatestCompleteRun(
+    RUN_HOURS,
+    (date, hour) => [fileUrl(date, hour, FORECAST_HOURS, SMOKE_FIELDS["pm25Ugm3"]![0])],
+    fetchImpl,
+    now,
+  );
 }
 
 export interface BuildDocumentsOptions {

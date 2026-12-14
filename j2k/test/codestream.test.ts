@@ -139,6 +139,17 @@ describe.skipIf(j2kFixtures.length === 0)("subset guards", () => {
     rejects(mutated(cs, cod + 13, 0), UnsupportedJ2kError, "9/7");
   });
 
+  it("refuses a truncated COD segment", () => {
+    // Shrink Lcod from 12 to 10 and drop its last two bytes so COD ends
+    // cleanly right before QCD instead of overrunning the codestream.
+    const truncated = new Uint8Array(cs.length - 2);
+    truncated.set(cs.subarray(0, cod + 12), 0);
+    truncated[cod + 2] = 0;
+    truncated[cod + 3] = 10;
+    truncated.set(cs.subarray(cod + 14), cod + 12);
+    rejects(truncated, J2kFormatError, "COD length");
+  });
+
   it("refuses quantization styles other than none", () => {
     rejects(mutated(cs, qcd + 4, 0x42), UnsupportedJ2kError, "quantization");
   });

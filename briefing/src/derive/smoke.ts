@@ -1,8 +1,5 @@
 import type { SmokeDocument, SmokeDocumentHour, SiteForecast } from "../contract.js";
 
-/** Mass extinction efficiency of aged wildfire smoke at mid-visible wavelength, m²/g — converts a PM2.5 smoke column (mg/m²) into aerosol optical thickness; treat derived AOT as ±30–50 %. */
-export const SMOKE_MASS_EXTINCTION_M2_PER_G = 4.7;
-
 /** Effective broadband extinction coefficient for surface irradiance under smoke at midday sun (f = exp(−k·τ)) — far below exp(−τ) because smoke's scattering turns most extinction into diffuse light that still arrives. */
 export const SMOKE_TRANSMITTANCE_K_MIDDAY = 0.16;
 
@@ -12,12 +9,6 @@ export const SMOKE_TRANSMITTANCE_K_VERTICAL = 0.13;
 // Slant paths longer than ~1/0.15 air masses leave the parameterization's
 // validity; irradiance is marginal there anyway.
 const MIN_COS_ZENITH = 0.15;
-
-/** Aerosol optical thickness (dimensionless, mid-visible) from a wildfire PM2.5 column, mg/m²; for profiles with their own smoke block prefer the published `aot` directly. */
-export function smokeAotFromColumn(columnMgm2: number): number {
-  if (!(columnMgm2 > 0)) return 0;
-  return (columnMgm2 / 1000) * SMOKE_MASS_EXTINCTION_M2_PER_G;
-}
 
 /**
  * The factor f ∈ (0, 1] by which smoke of optical thickness `aot` reduces

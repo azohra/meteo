@@ -1,22 +1,23 @@
 # `@azohra/meteo.station`
 
 Live weather stations for meteo by Azohra. Adapters read WindNerd,
-WeatherFlow Tempest, Campbell Scientific loggers, Ecowitt, or your own
-hardware and convert it to one wire contract. A handler you mount on your
-server serves every station as a single feed, and React components or
-custom elements render that feed on your page in your own styles, without a
-vendor iframe.
+WeatherFlow Tempest, Campbell Scientific loggers, Ecowitt, Holfuy,
+OpenWindMap, METAR, or your own hardware and convert readings to one wire
+contract. A handler you mount on your server serves every station as a single
+feed — with optional pluggable `StationArchive` persistence for rolling
+history and climatology — and React components or custom elements render that
+feed on your page in your own styles, without a vendor iframe.
 
 ## Surface
 
 | Entry point | What it is |
 | --- | --- |
 | `@azohra/meteo.station` | Server- and client-safe core: the wire contract (Zod), the separate operator-only `StationConnectivity` backhaul contract, pure derivations (period stats, compass, freshness, unit and threshold conversion), chart geometry, and shared display helpers. |
-| `@azohra/meteo.station/client` | Framework-free client data layer: `createJsonPoller` and stores (`createStationFeedStore`, `createStationCurrentStore`, `createStationStore`). Safe to import anywhere; runs in the browser. |
-| `@azohra/meteo.station/server` | Server-only adapters and `defineStationAdapter`, data loaders (`loadStationFeed`, `loadStationCurrent`, `loadHologramConnectivity`), and the mountable feed handler. Cannot enter a client bundle. |
-| `@azohra/meteo.station/react` | `StationFeedProvider`, polling hooks (`useStation`, `useStationFeed`, `useStationCurrent`), composite components (`StationCard`, `WindHistoryChart`, `WindRose`, `StationTable`, and others), and inline atoms (`Speed`, `Gust`, `Direction`, `Dial`, `Sparkline`, `Readout`, and others). See [`docs/`](docs/) for the full list. |
-| `@azohra/meteo.station/elements` | Matching light-DOM custom elements (`<meteo-station-feed>`, `<meteo-station-card>`, `<meteo-station-table>`, charts, and atoms) with no framework dependency, kept byte-identical to React by a parity suite. Import `/register` to define all elements. |
-| `@azohra/meteo.station/styles.css` | Default stylesheet shared by both bindings. |
+| `@azohra/meteo.station/client` | Framework-free client data layer: `createJsonPoller` and stores (`createStationFeedStore`, `createStationCurrentStore`, `createStationStore`, `createStationLiveStore`). Safe to import anywhere; runs in the browser. |
+| `@azohra/meteo.station/server` | Server-only adapters (`windnerd`, `tempest` with history and Rapid Wind live streaming, configurable `campbell`, `ecowitt` with history and push parsing, `holfuy`, `openwindmap`, `metar`), `defineStationAdapter`, pluggable `StationArchive` (`memoryStationArchive`, JSONL helpers, `buildArchiveClimatology`), data loaders (`loadStationFeed`, `loadStationCurrent`, `loadHologramConnectivity`), and the mountable feed handler. Cannot enter a client bundle. |
+| `@azohra/meteo.station/react` | `StationFeedProvider`, polling and live hooks (`useStation`, `useStationFeed`, `useStationCurrent`, `useStationLive`, `useStationClimatology`), composite components (`StationCard`, `WindHistoryChart`, `WindSampleStrip`, `WindRose`, `StationTable`, and others), and inline atoms (`Speed`, `Gust`, `Direction`, `Dial`, `Sparkline`, `Readout`, and others). See [`docs/`](docs/) for the full list. |
+| `@azohra/meteo.station/elements` | Matching light-DOM custom elements (`<meteo-station-feed>` including the `live` attribute, `<meteo-station-card>`, `<meteo-station-table>`, `<meteo-wind-sample-strip>`, charts, and atoms) with no framework dependency, kept byte-identical to React by a parity suite. Import `/elements/register` to define all elements. |
+| `@azohra/meteo.station/styles.css` | Default stylesheet shared by both bindings and aligned with `--meteo-*` tokens in `@azohra/meteo.briefing/styles.css`. |
 
 ## Example
 

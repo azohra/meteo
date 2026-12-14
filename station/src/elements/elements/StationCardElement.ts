@@ -1,18 +1,19 @@
 import {
   freshness,
   mergeStringOverrides,
-  resolveDisplay,
   resolveStrings,
   stationFreshnessThresholds,
 } from "../../index.js";
 import {
   STATION_CARD_CLASS,
   cardHeaderNode,
+  cardPartFavorableDirections,
   cardPartThresholds,
   cardPartWiringError,
   summaryNode,
 } from "../../scene/index.js";
 import type {
+  FavorableDirection,
   FormatTime,
   FreshnessStatus,
   SpeedThresholds,
@@ -25,10 +26,15 @@ import { provideContext, requestContext } from "../lib/context.js";
 import type { ContextProvision } from "../lib/context.js";
 import { h } from "../lib/h.js";
 import { renderOptional, renderScene } from "../lib/render.js";
-import { numberAttribute } from "../lib/attributes.js";
+import {
+  numberAttribute,
+  parseArcsAttribute,
+  parseThresholdsAttribute,
+  unitAttribute,
+} from "../lib/attributes.js";
 import { subscribeTicker } from "../../client/index.js";
-import { CurrentConditionsElement } from "./CurrentConditionsElement.js";
-import { WindHistoryChartElement } from "./WindHistoryChartElement.js";
+import type { CurrentConditionsElement } from "./CurrentConditionsElement.js";
+import type { WindHistoryChartElement } from "./WindHistoryChartElement.js";
 
 const STATION_CARD_CONTEXT_KEY = "meteo-station-card";
 
@@ -37,6 +43,7 @@ type StationCardContextValue = {
   servedAt: string | null;
   receivedAtMs: number | null;
   thresholds: SpeedThresholds | undefined;
+  favorableDirections: FavorableDirection[] | undefined;
   unit: SpeedUnit;
   strings: StationStringOverrides | undefined;
   formatTime: FormatTime;
@@ -45,6 +52,7 @@ type StationCardContextValue = {
 export class StationCardElement extends MeteoStationElement {
   static readonly observedAttributes = [
     "compose",
+    "favorable-directions",
     "received-at-ms",
     "served-at",
     "station-id",
@@ -69,39 +77,17 @@ export class StationCardElement extends MeteoStationElement {
 
   #value(): StationCardContextValue {
     const station = this.requiredStation("meteo-station-card");
-    const { formatTime, strings, thresholds, unit } = resolveDisplay(this.ambient(), {
-      strings: this.strings,
-      thresholds: this.thresholds !== undefined ? this.thresholds : this.#thresholdsAttribute(),
-      unit: this.#unitAttribute(),
-      formatTime: this.formatTime,
-    });
+    const { favorableDirections, formatTime, strings, thresholds, unit } = this.display();
     return {
       station,
       servedAt: this.servedAtValue(),
       receivedAtMs: this.receivedAtMsValue(),
       thresholds,
+      favorableDirections,
       unit,
       strings,
       formatTime,
     };
-  }
-
-  #unitAttribute(): SpeedUnit | undefined {
-    const value = this.getAttribute("unit");
-    return value === "kmh" || value === "knots" || value === "mph" || value === "mps"
-      ? value
-      : undefined;
-  }
-
-  #thresholdsAttribute(): SpeedThresholds | null | undefined {
-    const raw = this.getAttribute("thresholds");
-    if (raw == null) return undefined;
-    if (raw.trim() === "none") return null;
-    try {
-      return JSON.parse(raw) as SpeedThresholds;
-    } catch {
-      return undefined;
-    }
   }
 
   protected override render(): void {
@@ -216,49 +202,154 @@ export class StationCardHeaderElement extends StationCardPartElement {
 }
 
 export class StationCardInstrumentElement extends StationCardPartElement {
-  static readonly observedAttributes = ["thresholds", "unit"];
+  static readonly observedAttributes = ["favorable-directions", "thresholds", "unit"];
   protected override readonly partName = "instrument";
+  #child: CurrentConditionsElement | null = null;
+  #thresholds: SpeedThresholds | null | undefined = undefined;
+  #thresholdsSet = false;
+  #favorableDirections: FavorableDirection[] | null | undefined = undefined;
+  #favorableDirectionsSet = false;
+
+  constructor() {
+    super();
+    for (const name of ["thresholds", "favorableDirections"]) this.upgradeProperty(name);
+  }
+
+  get thresholds(): SpeedThresholds | null | undefined {
+    return this.#thresholds;
+  }
+  set thresholds(value: SpeedThresholds | null | undefined) {
+    this.#thresholds = value;
+    this.#thresholdsSet = value !== undefined;
+    this.requestRender();
+  }
+
+  get favorableDirections(): FavorableDirection[] | null | undefined {
+    return this.#favorableDirections;
+  }
+  set favorableDirections(value: FavorableDirection[] | null | undefined) {
+    this.#favorableDirections = value;
+    this.#favorableDirectionsSet = value !== undefined;
+    this.requestRender();
+  }
 
   protected override render(): void {
     const context = this.card();
-    const child = document.createElement("meteo-current-conditions") as CurrentConditionsElement;
-    child.station = context.station;
-    child.strings = context.strings;
-    child.thresholds = cardPartThresholds(partThresholds(this), context.thresholds);
-    child.formatTime = context.formatTime;
-    child.servedAt = context.servedAt;
-    child.receivedAtMs = context.receivedAtMs;
-    child.setAttribute("unit", this.getAttribute("unit") ?? context.unit);
-    this.replaceChildren(child);
-  }
-}
+    const mount = this.#child == null || this.#child.parentElement !== this;
+    const child = mount
+      ? (document.createElement("meteo-current-conditions") as CurrentConditionsElement)
+      : (this.#child as CurrentConditionsElement);
+    this.#child = child;
 
-function partThresholds(part: HTMLElement): SpeedThresholds | null | undefined {
-  const raw = part.getAttribute("thresholds");
-  if (raw == null) return undefined;
-  if (raw.trim() === "none") return null;
-  try {
-    return JSON.parse(raw) as SpeedThresholds;
-  } catch {
-    return undefined;
+    const nextThresholds = cardPartThresholds(
+      this.#thresholdsSet
+        ? this.#thresholds
+        : parseThresholdsAttribute(this.getAttribute("thresholds")),
+      context.thresholds,
+    );
+    const nextFavorable = cardPartFavorableDirections(
+      this.#favorableDirectionsSet
+        ? this.#favorableDirections
+        : parseArcsAttribute(this.getAttribute("favorable-directions")),
+      context.favorableDirections,
+    );
+    const nextUnit = unitAttribute(this.getAttribute("unit")) ?? context.unit;
+
+    if (mount || child.strings !== context.strings) child.strings = context.strings;
+    if (mount || child.thresholds !== nextThresholds) child.thresholds = nextThresholds;
+    if (mount || child.favorableDirections !== nextFavorable) {
+      child.favorableDirections = nextFavorable;
+    }
+    if (mount || child.formatTime !== context.formatTime) child.formatTime = context.formatTime;
+    if (mount || child.servedAt !== context.servedAt) child.servedAt = context.servedAt;
+    if (mount || child.receivedAtMs !== context.receivedAtMs) {
+      child.receivedAtMs = context.receivedAtMs;
+    }
+    if (child.getAttribute("unit") !== nextUnit) child.setAttribute("unit", nextUnit);
+    if (mount || child.station !== context.station) child.station = context.station;
+
+    if (mount) this.replaceChildren(child);
   }
 }
 
 export class StationCardChartElement extends StationCardPartElement {
-  static readonly observedAttributes = ["plot-height", "thresholds", "unit"];
+  static readonly observedAttributes = [
+    "favorable-directions",
+    "plot-height",
+    "thresholds",
+    "unit",
+  ];
   protected override readonly partName = "chart";
+  #child: WindHistoryChartElement | null = null;
+  #thresholds: SpeedThresholds | null | undefined = undefined;
+  #thresholdsSet = false;
+  #favorableDirections: FavorableDirection[] | null | undefined = undefined;
+  #favorableDirectionsSet = false;
+
+  constructor() {
+    super();
+    for (const name of ["thresholds", "favorableDirections"]) this.upgradeProperty(name);
+  }
+
+  get thresholds(): SpeedThresholds | null | undefined {
+    return this.#thresholds;
+  }
+  set thresholds(value: SpeedThresholds | null | undefined) {
+    this.#thresholds = value;
+    this.#thresholdsSet = value !== undefined;
+    this.requestRender();
+  }
+
+  get favorableDirections(): FavorableDirection[] | null | undefined {
+    return this.#favorableDirections;
+  }
+  set favorableDirections(value: FavorableDirection[] | null | undefined) {
+    this.#favorableDirections = value;
+    this.#favorableDirectionsSet = value !== undefined;
+    this.requestRender();
+  }
 
   protected override render(): void {
     const context = this.card();
-    const child = document.createElement("meteo-wind-history-chart") as WindHistoryChartElement;
-    child.station = context.station;
-    child.strings = context.strings;
-    child.thresholds = cardPartThresholds(partThresholds(this), context.thresholds);
-    child.formatTime = context.formatTime;
-    child.setAttribute("unit", this.getAttribute("unit") ?? context.unit);
+    const mount = this.#child == null || this.#child.parentElement !== this;
+    const child = mount
+      ? (document.createElement("meteo-wind-history-chart") as WindHistoryChartElement)
+      : (this.#child as WindHistoryChartElement);
+    this.#child = child;
+
+    const nextThresholds = cardPartThresholds(
+      this.#thresholdsSet
+        ? this.#thresholds
+        : parseThresholdsAttribute(this.getAttribute("thresholds")),
+      context.thresholds,
+    );
+    const nextFavorable = cardPartFavorableDirections(
+      this.#favorableDirectionsSet
+        ? this.#favorableDirections
+        : parseArcsAttribute(this.getAttribute("favorable-directions")),
+      context.favorableDirections,
+    );
+    const nextUnit = unitAttribute(this.getAttribute("unit")) ?? context.unit;
+
+    if (mount || child.strings !== context.strings) child.strings = context.strings;
+    if (mount || child.thresholds !== nextThresholds) child.thresholds = nextThresholds;
+    if (mount || child.favorableDirections !== nextFavorable) {
+      child.favorableDirections = nextFavorable;
+    }
+    if (mount || child.formatTime !== context.formatTime) child.formatTime = context.formatTime;
+    if (child.getAttribute("unit") !== nextUnit) child.setAttribute("unit", nextUnit);
     const plotHeight = numberAttribute(this.getAttribute("plot-height"));
-    if (plotHeight != null) child.setAttribute("plot-height", String(plotHeight));
-    this.replaceChildren(child);
+    if (plotHeight != null) {
+      const nextHeight = String(plotHeight);
+      if (child.getAttribute("plot-height") !== nextHeight) {
+        child.setAttribute("plot-height", nextHeight);
+      }
+    } else {
+      child.removeAttribute("plot-height");
+    }
+    if (mount || child.station !== context.station) child.station = context.station;
+
+    if (mount) this.replaceChildren(child);
   }
 }
 

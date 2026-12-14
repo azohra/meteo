@@ -1,4 +1,19 @@
-export { buildMeteogramScene, DEFAULT_MEASUREMENT_GAP_MINUTES } from "./scene.js";
+export type { ObservedStationSeries, ObservedWindPoint } from "../observations.js";
+export type {
+  AltitudeUnit,
+  DisplayUnits,
+  PressureUnit,
+  ResolvedDisplayUnits,
+  SpeedUnit,
+  TemperatureUnit,
+} from "../units.js";
+export {
+  buildMeteogramScene,
+  DEFAULT_MEASUREMENT_GAP_MINUTES,
+  layoutMeteogramScene,
+  prepareMeteogramData,
+  type MeteogramDataModel,
+} from "./scene.js";
 export { M_TO_FT } from "./altitude-axis.js";
 export { meteogramDisplayHours, type DayWindowOptions } from "./display-window.js";
 export { smooth121 } from "./smoothing.js";
@@ -27,10 +42,13 @@ export {
   type MountRect,
 } from "./hit-test.js";
 export {
+  buildSampledFieldContour,
   interpolateVertical,
+  projectFieldContour,
   sampledFieldPaths,
   type FieldBanding,
   type FieldNode,
+  type SampledFieldContour,
 } from "./field.js";
 export { BARB_GLYPH_RADIUS, windBarbParts, windBarbPaths, type WindBarbParts } from "./barbs.js";
 export { curvedPath, pointPath, bandPath, pathYAtX, type PlotPoint } from "./path.js";
@@ -49,13 +67,17 @@ export {
   type MetricStrip,
   type OverlayName,
   type PressureAltitudeTick,
+  type MeteogramDataOptions,
+  type MeteogramLayoutOptions,
+  type MeteogramOptions,
   type MeteogramScene,
   type SceneLabel,
   type SceneMarker,
-  type MeteogramOptions,
   type SceneScales,
   type SceneSelection,
   type SeriesElement,
+  type StationObservationMark,
+  type StationOverlay,
   type MarkerTrainStride,
   type StripCell,
   type StripRow,

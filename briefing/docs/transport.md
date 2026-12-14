@@ -86,12 +86,18 @@ Test misses with `"miss" in result`:
 Any HTTP error other than 404 throws `TransportHttpError` (with `status` and
 `url`). When both manifest and document miss, the manifest's miss is returned.
 
-## Check freshness with `loadRuns`
+## Load root catalogues and the run index
 
-`loadRuns({ fetch, baseUrl })` fetches `runs.json` — the single-file
-cross-model `(referenceTime, generatedAt)` index — with the same miss and error
-semantics. Grade entries against catalogue metadata with
-[`runFreshness`](/docs/briefing/derive/#judge-run-freshness).
+Four single-file loaders read the dataset root with the same `DocumentMiss` and
+`TransportHttpError` semantics (`LoadCatalogueOptions`: `{ fetch, baseUrl, signal? }`):
+
+- `loadRuns` fetches `runs.json` — the cross-model `(referenceTime, generatedAt)`
+  index. Grade entries against catalogue metadata with
+  [`runFreshness`](/docs/briefing/derive/#judge-run-freshness).
+- `loadModels` fetches `models.json` — model discovery and capabilities.
+- `loadSites` fetches `sites.json` — the catalogued launches.
+- `loadSiteContext` fetches `site-context.json` — measured per-site elevation,
+  terrain slope/aspect, relief percentiles, and land cover.
 
 ## Published path layout
 

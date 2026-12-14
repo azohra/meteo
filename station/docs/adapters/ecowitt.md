@@ -48,17 +48,18 @@ export const yard: StationConfigInput = {
 
 ## Capabilities
 
-`{ gustLull: true, temperature: true, conditions: true, history: false,
-battery: hasBattery }` (`live` and `recentSummaries` are undeclared and read
-as `false` per
+`{ gustLull: true, temperature: true, conditions: true, history: archive != null, battery: hasBattery }`
+(`live` and `recentSummaries` are undeclared and read as `false` per
 [evolution rules](/docs/station/wire-contract/#evolution-rules)).
 
 Ecowitt reports gusts without lulls, so `windLullMps` is always `null` while
 `gustLull` stays `true`. `conditions` includes humidity, dew point, pressure,
-rain, solar radiation, and UV. Because `real_time` returns only the latest
-report, `history` is `false`. `samplingWindowSeconds` is `null` (the cloud
-does not document its wind averaging window), and `recommendedPollSeconds` is
-60 to match the gateway upload interval. See
+rain, solar radiation, and UV. Attach a `StationArchive` (or feed gateway
+custom-server push webhooks through `parseEcowittPush` into an archive) for
+rolling feed history, or query Ecowitt's cloud archive directly via
+`loadEcowittHistory` and `parseEcowittHistory`. `samplingWindowSeconds` is
+`null` (the cloud does not document its wind averaging window), and
+`recommendedPollSeconds` is 60 to match the gateway upload interval. See
 [What your hardware shows](/docs/station/what-your-hardware-shows/) for how
 each flag affects rendered components.
 

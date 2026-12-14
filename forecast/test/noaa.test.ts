@@ -5,6 +5,7 @@ import { byteRange, decodeFieldValues, nearestGridpoint, parseFields } from "@az
 import {
   fetchIndex,
   fetchRecord,
+  fetchRecordBatch,
   resetGridPointsCache,
   sampleSites,
   sampleSitesUv,
@@ -470,5 +471,56 @@ describe("fetchRecord retry manners", () => {
     await expect(
       fetchRecord("https://bucket/file", record, { fetch: wire.fetch, sleep: noSleep }),
     ).rejects.toThrow(/200 to a Range request/);
+  });
+});
+
+describe("fetchRecordBatch coalescing and retry manners", () => {
+  const first = {
+    variable: "HGT",
+    level: "850 mb",
+    forecast: "24 hour fcst",
+    offset: 100,
+    length: 5,
+  };
+  const second = {
+    variable: "TMP",
+    level: "850 mb",
+    forecast: "24 hour fcst",
+    offset: 105,
+    length: 4,
+  };
+  const distant = {
+    variable: "VVEL",
+    level: "850 mb",
+    forecast: "24 hour fcst",
+    offset: 10_000,
+    length: 3,
+  };
+
+  it("coalesces contiguous records into one 206 GET and slices each record back out", async () => {
+    const wire = stubFetch([
+      { status: 206, body: "AAAAABBBB" },
+      { status: 503 },
+      { status: 206, body: "CCC" },
+    ]);
+    const stats = new DownloadCounters();
+
+    const batch = await fetchRecordBatch("https://bucket/file", [first, second, distant], {
+      fetch: wire.fetch,
+      stats,
+      sleep: noSleep,
+      maxGapBytes: 0,
+      concurrency: 1,
+    });
+
+    expect(wire.requests).toHaveLength(3);
+    expect(wire.requests[0]!.init?.headers).toMatchObject({ Range: "bytes=100-108" });
+    expect(wire.requests[1]!.init?.headers).toMatchObject({ Range: "bytes=10000-10002" });
+    expect(new TextDecoder().decode(batch.get(first)!)).toBe("AAAAA");
+    expect(new TextDecoder().decode(batch.get(second)!)).toBe("BBBB");
+    expect(new TextDecoder().decode(batch.get(distant)!)).toBe("CCC");
+    expect(stats.requests).toBe(3);
+    expect(stats.retries).toBe(1);
+    expect(stats.responseBytes).toBe(12);
   });
 });

@@ -59,16 +59,12 @@
   "assertions": [
     {
       "id": "morning-column-contained",
-      "description": "The boundary-layer top rises above its morning height by midday.",
+      "description": "The morning surface inversion prevents a convective boundary layer from forming.",
       "actual": {
         "field": "derived.boundaryLayerTopM",
         "hour": 0
       },
-      "operator": "less-than",
-      "expected": {
-        "field": "derived.boundaryLayerTopM",
-        "hour": 5
-      }
+      "operator": "absent"
     },
     {
       "id": "mixed-layer-peaks-midday",

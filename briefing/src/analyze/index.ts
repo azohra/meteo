@@ -12,11 +12,14 @@ export {
   type DataCaveatsFinding,
   type EnsembleMembershipFinding,
   type FindingKind,
+  type LaunchWindAlignment,
+  type LaunchWindowFinding,
   type LiftCeilingFinding,
   type LocalDayKey,
   type PercentileCrossingFinding,
   type PercentileToken,
   type QuietDayFinding,
+  type RidgeWindowFinding,
   type SmokeImpactFinding,
   type SmokeImpactJoinedFinding,
   type SmokeImpactProfileFinding,
@@ -29,7 +32,13 @@ export {
   type ForecastFinding,
   type WindSummaryFinding,
 } from "./vocabulary.js";
-export { analyzeForecast, resolveAnalyzeThresholds } from "./findings.js";
+export {
+  analyzeForecast,
+  findingsByKind,
+  findingsByKindForDay,
+  findingsForDay,
+  resolveAnalyzeThresholds,
+} from "./findings.js";
 export { windowTouchedDays } from "./kinds/thermal-window.js";
 export {
   ANALYSIS_FRAME_VERSION,

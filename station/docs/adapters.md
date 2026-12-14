@@ -13,15 +13,17 @@ them into SI wire fields.
 
 ## The shipped adapters
 
-Four vendor adapters are built in. Each reference page covers its
-vendor-specific fields, capabilities, endpoints, and validation rules:
+Seven vendor adapters are built in:
 
-| Vendor | Hardware |
-|---|---|
-| [WindNerd](/docs/station/adapters/windnerd/) | windnerd.net wind stations |
-| [Tempest](/docs/station/adapters/tempest/) | WeatherFlow Tempest |
-| [Campbell](/docs/station/adapters/campbell/) | Campbell Scientific loggers |
-| [Ecowitt](/docs/station/adapters/ecowitt/) | Ecowitt arrays behind a gateway (WS90 Wittboy and siblings) |
+| Vendor | Hardware / feed | Key config fields |
+|---|---|---|
+| [WindNerd](/docs/station/adapters/windnerd/) | windnerd.net wind stations (with history, live stream, and climatology) | `stationKey`, `locationId` |
+| [Tempest](/docs/station/adapters/tempest/) | WeatherFlow Tempest (REST current, device history, and 3 s Rapid Wind live WebSocket) | `stationId`, `token`, optional `deviceId` |
+| [Campbell](/docs/station/adapters/campbell/) | Campbell Scientific loggers (configurable table and field contracts) | `baseUrl`, `source`, `timeZone`, optional `fields` |
+| [Ecowitt](/docs/station/adapters/ecowitt/) | Ecowitt arrays behind a gateway (cloud real-time, cloud history, and gateway push parsing) | `applicationKey`, `apiKey`, `mac`, `elevationM` |
+| `holfuy` | Holfuy telemetry stations (`loadHolfuyStation`, `parseHolfuyLive`) | `stationId`, `password` |
+| `openwindmap` | OpenWindMap / Pioupiou stations (`loadOpenWindMapStation`, `loadOpenWindMapHistory`) | `stationId`, optional `hasPressure` |
+| `metar` | Aviation Weather Center METAR observations (`loadMetarStation`, `loadMetarHistory`) | `icao` (4-character airport code) |
 
 [What your hardware shows](/docs/station/what-your-hardware-shows/) maps each
 vendor's capability flags to the UI components they enable.
@@ -41,6 +43,7 @@ rendering):
 | `elevationM` | number, optional | Sensor elevation in metres (required by vendors that reduce station pressure to sea level). |
 | `timeZone` | IANA zone, optional | Display time zone (required by Campbell for naive local timestamps). |
 | `pageUrl` | http(s) URL, optional | Station page link (overrides a vendor default when one exists). |
+| `archive` | `StationArchive`, optional | Pluggable persistence (`append`, `readRange`, optional `readAll`) giving polling or push-only stations rolling history, `/history`, and `/climatology`. `@azohra/meteo.station/server` exports `memoryStationArchive`, `serializeArchiveJsonl`, `parseArchiveJsonl`, `readingToArchiveSample`, and `buildArchiveClimatology`. |
 
 ## Custom adapters
 

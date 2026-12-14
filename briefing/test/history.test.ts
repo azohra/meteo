@@ -1,11 +1,16 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
+  appendHistory,
+  appendHistoryLines,
+  indexPath,
   loadHistory,
   loadForecastHistory,
   loadSmokeHistory,
+  monthIndex,
   parseHistoryIndexJson,
   splitHistoryArchive,
   type HistoryFetch,
@@ -572,5 +577,128 @@ describe("loadHistory", () => {
       }),
     );
     expect(loaded.runs.map((run) => run.run.referenceTime)).toEqual(["2026-08-10T12:00:00Z"]);
+  });
+
+  it("rejects a member whose RFC 1952 CRC32 trailer has a bit flip", () => {
+    const corrupted = new Uint8Array(RAQDPS_ARCHIVE);
+    const members = splitHistoryArchive(RAQDPS_ARCHIVE);
+    expect(members).not.toBeNull();
+    // Flip a bit in the first member's CRC32 trailer (bytes [memberEnd - 8, memberEnd - 4)).
+    const crcByteIndex = members![0]!.byteOffset + members![0]!.byteLength - 6;
+    corrupted[crcByteIndex] ^= 0x01;
+    expect(splitHistoryArchive(corrupted)).toBeNull();
+  });
+
+  it("updates sidecar index incrementally in O(1) matching full rebuild byte-for-byte, and falls back when out of sync", () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefing-history-inc-"));
+    try {
+      const emptySeed = () => new Uint8Array(0);
+      const runs = ["2026-08-08T00:00:00Z", "2026-08-08T06:00:00Z", "2026-08-08T12:00:00Z"];
+      for (const referenceTime of runs) {
+        appendHistory(
+          {
+            schemaVersion: 2,
+            model: "hrdps-continental",
+            run: { referenceTime, generatedAt: referenceTime },
+            site: { id: "dundee" },
+          },
+          dir,
+          emptySeed,
+        );
+      }
+
+      const archiveFile = join(dir, "dundee", "2026-08.jsonl.gz");
+      const sidecarFile = indexPath(archiveFile);
+      const incrementalJson = readFileSync(sidecarFile, "utf-8");
+      const rebuilt = `${JSON.stringify(monthIndex(readFileSync(archiveFile), "2026-08.jsonl.gz"), null, 2)}\n`;
+      expect(incrementalJson).toBe(rebuilt);
+
+      // Verify O(1) path skips decompressing prior archive bytes: replace prior bytes with
+      // non-gzip padding of the exact same length, then append one more member.
+      const originalBytes = readFileSync(archiveFile);
+      writeFileSync(archiveFile, Buffer.alloc(originalBytes.length, 0x55));
+      appendHistory(
+        {
+          schemaVersion: 2,
+          model: "hrdps-continental",
+          run: { referenceTime: "2026-08-08T18:00:00Z", generatedAt: "2026-08-08T18:30:00Z" },
+          site: { id: "dundee" },
+        },
+        dir,
+        emptySeed,
+      );
+      const afterO1 = JSON.parse(readFileSync(sidecarFile, "utf-8")) as {
+        archiveLength: number;
+        members: Array<{ referenceTime?: string }>;
+      };
+      expect(afterO1.members).toHaveLength(4);
+      expect(afterO1.members[3]!.referenceTime).toBe("2026-08-08T18:00:00Z");
+
+      // Verify fallback rebuild when sidecar is deleted on a valid archive (also tests appendHistoryLines).
+      const linesDir = mkdtempSync(join(tmpdir(), "briefing-history-lines-"));
+      try {
+        appendHistoryLines(
+          "goes18-aod",
+          "erie",
+          "2026-08",
+          [
+            { observedAt: "2026-08-08T15:00:00Z", aot: 0.2 },
+            { observedAt: "2026-08-08T15:10:00Z", aot: 0.22 },
+          ],
+          linesDir,
+          emptySeed,
+        );
+        const obsArchive = join(linesDir, "erie", "2026-08.jsonl.gz");
+        const obsIndex = indexPath(obsArchive);
+        unlinkSync(obsIndex);
+        appendHistoryLines(
+          "goes18-aod",
+          "erie",
+          "2026-08",
+          [{ observedAt: "2026-08-08T15:20:00Z", aot: 0.25 }],
+          linesDir,
+          emptySeed,
+        );
+        const rebuiltObs = `${JSON.stringify(monthIndex(readFileSync(obsArchive), "2026-08.jsonl.gz"), null, 2)}\n`;
+        expect(readFileSync(obsIndex, "utf-8")).toBe(rebuiltObs);
+      } finally {
+        rmSync(linesDir, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fetches multiple months concurrently with bounded concurrency while preserving chronological order", async () => {
+    const months = ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09"];
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const fetch: HistoryFetch = async (url) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inFlight -= 1;
+      if (url.endsWith("2026-08.jsonl.gz")) {
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => RAQDPS_ARCHIVE.slice().buffer as ArrayBuffer,
+        };
+      }
+      return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+    };
+    const loaded = hit(
+      await loadSmokeHistory({
+        fetch,
+        baseUrl: BASE,
+        modelSlug: "raqdps",
+        siteSlug: "erie",
+        months,
+        concurrency: 2,
+      }),
+    );
+    expect(peakInFlight).toBe(2);
+    expect(loaded.runs).toHaveLength(2);
+    expect(Object.keys(loaded.misses)).toEqual(["2026-05", "2026-06", "2026-07", "2026-09"]);
   });
 });

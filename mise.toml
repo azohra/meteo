@@ -371,6 +371,7 @@ depends = ["build"]
 run = "node internal/scenarios.mjs check"
 sources = [
   "internal/scenarios.mjs",
+  "internal/scenario-generator/**",
   "internal/lib/**",
   "scenarios/**",
   "package.json",

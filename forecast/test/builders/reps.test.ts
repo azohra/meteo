@@ -710,7 +710,7 @@ const E2E_HEIGHTS: Record<number, number> = {
   500: 5700.0,
 };
 const E2E_TEMPS_K: Record<number, number> = {
-  1000: 292.65,
+  1000: 292.15,
   925: 286.15,
   850: 279.15,
   700: 265.15,
@@ -1010,6 +1010,22 @@ describe("buildReps", () => {
 
     expect(built).toBe(false);
     expect(lines).toEqual(["REPS run 2026-08-07T00:00:00Z is already published."]);
+  });
+
+  it("rejects pinned reference times that are not a REPS cycle", async () => {
+    scratch = mkdtempSync(join(tmpdir(), "reps-test-"));
+    const sitesPath = join(scratch, "sites.json");
+    writeFileSync(sitesPath, JSON.stringify({ schemaVersion: 2, sites: [SITE] }));
+    await expect(buildReps({ sitesPath, referenceTime: "2026-08-07T03:00:00Z" })).rejects.toThrow(
+      /not a REPS cycle/,
+    );
+    await expect(buildReps({ sitesPath, referenceTime: "20260807T00Z" })).rejects.toThrow(
+      /not a REPS cycle stamp/,
+    );
+  });
+
+  it("enforces the regional maxNearestKm domain guard", () => {
+    expect(REPS.maxNearestKm).toBe(25.0);
   });
 });
 

@@ -31,8 +31,8 @@ clock rules, backoff, and structured errors). Each hook accepts the handler's
   `{ station, samples, status, servedAt, receivedAtMs, error }`. Subscribes to
   `${base}/live` via
   [the live store](/docs/station/client-data/#the-live-store). Use only for
-  stations declaring `live` (today WindNerd); unsupported stations return 404
-  and remain in `backoff`.
+  stations declaring `live` (WindNerd and Tempest with `deviceId`); unsupported
+  stations return 404 and remain in `backoff`.
 - **`useStationClimatology(base, stationId)`** → fetches and caches the
   [climatology cube](/docs/station/climatology/).
 

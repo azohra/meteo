@@ -306,6 +306,58 @@ it("buildProfiles publishes omega and tolerates its absence", async () => {
   }
 });
 
+it("memoizes companion windowed records and dispatches coalesced per-file batches", async () => {
+  const batchCalls: Array<{ url: string; count: number; maxGapBytes?: number }> = [];
+  const sampledCounts = new Map<string, number>();
+  const wire: NoaaWire = {
+    fetchIndex: async (url) => {
+      const forecastHour = Number.parseInt(/f(\d{3})\.idx$/.exec(url)![1]!, 10);
+      return fakeIndex(forecastHour);
+    },
+    fetchRecord: async () => {
+      throw new Error("expected fetchRecordBatch to handle every planned record");
+    },
+    fetchRecordBatch: async (url, records, options) => {
+      batchCalls.push({ url, count: records.length, maxGapBytes: options?.maxGapBytes });
+      return new Map(records.map((record) => [record, record]));
+    },
+    sampleSites: (record, sites) => {
+      const { variable, level, forecast } = record as IdxRecord;
+      const key = `${variable}:${level}:${forecast}`;
+      sampledCounts.set(key, (sampledCounts.get(key) ?? 0) + 1);
+      const samples: Record<string, GridPointValue> = {};
+      for (const site of sites) {
+        samples[site.slug] = {
+          value: fakeValue(variable, level, forecast),
+          latitude: site.latitude,
+          longitude: site.longitude,
+          distanceKm: 0.0,
+        };
+      }
+      return samples;
+    },
+  };
+
+  const result = await buildProfiles(
+    GFS,
+    { date: "20260807", hour: "12" },
+    "2026-08-07T12:00:00Z",
+    [SITE as never],
+    new DownloadCounters(),
+    { maxSteps: 2, wire },
+  );
+
+  expect(result.forecastHours).toBe(2);
+  // One coalesced batch call per file (f003 and f006), never one per record.
+  expect(batchCalls).toHaveLength(2);
+  expect(batchCalls.every((call) => call.count > 10)).toBe(true);
+  // Companion windowed records in f003 (read by both f003 and f006) are
+  // fetched and sampled exactly once.
+  expect(sampledCounts.get("SHTFL:surface:0-3 hour ave fcst")).toBe(1);
+  expect(sampledCounts.get("LHTFL:surface:0-3 hour ave fcst")).toBe(1);
+  expect(sampledCounts.get("APCP:surface:0-3 hour acc fcst")).toBe(1);
+});
+
 it("the fetch pool cap and domain guard hold their catalogued values", () => {
   expect(GFS.fetchConcurrency).toBe(10);
   expect(GFS.maxNearestKm).toBe(30.0);

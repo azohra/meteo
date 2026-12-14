@@ -4,8 +4,12 @@ A GRIB2 decoder in pure TypeScript. It exists because the forecast engine
 needs grid template 3.1 (rotated latitude-longitude, used by every ECCC
 HRDPS, RDPS, REPS, and RAQDPS field) and multi-field messages (NCEP's paired
 U/V submessages), and no maintained JavaScript decoder handles either. The
-core does no I/O and runs in the browser. JPEG 2000 decoding and the worker
-pool are in the Node-only `@azohra/meteo.grib/j2k-node` subpath.
+core does no I/O and runs in the browser, including streaming sampled DRT 5.3
+unpacking, bitmapped JPEG 2000 region decode, browser-safe pure-TypeScript J2K
+sampling (`createPureJ2kDecoder` and `createPureJ2kSampledDecoder`), and `.idx`
+batch range coalescing (`coalesceRecords`, `fetchRecordBatch`). The Node
+worker pool and optional `@cornerstonejs/codec-openjpeg` WASM codec live in
+`@azohra/meteo.grib/j2k-node`.
 
 ```sh
 pnpm add @azohra/meteo.grib

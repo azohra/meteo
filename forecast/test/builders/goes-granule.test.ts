@@ -1,13 +1,25 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import h5wasm from "h5wasm/node";
 import { describe, expect, it, vi } from "vitest";
 import {
   PRODUCTS,
+  sampleGranule,
   sampleSites,
   type GoesSite,
   type Product,
   type SiteIndices,
 } from "../../src/builders/goes.js";
-import { hasHdf5Signature, openGranule, type Granule } from "../../src/builders/granule.js";
+import {
+  hasHdf5Signature,
+  openGranule,
+  openRangedGranule,
+  type Granule,
+  type RangeReader,
+} from "../../src/builders/granule.js";
+import { DownloadCounters, type TransportFetch } from "../../src/providers/transport.js";
+import { noSleep } from "../helpers/wire.js";
 
 // Mirrors netcdf4_reference.PIXELS — asserted against the reference's
 // per-pixel DQF report below, so the two tables cannot drift apart
@@ -199,5 +211,200 @@ describe("granule surface errors", () => {
     await withGranule((granule) => {
       expect(() => granule.variable("AOD").attribute("nope")).toThrow(/AOD has no attribute nope/);
     });
+  });
+});
+
+function rangeServingFetch(
+  fileBytes: Uint8Array,
+  { honorRange = true }: { honorRange?: boolean } = {},
+): { fetch: TransportFetch; ranges: string[] } {
+  const ranges: string[] = [];
+  const fetch: TransportFetch = async (_url, init) => {
+    const rangeHeader = init?.headers?.["range"];
+    if (honorRange && rangeHeader !== undefined) {
+      ranges.push(rangeHeader);
+      const match = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader);
+      if (match === null) {
+        throw new Error(`unexpected Range header: ${rangeHeader}`);
+      }
+      const start = Number.parseInt(match[1]!, 10);
+      const end = Math.min(Number.parseInt(match[2]!, 10), fileBytes.byteLength - 1);
+      const slice = fileBytes.slice(start, end + 1);
+      return {
+        status: 206,
+        headers: new Headers({
+          "content-range": `bytes ${start}-${end}/${fileBytes.byteLength}`,
+        }),
+        arrayBuffer: async () => slice.buffer as ArrayBuffer,
+      };
+    }
+    ranges.push("FULL");
+    const copy = fileBytes.slice();
+    return {
+      status: 200,
+      headers: new Headers(),
+      arrayBuffer: async () => copy.buffer as ArrayBuffer,
+    };
+  };
+  return { fetch, ranges };
+}
+
+function bytesRangeReader(fileBytes: Uint8Array): RangeReader {
+  return async (start, endInclusive) => {
+    const end = Math.min(endInclusive, fileBytes.byteLength - 1);
+    return {
+      bytes: fileBytes.subarray(start, end + 1),
+      totalSize: fileBytes.byteLength,
+      fullFile: false,
+    };
+  };
+}
+
+describe("HTTP byte-range HDF5 chunk reader", () => {
+  it("matches netCDF4 bit-for-bit on synthetic-abi.nc while transferring only touched chunks", async () => {
+    const product = PRODUCTS["goes18-aod"];
+    const expected = expectedSamples(product.maxQuality);
+    const wire = rangeServingFetch(GRANULE_BYTES);
+    const stats = new DownloadCounters();
+
+    const { samples } = await sampleGranule(
+      "https://noaa-goes18.s3.amazonaws.com/synthetic-abi.nc",
+      product,
+      SITES,
+      INDICES,
+      stats,
+      { fetch: wire.fetch, sleep: noSleep },
+    );
+
+    expect(Object.keys(samples).sort()).toEqual(Object.keys(expected).sort());
+    for (const [slug, sample] of Object.entries(expected)) {
+      expect(samples[slug].value).toBe(sample.value);
+      expect(samples[slug].quality).toBe(sample.quality);
+    }
+    // Only the header prefix + DQF B-tree + chunk 0 of AOD & DQF were fetched —
+    // well under 25% of the 616 KB file.
+    expect(wire.ranges.every((range) => range.startsWith("bytes="))).toBe(true);
+    expect(stats.responseBytes).toBeLessThan(GRANULE_BYTES.byteLength * 0.25);
+  });
+
+  it("reads pixels from deep row chunks bit-identically to h5wasm", async () => {
+    const deepCoords: SiteIndices = {
+      row300: [300, 123],
+      row450: [450, 411],
+      edge: [511, 511],
+    };
+    const deepSites: GoesSite[] = Object.keys(deepCoords).map((slug) => ({
+      slug,
+      name: slug,
+      latitude: 0,
+      longitude: 0,
+    }));
+    const product = PRODUCTS["goes18-aod"];
+
+    const h5Result = await withGranule((granule) =>
+      sampleSites(granule, product, deepSites, deepCoords),
+    );
+    const wire = rangeServingFetch(GRANULE_BYTES);
+    const stats = new DownloadCounters();
+    const rangedResult = await sampleGranule(
+      "https://noaa-goes18.s3.amazonaws.com/synthetic-abi.nc",
+      product,
+      deepSites,
+      deepCoords,
+      stats,
+      { fetch: wire.fetch, sleep: noSleep },
+    );
+
+    expect(rangedResult.samples).toEqual(h5Result.samples);
+    for (const [slug, sample] of Object.entries(h5Result.samples)) {
+      expect(rangedResult.samples[slug]!.value).toBe(sample.value);
+      expect(rangedResult.samples[slug]!.quality).toBe(sample.quality);
+    }
+    expect(stats.responseBytes).toBeLessThan(GRANULE_BYTES.byteLength * 0.45);
+  });
+
+  it("matches h5wasm when the origin ignores Range and returns 200 full-file", async () => {
+    const product = PRODUCTS["goes18-aod"];
+    const expected = expectedSamples(product.maxQuality);
+    const wire = rangeServingFetch(GRANULE_BYTES, { honorRange: false });
+    const stats = new DownloadCounters();
+
+    const { samples } = await sampleGranule(
+      "https://noaa-goes18.s3.amazonaws.com/synthetic-abi.nc",
+      product,
+      SITES,
+      INDICES,
+      stats,
+      { fetch: wire.fetch, sleep: noSleep },
+    );
+
+    expect(samples).toEqual(expected);
+    // Single HTTP round-trip: never re-fetches after a 200 full-file reply.
+    expect(stats.requests).toBe(1);
+  });
+
+  it("reads 1-D x/y coordinate axes and projection attributes on a dense-group HDF5 granule", async () => {
+    await h5wasm.ready;
+    const tempDir = mkdtempSync(join(tmpdir(), "goes-dense-"));
+    try {
+      const path = join(tempDir, "dense.nc");
+      const file = new h5wasm.File(path, "w");
+      // Create > 10 datasets in the root group so libhdf5 switches root links
+      // from compact OHDR messages to dense FRHP + BTHD v2 B-tree storage.
+      for (let index = 0; index < 12; index += 1) {
+        file.create_dataset({
+          name: `pad_${index}`,
+          data: new Int16Array([index]),
+          shape: [1],
+        });
+      }
+      const proj = file.create_dataset({
+        name: "goes_imager_projection",
+        data: new Int32Array([0]),
+        shape: [1],
+      });
+      proj.create_attribute("perspective_point_height", 35786023.0, [], "<d");
+      proj.create_attribute("semi_major_axis", 6378137.0, [], "<d");
+      proj.create_attribute("semi_minor_axis", 6356752.31414, [], "<d");
+      proj.create_attribute("longitude_of_projection_origin", -137.0, [], "<d");
+      // Add > 10 attributes on goes_imager_projection to also exercise dense attributes.
+      for (let index = 0; index < 10; index += 1) {
+        proj.create_attribute(`extra_attr_${index}`, index, [], "<i");
+      }
+
+      const xAxis = new Int16Array([0, 1, 2, 3]);
+      const xDs = file.create_dataset({ name: "x", data: xAxis, shape: [4] });
+      xDs.create_attribute("scale_factor", 5.6e-5, [], "<f");
+      xDs.create_attribute("add_offset", -0.151844, [], "<f");
+
+      const yAxis = new Int16Array([0, 1, 2, 3]);
+      const yDs = file.create_dataset({ name: "y", data: yAxis, shape: [4] });
+      yDs.create_attribute("scale_factor", -5.6e-5, [], "<f");
+      yDs.create_attribute("add_offset", 0.151844, [], "<f");
+
+      file.close();
+      const bytes = new Uint8Array(readFileSync(path));
+
+      const opened = await openRangedGranule(bytesRangeReader(bytes));
+      expect(opened.granule).not.toBeNull();
+      expect(await opened.granule!.prepareNavigation()).toBe(true);
+
+      const h5 = await openGranule(bytes);
+      try {
+        expect(
+          opened.granule!.variable("goes_imager_projection").attribute("semi_major_axis"),
+        ).toBe(h5.variable("goes_imager_projection").attribute("semi_major_axis"));
+        expect(Array.from(opened.granule!.variable("x").values())).toEqual(
+          Array.from(h5.variable("x").values()),
+        );
+        expect(Array.from(opened.granule!.variable("y").values())).toEqual(
+          Array.from(h5.variable("y").values()),
+        );
+      } finally {
+        h5.close();
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });

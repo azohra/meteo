@@ -29,7 +29,7 @@ export function componentsToWind(
   };
 }
 
-/** Unit-vector circular mean of from-directions, weighting every direction equally; null on empty input. */
+/** Unit-vector circular mean of from-directions, weighting every direction equally; null on empty input or cancelling directions. */
 export function meanDirectionDeg(directionsDeg: ReadonlyArray<number>): number | null {
   if (directionsDeg.length === 0) return null;
   let sin = 0;
@@ -39,5 +39,6 @@ export function meanDirectionDeg(directionsDeg: ReadonlyArray<number>): number |
     sin += Math.sin(radians);
     cos += Math.cos(radians);
   }
+  if (!(Math.hypot(sin, cos) >= 1e-12 * directionsDeg.length)) return null;
   return normalizeDegrees(radiansToDegrees(Math.atan2(sin, cos)));
 }

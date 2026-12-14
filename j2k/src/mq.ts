@@ -17,12 +17,29 @@ const SWITCH = new Int32Array([
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ]);
 
+/** 94-state MQ probability tables indexed directly by `(stateIndex << 1) | mps`. */
+export const QE94 = new Int32Array(94);
+export const NMPS94 = new Int8Array(94);
+export const NLPS94 = new Int8Array(94);
+
+for (let i = 0; i < 47; i++) {
+  const qe = QE[i]!;
+  const nmps = NMPS[i]! << 1;
+  const nlps = NLPS[i]! << 1;
+  const sw = SWITCH[i]!;
+  QE94[i << 1] = qe;
+  QE94[(i << 1) | 1] = qe;
+  NMPS94[i << 1] = nmps;
+  NMPS94[(i << 1) | 1] = nmps | 1;
+  NLPS94[i << 1] = nlps | sw;
+  NLPS94[(i << 1) | 1] = nlps | (1 ^ sw);
+}
+
 export class MqDecoder {
   private readonly data: Uint8Array;
   private readonly end: number;
   private bp: number;
-  private chigh: number;
-  private clow: number;
+  private c: number;
   private ct = 0;
   private a: number;
 
@@ -30,11 +47,9 @@ export class MqDecoder {
     this.data = data;
     this.end = end;
     this.bp = start;
-    this.chigh = this.byteAt(start);
-    this.clow = 0;
+    this.c = this.byteAt(start) << 16;
     this.byteIn();
-    this.chigh = ((this.chigh << 7) & 0xffff) | ((this.clow >> 9) & 0x7f);
-    this.clow = (this.clow << 7) & 0xffff;
+    this.c <<= 7;
     this.ct -= 7;
     this.a = 0x8000;
   }
@@ -49,69 +64,76 @@ export class MqDecoder {
     let bp = this.bp;
     if (this.byteAt(bp) === 0xff) {
       if (this.byteAt(bp + 1) > 0x8f) {
-        this.clow += 0xff00;
+        this.c = (this.c + 0xff00) | 0;
         this.ct = 8;
       } else {
         bp++;
-        this.clow += this.byteAt(bp) << 9;
+        this.c = (this.c + (this.byteAt(bp) << 9)) | 0;
         this.ct = 7;
         this.bp = bp;
       }
     } else {
       bp++;
-      this.clow += this.byteAt(bp) << 8;
+      this.c = (this.c + (this.byteAt(bp) << 8)) | 0;
       this.ct = 8;
       this.bp = bp;
-    }
-    if (this.clow > 0xffff) {
-      this.chigh += this.clow >> 16;
-      this.clow &= 0xffff;
     }
   }
 
   decode(contexts: Int8Array, cx: number): number {
-    let index = contexts[cx]! >> 1;
-    let mps = contexts[cx]! & 1;
-    const qe = QE[index]!;
-    let d: number;
+    const st = contexts[cx]!;
+    const qe = QE94[st]!;
     let a = this.a - qe;
+    let c = this.c;
+    const ch = c >>> 16;
+    let d: number;
 
-    if (this.chigh < qe) {
-      if (a < qe) {
-        a = qe;
-        d = mps;
-        index = NMPS[index]!;
-      } else {
-        a = qe;
-        d = 1 ^ mps;
-        if (SWITCH[index] === 1) mps = d;
-        index = NLPS[index]!;
-      }
-    } else {
-      this.chigh -= qe;
+    if (ch >= qe) {
+      c = (c - (qe << 16)) | 0;
       if ((a & 0x8000) !== 0) {
         this.a = a;
-        return mps;
+        this.c = c;
+        return st & 1;
       }
       if (a < qe) {
-        d = 1 ^ mps;
-        if (SWITCH[index] === 1) mps = d;
-        index = NLPS[index]!;
+        d = (st & 1) ^ 1;
+        contexts[cx] = NLPS94[st]!;
       } else {
-        d = mps;
-        index = NMPS[index]!;
+        d = st & 1;
+        contexts[cx] = NMPS94[st]!;
       }
+    } else {
+      if (a < qe) {
+        d = st & 1;
+        contexts[cx] = NMPS94[st]!;
+      } else {
+        d = (st & 1) ^ 1;
+        contexts[cx] = NLPS94[st]!;
+      }
+      a = qe;
     }
-    do {
-      if (this.ct === 0) this.byteIn();
-      a <<= 1;
-      this.chigh = ((this.chigh << 1) & 0xffff) | ((this.clow >> 15) & 1);
-      this.clow = (this.clow << 1) & 0xffff;
-      this.ct--;
-    } while ((a & 0x8000) === 0);
-    this.a = a;
 
-    contexts[cx] = (index << 1) | mps;
+    let n = Math.clz32(a) - 16;
+    let ct = this.ct;
+    if (n <= ct) {
+      this.a = a << n;
+      this.c = c << n;
+      this.ct = ct - n;
+    } else {
+      this.c = c;
+      do {
+        if (ct > 0) {
+          a <<= ct;
+          this.c <<= ct;
+          n -= ct;
+        }
+        this.byteIn();
+        ct = this.ct;
+      } while (n > ct);
+      this.a = a << n;
+      this.c <<= n;
+      this.ct = ct - n;
+    }
     return d;
   }
 }

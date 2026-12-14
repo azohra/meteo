@@ -4,7 +4,7 @@ import { defineConfig } from "tsdown";
    open a window where a concurrently-running sibling resolves a
    half-deleted dist. */
 export default defineConfig({
-  entry: ["src/index.ts"],
+  entry: ["src/index.ts", "src/schema-entry.ts"],
   unbundle: true,
   clean: false,
   fixedExtension: false,

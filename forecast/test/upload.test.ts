@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PublisherConfigurationError } from "../src/config.js";
-import { openMonths, publishModel, publishModels, publishPlan } from "../src/upload.js";
+import {
+  openMonths,
+  publishModel,
+  publishModels,
+  publishPlan,
+  UPLOAD_CONCURRENCY,
+} from "../src/upload.js";
 import type { TransportFetch, TransportInit } from "../src/providers/transport.js";
 import { noSleep, useCleanWireEnv } from "./helpers/wire.js";
 
@@ -70,38 +76,87 @@ interface SeenRequest {
    canary refuses. */
 function s3Wire({
   manifestGet = { status: 404, body: xmlError("NoSuchKey") },
+  initialObjects = {},
   putStatus = 200,
   putBody = "",
   readBack = "stored",
+  onPut,
 }: {
   manifestGet?: { status: number; body: string };
+  initialObjects?: Record<string, { body: string; etag: string }>;
   putStatus?: number;
   putBody?: string;
   readBack?: "stored" | "garbage";
-} = {}): { fetch: TransportFetch; seen: SeenRequest[] } {
+  onPut?: (
+    path: string,
+    headers: Record<string, string>,
+    stored: Map<string, { bytes: Uint8Array; etag: string }>,
+  ) => { status: number; body?: string } | void | Promise<{ status: number; body?: string } | void>;
+} = {}): {
+  fetch: TransportFetch;
+  seen: SeenRequest[];
+  stored: Map<string, { bytes: Uint8Array; etag: string }>;
+} {
   const seen: SeenRequest[] = [];
-  const stored = new Map<string, Uint8Array>();
+  const stored = new Map<string, { bytes: Uint8Array; etag: string }>(
+    Object.entries(initialObjects).map(([path, entry]) => [
+      path,
+      { bytes: new TextEncoder().encode(entry.body), etag: entry.etag },
+    ]),
+  );
+  let version = 1;
   const fetch: TransportFetch = async (url: string, init?: TransportInit) => {
     const method = init?.method ?? "GET";
     const path = decodeURIComponent(new URL(url).pathname);
-    seen.push({ method, path, headers: init?.headers ?? {} });
+    const headers = init?.headers ?? {};
+    seen.push({ method, path, headers });
     if (method === "PUT") {
+      const override = await onPut?.(path, headers, stored);
+      if (override !== undefined) {
+        const bytes = new TextEncoder().encode(override.body ?? "");
+        return {
+          status: override.status,
+          headers: new Headers(),
+          arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
+        };
+      }
+      const existing = stored.get(path);
+      const ifMatch = headers["if-match"];
+      const ifNoneMatch = headers["if-none-match"];
+      if (ifMatch !== undefined && existing?.etag !== ifMatch) {
+        const bytes = new TextEncoder().encode(xmlError("PreconditionFailed"));
+        return {
+          status: 412,
+          headers: new Headers(),
+          arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
+        };
+      }
+      if (ifNoneMatch === "*" && existing !== undefined) {
+        const bytes = new TextEncoder().encode(xmlError("PreconditionFailed"));
+        return {
+          status: 412,
+          headers: new Headers(),
+          arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
+        };
+      }
+      let nextEtag: string | null = null;
       if (putStatus === 200 && init?.body !== undefined && typeof init.body !== "string") {
-        stored.set(path, new Uint8Array(init.body));
+        nextEtag = `"v${version++}"`;
+        stored.set(path, { bytes: new Uint8Array(init.body), etag: nextEtag });
       }
       const bytes = new TextEncoder().encode(putBody);
       return {
         status: putStatus,
-        headers: new Headers(),
+        headers: new Headers(nextEtag === null ? {} : { etag: nextEtag }),
         arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
       };
     }
     const object = stored.get(path);
     if (object !== undefined) {
-      const bytes = readBack === "stored" ? object : new TextEncoder().encode("{ corrupt");
+      const bytes = readBack === "stored" ? object.bytes : new TextEncoder().encode("{ corrupt");
       return {
         status: 200,
-        headers: new Headers(),
+        headers: new Headers({ etag: object.etag }),
         arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
       };
     }
@@ -112,7 +167,7 @@ function s3Wire({
       arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
     };
   };
-  return { fetch, seen };
+  return { fetch, seen, stored };
 }
 
 describe("openMonths", () => {
@@ -201,21 +256,38 @@ describe("publishModel", () => {
     });
     expect(result).toEqual({ verdict: "published", objects: 7 });
     const puts = wire.seen.filter((request) => request.method === "PUT");
-    expect(puts.map((request) => request.path)).toEqual([
-      `/${BUCKET}/gfs/history/dundee/2026-08.jsonl.gz`,
-      `/${BUCKET}/gfs/history/dundee/2026-08.index.json`,
-      `/${BUCKET}/gfs/history/dundee/2026-06.jsonl.gz`,
-      `/${BUCKET}/gfs/history/dundee/2026-06.index.json`,
-      `/${BUCKET}/gfs/sites/dundee.json`,
-      `/${BUCKET}/gfs/manifest.json`,
-      `/${BUCKET}/runs.json`,
-    ]);
-    expect(puts[0].headers["cache-control"]).toBe("public, max-age=300");
-    expect(puts[2].headers["cache-control"]).toBe("public, max-age=31536000, immutable");
-    expect(puts[0].headers["content-type"]).toBe("application/gzip");
-    expect(puts[6].headers["content-type"]).toBe("application/json");
+    expect(puts).toHaveLength(7);
+    expect(
+      puts
+        .slice(0, 5)
+        .map((request) => request.path)
+        .sort(),
+    ).toEqual(
+      [
+        `/${BUCKET}/gfs/history/dundee/2026-08.jsonl.gz`,
+        `/${BUCKET}/gfs/history/dundee/2026-08.index.json`,
+        `/${BUCKET}/gfs/history/dundee/2026-06.jsonl.gz`,
+        `/${BUCKET}/gfs/history/dundee/2026-06.index.json`,
+        `/${BUCKET}/gfs/sites/dundee.json`,
+      ].sort(),
+    );
+    expect(puts[5].path).toBe(`/${BUCKET}/gfs/manifest.json`);
+    expect(puts[6].path).toBe(`/${BUCKET}/runs.json`);
+    const putByPath = new Map(puts.map((request) => [request.path, request]));
+    expect(
+      putByPath.get(`/${BUCKET}/gfs/history/dundee/2026-08.jsonl.gz`)?.headers["cache-control"],
+    ).toBe("public, max-age=300");
+    expect(
+      putByPath.get(`/${BUCKET}/gfs/history/dundee/2026-06.jsonl.gz`)?.headers["cache-control"],
+    ).toBe("public, max-age=31536000, immutable");
+    expect(
+      putByPath.get(`/${BUCKET}/gfs/history/dundee/2026-08.jsonl.gz`)?.headers["content-type"],
+    ).toBe("application/gzip");
+    expect(putByPath.get(`/${BUCKET}/runs.json`)?.headers["content-type"]).toBe("application/json");
     // The freshness read precedes the first PUT.
     expect(wire.seen[0]).toMatchObject({ method: "GET", path: `/${BUCKET}/gfs/manifest.json` });
+    // Cold-start runs.json PUT guards creation with If-None-Match: *.
+    expect(puts[6].headers["if-none-match"]).toBe("*");
     // The read-back canary re-fetches the manifest after its PUT: the
     // publication parsed with the reader's guard the moment it landed.
     const manifestPutAt = wire.seen.findIndex(
@@ -228,6 +300,153 @@ describe("publishModel", () => {
         request.path === `/${BUCKET}/gfs/manifest.json`,
     );
     expect(canaryAt).toBeGreaterThan(manifestPutAt);
+  });
+
+  it("uploads non-manifest objects concurrently (bounded) and strictly before manifest.json", async () => {
+    s3Env();
+    const root = scratchTree("gfs");
+    // Add 10 more site files so data uploads exceed UPLOAD_CONCURRENCY.
+    const sitesDir = join(root, "gfs", "sites");
+    for (let index = 0; index < 10; index += 1) {
+      writeFileSync(join(sitesDir, `site-${index}.json`), `{"site":"site-${index}"}`);
+    }
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let dataCompletedBeforeManifest = 0;
+    let dataCompleted = 0;
+    const wire = s3Wire({
+      onPut: async (path) => {
+        if (path.endsWith("/manifest.json")) {
+          expect(inFlight).toBe(0);
+          dataCompletedBeforeManifest = dataCompleted;
+          return;
+        }
+        if (path.endsWith("/runs.json")) return;
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight -= 1;
+        dataCompleted += 1;
+      },
+    });
+
+    const result = await publishModel("gfs", {
+      dataRoot: root,
+      now: NOW,
+      fetch: wire.fetch,
+      sleep: noSleep,
+    });
+
+    expect(result).toEqual({ verdict: "published", objects: 17 });
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(peakInFlight).toBeLessThanOrEqual(UPLOAD_CONCURRENCY);
+    expect(dataCompletedBeforeManifest).toBe(15);
+  });
+
+  it("merges runs.json under ETag If-Match, retrying 412 conflicts without clobbering sibling models", async () => {
+    s3Env();
+    const root = scratchTree("gfs");
+    let runsPutAttempts = 0;
+    const wire = s3Wire({
+      initialObjects: {
+        [`/${BUCKET}/runs.json`]: {
+          etag: '"etag-1"',
+          body: JSON.stringify({
+            schemaVersion: 1,
+            runs: {
+              "hrrr-conus": {
+                referenceTime: "2026-08-16T05:00:00Z",
+                generatedAt: "2026-08-16T06:00:00Z",
+              },
+            },
+          }),
+        },
+      },
+      onPut: (path, _headers, stored) => {
+        if (path !== `/${BUCKET}/runs.json`) return;
+        runsPutAttempts += 1;
+        if (runsPutAttempts === 1) {
+          // Simulate a concurrent provider lane landing rdps right before our first PUT.
+          stored.set(path, {
+            etag: '"etag-2"',
+            bytes: new TextEncoder().encode(
+              JSON.stringify({
+                schemaVersion: 1,
+                runs: {
+                  "hrrr-conus": {
+                    referenceTime: "2026-08-16T05:00:00Z",
+                    generatedAt: "2026-08-16T06:00:00Z",
+                  },
+                  rdps: {
+                    referenceTime: "2026-08-16T06:00:00Z",
+                    generatedAt: "2026-08-16T08:30:00Z",
+                  },
+                },
+              }),
+            ),
+          });
+        }
+      },
+    });
+
+    const result = await publishModel("gfs", {
+      dataRoot: root,
+      now: NOW,
+      fetch: wire.fetch,
+      sleep: noSleep,
+    });
+    expect(result).toEqual({ verdict: "published", objects: 7 });
+
+    const runsPuts = wire.seen.filter(
+      (request) => request.method === "PUT" && request.path === `/${BUCKET}/runs.json`,
+    );
+    expect(runsPuts).toHaveLength(2);
+    expect(runsPuts[0].headers["if-match"]).toBe('"etag-1"');
+    expect(runsPuts[1].headers["if-match"]).toBe('"etag-2"');
+
+    const finalRuns = JSON.parse(
+      new TextDecoder().decode(wire.stored.get(`/${BUCKET}/runs.json`)!.bytes),
+    ) as { runs: Record<string, { referenceTime: string; generatedAt: string }> };
+    expect(finalRuns.runs).toEqual({
+      "hrrr-conus": {
+        referenceTime: "2026-08-16T05:00:00Z",
+        generatedAt: "2026-08-16T06:00:00Z",
+      },
+      rdps: {
+        referenceTime: "2026-08-16T06:00:00Z",
+        generatedAt: "2026-08-16T08:30:00Z",
+      },
+      gfs: {
+        referenceTime: "2026-08-16T06:00:00Z",
+        generatedAt: "2026-08-16T09:12:00Z",
+      },
+    });
+  });
+
+  it("fails loudly if runs.json exhausts 3 precondition retries", async () => {
+    s3Env();
+    const root = scratchTree("gfs");
+    const wire = s3Wire({
+      initialObjects: {
+        [`/${BUCKET}/runs.json`]: {
+          etag: '"etag-1"',
+          body: JSON.stringify({ schemaVersion: 1, runs: {} }),
+        },
+      },
+      onPut: (path) => {
+        if (path === `/${BUCKET}/runs.json`) {
+          return { status: 412, body: xmlError("PreconditionFailed") };
+        }
+      },
+    });
+
+    await expect(
+      publishModel("gfs", { dataRoot: root, now: NOW, fetch: wire.fetch, sleep: noSleep }),
+    ).rejects.toThrowError(/3 precondition retries/);
+    const runsPuts = wire.seen.filter(
+      (request) => request.method === "PUT" && request.path === `/${BUCKET}/runs.json`,
+    );
+    expect(runsPuts).toHaveLength(4);
   });
 
   it("a publication the reader's guard refuses fails read-back loudly", async () => {

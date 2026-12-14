@@ -2,7 +2,14 @@ import type { ForecastHour } from "../../contract.js";
 import { p50 } from "../../derive/ensemble.js";
 import { componentsToWind, windToComponents } from "../../derive/wind.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
-import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
+import {
+  climbBandLevels,
+  round2,
+  roundDirectionDeg,
+  type CitedInstant,
+  type Context,
+  type LocalDayKey,
+} from "./shared.js";
 
 /**
  * Surface wind speed and direction at thermal-window start, peak lift, and
@@ -48,9 +55,9 @@ export function findWindDirection(
   windows: ThermalWindowFinding[],
 ): WindDirectionFinding[] {
   if (!context.deterministic) return [];
-  const { profile, launchReferenceM, thresholds } = context;
+  const { launchReferenceM, thresholds, hourByValidAt } = context;
   const { directionFloorMps } = thresholds.windDirection;
-  const hourByValidAt = new Map(profile.hours.map((hour) => [hour.validAt, hour]));
+  const { bandMarginM } = thresholds.windSummary;
 
   const surfaceAt = (
     hour: ForecastHour,
@@ -62,7 +69,7 @@ export function findWindDirection(
   const sampleOf = (raw: { speedMps: number; directionDeg: number | null }) => ({
     directionDeg:
       raw.directionDeg !== null && raw.speedMps >= directionFloorMps
-        ? Math.round(raw.directionDeg)
+        ? roundDirectionDeg(raw.directionDeg)
         : null,
     speedMps: round2(raw.speedMps),
   });
@@ -89,7 +96,7 @@ export function findWindDirection(
       uSum += uMps;
       vSum += vMps;
       evidence.hours.push(hour.validAt);
-      evidence.surfaceDirectionDeg.push(Math.round(raw.directionDeg));
+      evidence.surfaceDirectionDeg.push(roundDirectionDeg(raw.directionDeg));
       evidence.surfaceSpeedMps.push(round2(raw.speedMps));
     }
     if (evidence.hours.length === 0) continue;
@@ -102,15 +109,11 @@ export function findWindDirection(
     let bandV = 0;
     let bandSamples = 0;
     for (const hour of hours) {
-      const top = p50(hour.derived.usableLiftTopM);
-      if (top === null) continue;
-      for (const level of hour.levels) {
-        const heightM = p50(level.heightM);
-        const speedMps = p50(level.windSpeedMps);
-        const directionDeg = p50(level.windDirectionDeg);
-        if (heightM === null || speedMps === null || directionDeg === null) continue;
-        if (heightM < launchReferenceM || heightM > top) continue;
-        const { uMps, vMps } = windToComponents(speedMps, directionDeg);
+      const levels = climbBandLevels(hour, launchReferenceM, bandMarginM);
+      if (levels === null) continue;
+      for (const level of levels) {
+        if (level.windDirectionDeg === null) continue;
+        const { uMps, vMps } = windToComponents(level.windSpeedMps, level.windDirectionDeg);
         bandU += uMps;
         bandV += vMps;
         bandSamples += 1;
@@ -136,7 +139,9 @@ export function findWindDirection(
           : null,
       surfaceVectorMean: {
         directionDeg:
-          surfaceMean.speedMps >= directionFloorMps ? Math.round(surfaceMean.directionDeg) : null,
+          surfaceMean.speedMps >= directionFloorMps
+            ? roundDirectionDeg(surfaceMean.directionDeg)
+            : null,
         speedMps: round2(surfaceMean.speedMps),
       },
       bandVectorMean:
@@ -144,7 +149,9 @@ export function findWindDirection(
           ? null
           : {
               directionDeg:
-                bandMean.speedMps >= directionFloorMps ? Math.round(bandMean.directionDeg) : null,
+                bandMean.speedMps >= directionFloorMps
+                  ? roundDirectionDeg(bandMean.directionDeg)
+                  : null,
               speedMps: round2(bandMean.speedMps),
               samples: bandSamples,
             },

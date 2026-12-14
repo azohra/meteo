@@ -47,6 +47,20 @@ describe("inDirectionArcs", () => {
     expect(inDirectionArcs(-90, [{ fromDeg: 260, toDeg: 280 }])).toBe(true);
     expect(inDirectionArcs(270, [{ fromDeg: -100, toDeg: -80 }])).toBe(true);
   });
+
+  it("treats arcs spanning 360 degrees or more as the full circle", () => {
+    for (const arc of [
+      { fromDeg: 0, toDeg: 360 },
+      { fromDeg: 90, toDeg: 450 },
+      { fromDeg: -180, toDeg: 180 },
+      { fromDeg: 0, toDeg: 720 },
+    ]) {
+      expect(inDirectionArcs(0, [arc])).toBe(true);
+      expect(inDirectionArcs(137.5, [arc])).toBe(true);
+      expect(inDirectionArcs(359.9, [arc])).toBe(true);
+    }
+    expect(inDirectionArcs(Number.NaN, [{ fromDeg: 0, toDeg: 360 }])).toBe(false);
+  });
 });
 
 describe("directionArcSpanDeg", () => {
@@ -58,5 +72,12 @@ describe("directionArcSpanDeg", () => {
 
   it("reads a degenerate arc as a single bearing", () => {
     expect(directionArcSpanDeg({ fromDeg: 90, toDeg: 90 })).toBe(0);
+  });
+
+  it("returns 360 for a full-circle arc without collapsing to 0", () => {
+    expect(directionArcSpanDeg({ fromDeg: 0, toDeg: 360 })).toBe(360);
+    expect(directionArcSpanDeg({ fromDeg: 90, toDeg: 450 })).toBe(360);
+    expect(directionArcSpanDeg({ fromDeg: -180, toDeg: 180 })).toBe(360);
+    expect(directionArcSpanDeg({ fromDeg: 0, toDeg: 720 })).toBe(360);
   });
 });

@@ -1,16 +1,25 @@
 import {
   MANIFEST_SCHEMA_VERSION,
+  MODEL_CATALOGUE_SCHEMA_VERSION,
   OBSERVATION_SCHEMA_VERSION,
   RUNS_INDEX_SCHEMA_VERSION,
+  SITE_CONTEXT_SCHEMA_VERSION,
   SITE_FORECAST_SCHEMA_VERSION,
+  SITES_SCHEMA_VERSION,
   SMOKE_SCHEMA_VERSION,
+  parseModelCatalogueJson,
   parseObservationDocumentJson,
   parseRunsIndexJson,
+  parseSiteContextJson,
+  parseSitesCatalogueJson,
   parseSmokeDocumentJson,
   parseForecastManifestJson,
   parseSiteForecastJson,
+  type ModelCatalogue,
   type ObservationDocument,
   type RunsIndex,
+  type SiteContext,
+  type SitesCatalogue,
   type SmokeDocument,
   type ForecastManifest,
   type SiteForecast,
@@ -23,8 +32,11 @@ export interface TransportResponse {
   text(): Promise<string>;
 }
 
-/** The injected fetch: `(url) => Promise<Response-like>`; the global WHATWG `fetch` satisfies it directly. */
-export type TransportFetch = (url: string) => Promise<TransportResponse>;
+/** The injected fetch: `(url, init?) => Promise<Response-like>`; the global WHATWG `fetch` satisfies it directly. */
+export type TransportFetch = (
+  url: string,
+  init?: { signal?: AbortSignal },
+) => Promise<TransportResponse>;
 
 /** The subset of a WHATWG RequestInit the byte-oriented clients send. */
 export interface TransportInit {
@@ -153,6 +165,8 @@ export interface LoadSiteDocumentOptions {
   modelSlug: string;
   siteSlug: string;
   retry?: RetryOptions;
+  /** Optional cancellation signal forwarded to `fetch` and retry sleeps. */
+  signal?: AbortSignal;
 }
 
 export interface LoadDocumentOptions<T extends RunStampedDocument> extends LoadSiteDocumentOptions {
@@ -178,17 +192,17 @@ export interface LoadedDocument<T extends RunStampedDocument> {
 export async function loadDocument<T extends RunStampedDocument>(
   options: LoadDocumentOptions<T>,
 ): Promise<LoadedDocument<T> | DocumentMiss> {
-  const { fetch, modelSlug, siteSlug, guard } = options;
+  const { fetch, modelSlug, siteSlug, guard, signal } = options;
   const base = trimTrailingSlash(options.baseUrl);
   const manifestUrl = `${base}/${documentPaths.manifest(modelSlug)}`;
   const documentUrl = `${base}/${documentPaths.siteDocument(modelSlug, siteSlug)}`;
   const delayMs = options.retry?.delayMs ?? 1500;
-  const sleep = options.retry?.sleep ?? defaultSleep;
+  const sleep = options.retry?.sleep;
 
   const fetchPair = async () => {
     const [manifest, document] = await Promise.all([
-      fetchDocument(fetch, manifestUrl, parseForecastManifestJson, MANIFEST_SCHEMA_VERSION),
-      fetchDocument(fetch, documentUrl, guard, options.supportedSchemaVersion),
+      fetchDocument(fetch, manifestUrl, parseForecastManifestJson, MANIFEST_SCHEMA_VERSION, signal),
+      fetchDocument(fetch, documentUrl, guard, options.supportedSchemaVersion, signal),
     ]);
     return { manifest, document };
   };
@@ -200,7 +214,7 @@ export async function loadDocument<T extends RunStampedDocument>(
     return { manifest: first.manifest, document: first.document, stale: false };
   }
 
-  await sleep(delayMs);
+  await waitDelay(delayMs, sleep, signal);
   const second = await fetchPair();
   if (!isMiss(second.manifest) && !isMiss(second.document)) {
     return {
@@ -261,6 +275,7 @@ export interface LoadObservationOptions {
   baseUrl: string;
   modelSlug: string;
   siteSlug: string;
+  signal?: AbortSignal;
 }
 
 /**
@@ -279,6 +294,7 @@ export async function loadObservation(
     documentUrl,
     parseObservationDocumentJson,
     OBSERVATION_SCHEMA_VERSION,
+    options.signal,
   );
 }
 
@@ -294,6 +310,7 @@ export interface LoadSiteSetOptions<T extends RunStampedDocument> {
   /** As in `loadDocument`: the guard's newest schemaVersion, echoed on invalid misses. */
   supportedSchemaVersion?: number;
   retry?: RetryOptions;
+  signal?: AbortSignal;
 }
 
 /**
@@ -326,56 +343,64 @@ export type LoadedSiteSet<T extends RunStampedDocument> =
 export async function loadSiteSet<T extends RunStampedDocument>(
   options: LoadSiteSetOptions<T>,
 ): Promise<LoadedSiteSet<T> | DocumentMiss> {
-  const { fetch, modelSlug, siteSlugs, guard } = options;
+  const { fetch, modelSlug, siteSlugs, guard, signal } = options;
   const base = trimTrailingSlash(options.baseUrl);
   const manifestUrl = `${base}/${documentPaths.manifest(modelSlug)}`;
   const documentUrl = (siteSlug: string) =>
     `${base}/${documentPaths.siteDocument(modelSlug, siteSlug)}`;
   const delayMs = options.retry?.delayMs ?? 1500;
-  const sleep = options.retry?.sleep ?? defaultSleep;
+  const sleep = options.retry?.sleep;
 
   let manifest = await fetchDocument(
     fetch,
     manifestUrl,
     parseForecastManifestJson,
     MANIFEST_SCHEMA_VERSION,
+    signal,
   );
   if (isMiss(manifest)) return manifest;
 
   const documents: Record<string, T> = {};
   const misses: Record<string, DocumentMiss> = {};
-  await Promise.all(
-    siteSlugs.map(async (siteSlug) => {
-      const loaded = await fetchDocument(
-        fetch,
-        documentUrl(siteSlug),
-        guard,
-        options.supportedSchemaVersion,
-      );
-      if (isMiss(loaded)) misses[siteSlug] = loaded;
-      else documents[siteSlug] = loaded;
-    }),
-  );
+  const fetchSite = async (siteSlug: string) => {
+    const loaded = await fetchDocument(
+      fetch,
+      documentUrl(siteSlug),
+      guard,
+      options.supportedSchemaVersion,
+      signal,
+    );
+    if (isMiss(loaded)) {
+      delete documents[siteSlug];
+      misses[siteSlug] = loaded;
+    } else {
+      delete misses[siteSlug];
+      documents[siteSlug] = loaded;
+    }
+  };
+  await Promise.all(siteSlugs.map(fetchSite));
 
   const anchor = manifest;
   let disagreeing = Object.keys(documents).filter(
     (siteSlug) => !runsConsistent(anchor, documents[siteSlug]),
   );
   if (disagreeing.length > 0) {
-    await sleep(delayMs);
-    const [retriedManifest] = await Promise.all([
-      fetchDocument(fetch, manifestUrl, parseForecastManifestJson, MANIFEST_SCHEMA_VERSION),
-      ...disagreeing.map(async (siteSlug) => {
-        const retried = await fetchDocument(
-          fetch,
-          documentUrl(siteSlug),
-          guard,
-          options.supportedSchemaVersion,
-        );
-        if (!isMiss(retried)) documents[siteSlug] = retried;
-      }),
-    ]);
+    await waitDelay(delayMs, sleep, signal);
+    const retriedManifest = await fetchDocument(
+      fetch,
+      manifestUrl,
+      parseForecastManifestJson,
+      MANIFEST_SCHEMA_VERSION,
+      signal,
+    );
+    const manifestAdvanced =
+      !isMiss(retriedManifest) && retriedManifest.referenceTime !== anchor.referenceTime;
     if (!isMiss(retriedManifest)) manifest = retriedManifest;
+    // If the manifest moved to a newer run during retry, every site must be
+    // refetched against the new anchor — refetching only previously disagreeing
+    // sites would leave previously agreeing sites stranded on the old run.
+    const toRefetch = manifestAdvanced ? siteSlugs : disagreeing;
+    await Promise.all(toRefetch.map(fetchSite));
     const reAnchor = manifest;
     disagreeing = Object.keys(documents).filter(
       (siteSlug) => !runsConsistent(reAnchor, documents[siteSlug]),
@@ -394,11 +419,15 @@ export async function loadSiteSet<T extends RunStampedDocument>(
   return { syncing: false, referenceTime: manifest.referenceTime, manifest, documents, misses };
 }
 
-export interface LoadRunsOptions {
+/** Shared options for dataset-root catalogue and index loaders (`runs.json`, `models.json`, `sites.json`, `site-context.json`). */
+export interface LoadCatalogueOptions {
   fetch: TransportFetch;
   /** The data-tree root, as for `loadForecast`. */
   baseUrl: string;
+  signal?: AbortSignal;
 }
+
+export type LoadRunsOptions = LoadCatalogueOptions;
 
 /** Fetches data/runs.json — the cross-model run index — with the same miss semantics as `loadForecast`. */
 export async function loadRuns(options: LoadRunsOptions): Promise<RunsIndex | DocumentMiss> {
@@ -408,6 +437,49 @@ export async function loadRuns(options: LoadRunsOptions): Promise<RunsIndex | Do
     `${base}/${documentPaths.runs()}`,
     parseRunsIndexJson,
     RUNS_INDEX_SCHEMA_VERSION,
+    options.signal,
+  );
+}
+
+/** Fetches data/models.json — the model discovery catalogue — with the same miss semantics as `loadForecast`. */
+export async function loadModels(
+  options: LoadCatalogueOptions,
+): Promise<ModelCatalogue | DocumentMiss> {
+  const base = trimTrailingSlash(options.baseUrl);
+  return fetchDocument(
+    options.fetch,
+    `${base}/${documentPaths.models()}`,
+    parseModelCatalogueJson,
+    MODEL_CATALOGUE_SCHEMA_VERSION,
+    options.signal,
+  );
+}
+
+/** Fetches data/sites.json — the site catalogue — with the same miss semantics as `loadForecast`. */
+export async function loadSites(
+  options: LoadCatalogueOptions,
+): Promise<SitesCatalogue | DocumentMiss> {
+  const base = trimTrailingSlash(options.baseUrl);
+  return fetchDocument(
+    options.fetch,
+    `${base}/${documentPaths.sites()}`,
+    parseSitesCatalogueJson,
+    SITES_SCHEMA_VERSION,
+    options.signal,
+  );
+}
+
+/** Fetches data/site-context.json — measured per-site ground truth — with the same miss semantics as `loadForecast`. */
+export async function loadSiteContext(
+  options: LoadCatalogueOptions,
+): Promise<SiteContext | DocumentMiss> {
+  const base = trimTrailingSlash(options.baseUrl);
+  return fetchDocument(
+    options.fetch,
+    `${base}/${documentPaths.siteContext()}`,
+    parseSiteContextJson,
+    SITE_CONTEXT_SCHEMA_VERSION,
+    options.signal,
   );
 }
 
@@ -420,8 +492,11 @@ async function fetchDocument<T extends object>(
   url: string,
   guard: (text: string) => T | null,
   supported?: number,
+  signal?: AbortSignal,
 ): Promise<T | DocumentMiss> {
-  const response = await fetch(url);
+  signal?.throwIfAborted();
+  const response = signal !== undefined ? await fetch(url, { signal }) : await fetch(url);
+  signal?.throwIfAborted();
   if (response.status === 404) return { miss: "absent", url };
   if (!response.ok) throw new TransportHttpError(response.status, url);
   const text = await response.text();
@@ -457,6 +532,34 @@ export function trimTrailingSlash(url: string): string {
   return url.endsWith("/") ? url.slice(0, -1) : url;
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function waitDelay(
+  ms: number,
+  customSleep: ((ms: number) => Promise<void>) | undefined,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  signal?.throwIfAborted();
+  if (customSleep) {
+    await customSleep(ms);
+    signal?.throwIfAborted();
+    return;
+  }
+  await defaultSleep(ms, signal);
+}
+
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }

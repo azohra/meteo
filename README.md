@@ -13,9 +13,10 @@
 
 <p align="center">
   <a href="https://meteo.azohra.com">Project site</a> ·
+  <a href="https://meteo.azohra.com/playground/">Playground</a> ·
+  <a href="https://meteo.azohra.com/docs/club-starter/">Club starter</a> ·
   <a href="https://meteo.azohra.com/docs/">Documentation</a> ·
   <a href="https://meteo.azohra.com/logbook/">Logbook</a> ·
-  <a href="https://meteo.azohra.com/docs/forecast/forecast-model-feeds/">Feed reference</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -33,10 +34,10 @@ for an existing dataset or frontend.
 | Package | Home | What it does |
 | --- | --- | --- |
 | **`@azohra/meteo.forecast`** | [`forecast/`](forecast/) | The forecast engine and the `meteo` CLI. It fetches ECCC and NOAA model fields, samples them at each site you list, derives soaring quantities, and publishes versioned documents with an append-only history. |
-| **`@azohra/meteo.briefing`** | [`briefing/`](briefing/) | Reads a published forecast and describes the day. It has the zod contract and types, pure derivations, typed findings, comparison across models and across runs, transport guards, history loaders, and the Meteogram renderer (`/meteogram`). |
-| **`@azohra/meteo.station`** | [`station/`](station/) | Live weather stations. It defines one wire contract, ships four vendor adapters and lets you write your own, and provides a feed handler you can mount, a framework-free client layer, and React and custom-element components. |
+| **`@azohra/meteo.briefing`** | [`briefing/`](briefing/) | Reads a published forecast and describes the day. Ships a browser-safe root barrel, zod contracts (`safeParse*`), pure derivations, typed findings (including launch-arc alignment and ridge windows), multi-model and multi-site comparison (`compareSites`), verification scorecards, transport loaders, history archives, Meteogram/sounding/hodograph/compare-board scene graphs and SVG renderers, a live client store, and React and custom-element display bindings (`<meteo-forecast-deck>`). |
+| **`@azohra/meteo.station`** | [`station/`](station/) | Live weather stations. Defines one wire contract, ships seven vendor adapters (WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, METAR) plus custom adapters and pluggable `StationArchive` persistence, and provides a mountable feed handler, a framework-free client layer, and byte-identical React and custom-element components. |
 | **`@azohra/meteo.core`** | [`core/`](core/) | Shared building blocks: units, angle and wind-vector math with one sign convention for the whole platform, zod primitives, the transport failure vocabulary, and schema-artifact tooling. |
-| **`@azohra/meteo.grib`** | [`grib/`](grib/) | A GRIB2 decoder in pure TypeScript. It handles rotated and Lambert grids, complex packing, multi-field messages, and `.idx` files, and matches ecCodes golden fixtures bit for bit. |
+| **`@azohra/meteo.grib`** | [`grib/`](grib/) | A GRIB2 decoder in pure TypeScript. Handles rotated and Lambert grids, streaming sampled DRT 5.3 complex packing, bitmapped JPEG 2000 region decode, browser-safe pure-TS J2K sampling (`createPureJ2kSampledDecoder`), multi-field messages, and `.idx` batch range coalescing, matching ecCodes golden fixtures bit for bit. |
 | **`@azohra/meteo.j2k`** | [`j2k/`](j2k/) | A JPEG 2000 decoder in pure TypeScript, limited to the codestream subset ECCC ships. `@azohra/meteo.grib` uses it in production. |
 
 ## Install
@@ -110,10 +111,12 @@ explains every mark on the chart, using the committed
 
 `@azohra/meteo.station` reads live weather stations through one wire
 contract. Its adapters convert WindNerd, WeatherFlow Tempest, Campbell
-Scientific, and Ecowitt data into that contract, and `defineStationAdapter`
-lets you add your own. A mountable `Request → Response` handler serves every
-station as a single feed. The hooks and components render it in your own
-design system, without a vendor iframe:
+Scientific, Ecowitt, Holfuy, OpenWindMap, and METAR data into that contract,
+and `defineStationAdapter` lets you add your own. A mountable
+`Request → Response` handler serves every station as a single feed, with
+optional `StationArchive` persistence for rolling history and climatology. The
+hooks and components render it in your own design system, without a vendor
+iframe:
 
 ```tsx
 import { StationFeedProvider, useStation, StationCard } from "@azohra/meteo.station/react";
@@ -186,10 +189,13 @@ repository of their own
 ([engine and instance](https://meteo.azohra.com/docs/forecast/#engine-not-instance)).
 The reference operator's pipeline is public at
 [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts).
-To set one up, start at
+To set up a club forecast and live station page end to end, follow the
+[Club starter](https://meteo.azohra.com/docs/club-starter/), or start at
 [Configure launches](https://meteo.azohra.com/docs/forecast/configure-launches/)
-and follow the pages in order: choosing models, the first build,
-scheduling, static output, and access for readers.
+and follow the forecast pages in order: choosing models, the first build,
+scheduling, static output, and access for readers. You can also explore the
+live browser components in the
+[interactive playground](https://meteo.azohra.com/playground/).
 
 ## Credits
 
@@ -208,6 +214,6 @@ send a pull request.
 
 ## Licence
 
-ECCC source data is used under the [Environment and Climate Change Canada Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en/); derived forecasts retain its attribution requirement. NOAA HRRR, GFS, and NAM data are public-domain products distributed through the [Open Data Dissemination program](https://www.noaa.gov/information-technology/open-data-dissemination). Code is [MIT licensed](LICENSE).
+ECCC source data is used under the [Environment and Climate Change Canada Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en/); derived forecasts retain its attribution requirement. NOAA HRRR, RRFS, GFS, and GOES-18 data are public-domain products distributed through the [Open Data Dissemination program](https://www.noaa.gov/information-technology/open-data-dissemination). Code is [MIT licensed](LICENSE).
 
 <p align="center">Made with <strong>♥</strong> by Justin Watts.</p>

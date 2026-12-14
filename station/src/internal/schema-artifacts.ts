@@ -1,4 +1,4 @@
-import type { ExampleArtifact, SchemaArtifact } from "@azohra/meteo.core";
+import type { ExampleArtifact, SchemaArtifact } from "@azohra/meteo.core/schema";
 import {
   stationCurrentSchema,
   stationFeedSchema,

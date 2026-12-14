@@ -1,6 +1,6 @@
 // The one home for the scenario-index schema artifact: the repo-root
 // emitter (internal/emit-schemas.ts) writes exactly this rendering, and
-// test/scenarios.test.ts asserts the committed file matches it byte for
+// test/scenario-contract.test.ts asserts the committed file matches it byte for
 // byte. Unlike the capability packages' schema/ directories, the artifact
 // lives beside the documents it describes — scenarios/ at the repository
 // root — and stays off the published /schema/ URL space, so it keeps its
@@ -8,7 +8,11 @@
 // strict objects keep additionalProperties: false on purpose: the index is
 // generator-owned output re-read in this repository, not a wire document
 // readers must tolerate growing.
-import { renderJsonArtifact, schemaArtifactJson, type SchemaArtifact } from "@azohra/meteo.core";
+import {
+  renderJsonArtifact,
+  schemaArtifactJson,
+  type SchemaArtifact,
+} from "@azohra/meteo.core/schema";
 import { scenarioIndexSchema } from "../scenario/contract.js";
 
 /** Where the emitted schema is committed, relative to the repository root. */

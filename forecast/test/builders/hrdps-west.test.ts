@@ -57,6 +57,7 @@ it("the alpha host ignores METEO_DATAMART_BASE by design", () => {
 it("the static configuration matches the feed", () => {
   expect(HRDPS_WEST.runHours).toEqual(["12", "00"]);
   expect(HRDPS_WEST.forecastHours).toHaveLength(48);
+  expect(HRDPS_WEST.maxNearestKm).toBe(5.0);
   expect(FETCH_CONCURRENCY).toBe(5); // the shared per-host Datamart budget
   expect(PRESSURE_LEVELS).toEqual([925, 900, 875, 850, 800, 750, 700, 650, 600]);
   expect(TERRAIN_VARIABLE).toBe("HGT_SFC_0");
@@ -148,8 +149,8 @@ function fakeWire(store: Map<string, number>): DatamartWire {
       return new TextEncoder().encode(url);
     },
     sampleSites: async (message, sites, maxDistanceKm) => {
-      // The builder must pass no distance cap on this feed.
-      expect(maxDistanceKm).toBeUndefined();
+      // The builder must enforce the 1 km regional domain guard.
+      expect(maxDistanceKm).toBe(HRDPS_WEST.maxNearestKm);
       const value = store.get(new TextDecoder().decode(message))!;
       return Object.fromEntries(sites.map((site) => [site.slug, value]));
     },

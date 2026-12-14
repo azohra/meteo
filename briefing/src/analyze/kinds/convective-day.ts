@@ -1,8 +1,13 @@
-import { localDateKey } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
 import { dayCoverage } from "./quiet-day.js";
-import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
+import {
+  groupByDayMap,
+  round2,
+  type CitedInstant,
+  type Context,
+  type LocalDayKey,
+} from "./shared.js";
 
 /**
  * Daily peak CAPE and precipitation timing for deterministic hourly forecasts
@@ -61,13 +66,7 @@ export function findConvectiveDays(
     .filter((row): row is typeof row & { cape: number } => row.cape !== null);
 
   const { precipMinMmHr } = thresholds.convectiveDay;
-  const byDay = new Map<string, typeof rows>();
-  for (const row of rows) {
-    const day = localDateKey(row.hour.validAt, context.timeZone);
-    const bucket = byDay.get(day) ?? [];
-    bucket.push(row);
-    byDay.set(day, bucket);
-  }
+  const byDay = groupByDayMap(rows, (row) => row.hour.validAt, context.timeZone);
   const windowEndByDay = new Map(windows.map((window) => [window.day, window.end]));
 
   const findings: ConvectiveDayFinding[] = [];

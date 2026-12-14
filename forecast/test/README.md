@@ -2,7 +2,7 @@
 
 Test files match the source module they cover: `derive.test.ts` tests
 `src/derive.ts`, `builders/gfs.test.ts` tests `src/builders/gfs.ts`,
-`scenario-rng.test.ts` tests `src/scenario/rng.ts`, and so on.
+`ensemble.test.ts` tests `src/ensemble.ts`, and so on.
 
 Cross-cutting gate suites are named after the invariant they enforce instead
 of a single module: `pipeline-parity.test.ts` checks derivation parity against

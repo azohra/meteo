@@ -8,9 +8,12 @@ import type {
 import { parseSmokeDocumentJson, parseSiteForecastJson } from "../src/contract.js";
 import {
   documentPaths,
+  loadModels,
   loadObservation,
   loadForecast,
   loadRuns,
+  loadSiteContext,
+  loadSites,
   loadSiteSet,
   loadSmoke,
   runsConsistent,
@@ -18,7 +21,13 @@ import {
   type DocumentMiss,
   type TransportResponse,
 } from "../src/transport.js";
-import { deterministicProfile, manifest, runsIndex } from "./fixtures.js";
+import {
+  catalogue,
+  deterministicProfile,
+  manifest,
+  runsIndex,
+  sitesCatalogue,
+} from "./fixtures.js";
 
 function hit<T extends object>(result: T | DocumentMiss): T {
   if ("miss" in result) throw new Error(`unexpected miss: ${JSON.stringify(result)}`);
@@ -593,6 +602,164 @@ describe("loadRuns", () => {
     });
     const failing = stubFetch({ [`${BASE}/runs.json`]: [status(500)] });
     await expect(loadRuns({ fetch: failing.fetch, baseUrl: BASE })).rejects.toThrow(
+      TransportHttpError,
+    );
+  });
+});
+
+describe("loadSiteSet retry coherence & AbortSignal", () => {
+  const RED_URL = `${BASE}/hrdps-continental/sites/red-mountain.json`;
+
+  function profileFor(site: string, referenceTime: string): SiteForecast {
+    const base = deterministicProfile();
+    return { ...base, site: { ...base.site, id: site }, run: { ...base.run, referenceTime } };
+  }
+
+  it("refetches ALL sites when the manifest advances to a newer run during retry", async () => {
+    // Initial pass: manifest=06Z, dundee=00Z (stale), red-mountain=06Z (matches initial manifest).
+    // Retry pass: manifest advances to 12Z! Both dundee AND red-mountain must be refetched
+    // so the returned set cannot carry a stale 06Z red-mountain against a 12Z manifest.
+    const { fetch, calls } = stubFetch({
+      [MANIFEST_URL]: [
+        ok(pair("2026-08-08T06:00:00Z").manifest),
+        ok(pair("2026-08-08T12:00:00Z").manifest),
+      ],
+      [PROFILE_URL]: [
+        ok(profileFor("dundee", "2026-08-08T00:00:00Z")),
+        ok(profileFor("dundee", "2026-08-08T12:00:00Z")),
+      ],
+      [RED_URL]: [
+        ok(profileFor("red-mountain", "2026-08-08T06:00:00Z")),
+        ok(profileFor("red-mountain", "2026-08-08T12:00:00Z")),
+      ],
+    });
+    const result = await loadSiteSet({
+      fetch,
+      baseUrl: BASE,
+      modelSlug: "hrdps-continental",
+      siteSlugs: ["dundee", "red-mountain"],
+      guard: parseSiteForecastJson,
+      retry: noWait,
+    });
+    if ("miss" in result || result.syncing) throw new Error("expected coherent 12Z set");
+    expect(result.referenceTime).toBe("2026-08-08T12:00:00Z");
+    expect(result.documents["dundee"]!.run.referenceTime).toBe("2026-08-08T12:00:00Z");
+    expect(result.documents["red-mountain"]!.run.referenceTime).toBe("2026-08-08T12:00:00Z");
+    expect(calls.filter((url) => url === RED_URL)).toHaveLength(2);
+  });
+
+  it("forwards AbortSignal to fetch and rejects when aborted", async () => {
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const result = await loadRuns({
+      fetch: async (_url, init) => {
+        seenSignal = init?.signal;
+        return ok(runsIndex());
+      },
+      baseUrl: BASE,
+      signal: controller.signal,
+    });
+    expect("miss" in result).toBe(false);
+    expect(seenSignal).toBe(controller.signal);
+
+    controller.abort(new Error("cancelled"));
+    await expect(
+      loadForecast({
+        fetch: async () => ok(deterministicProfile()),
+        baseUrl: BASE,
+        modelSlug: "hrdps-continental",
+        siteSlug: "dundee",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/cancelled|aborted/i);
+  });
+});
+
+describe("loadModels, loadSites, and loadSiteContext", () => {
+  const validSiteContext = {
+    schemaVersion: 2,
+    generatedAt: "2026-08-10T08:00:00Z",
+    sources: [
+      {
+        id: "glo30",
+        product: "Copernicus GLO-30 DEM",
+        kind: "surfaceModel",
+        resolutionM: 30,
+        licence: "Copernicus DEM licence",
+        attribution: "DLR/Airbus",
+        url: "https://example.test/glo30",
+      },
+    ],
+    sites: {
+      dundee: {
+        elevation: { source: "glo30", elevationM: 1492.1 },
+        terrain: {
+          source: "glo30",
+          elevationM: 1492.1,
+          slopeDeg: 18.3,
+          aspectDeg: 241,
+          relief: [{ radiusKm: 1, minM: 896, maxM: 1666, percentile: 80 }],
+        },
+        landCover: {
+          source: "glo30",
+          atLaunch: "grassland",
+          fractions: [{ radiusKm: 1, byClass: { grassland: 1 } }],
+        },
+      },
+    },
+  };
+
+  it("loads valid models.json, sites.json, and site-context.json catalogues", async () => {
+    const { fetch } = stubFetch({
+      [`${BASE}/models.json`]: [ok(catalogue())],
+      [`${BASE}/sites.json`]: [ok(sitesCatalogue())],
+      [`${BASE}/site-context.json`]: [ok(validSiteContext)],
+    });
+    const models = hit(await loadModels({ fetch, baseUrl: BASE }));
+    expect(models.models[0]!.slug).toBe("hrdps-continental");
+
+    const sites = hit(await loadSites({ fetch, baseUrl: BASE }));
+    expect(sites.sites.map((s) => s.slug)).toEqual(["dundee", "red-mountain"]);
+
+    const ctx = hit(await loadSiteContext({ fetch, baseUrl: BASE }));
+    expect(ctx.sites["dundee"]!.terrain.aspectDeg).toBe(241);
+  });
+
+  it("discriminates absent and invalid misses and throws on HTTP 500", async () => {
+    const empty = stubFetch({});
+    expect(await loadModels({ fetch: empty.fetch, baseUrl: BASE })).toEqual({
+      miss: "absent",
+      url: `${BASE}/models.json`,
+    });
+    expect(await loadSites({ fetch: empty.fetch, baseUrl: BASE })).toEqual({
+      miss: "absent",
+      url: `${BASE}/sites.json`,
+    });
+    expect(await loadSiteContext({ fetch: empty.fetch, baseUrl: BASE })).toEqual({
+      miss: "absent",
+      url: `${BASE}/site-context.json`,
+    });
+
+    const invalid = stubFetch({
+      [`${BASE}/models.json`]: [ok({ schemaVersion: 1, models: "bad" })],
+      [`${BASE}/sites.json`]: [ok({ schemaVersion: 1, sites: [] })],
+      [`${BASE}/site-context.json`]: [ok({ schemaVersion: 1, sites: {} })],
+    });
+    expect(await loadModels({ fetch: invalid.fetch, baseUrl: BASE })).toMatchObject({
+      miss: "invalid",
+      supportedSchemaVersion: 1,
+    });
+    expect(await loadSites({ fetch: invalid.fetch, baseUrl: BASE })).toMatchObject({
+      miss: "invalid",
+      supportedSchemaVersion: 2,
+    });
+    expect(await loadSiteContext({ fetch: invalid.fetch, baseUrl: BASE })).toMatchObject({
+      miss: "invalid",
+      supportedSchemaVersion: 3,
+    });
+
+    const broken = stubFetch({ [`${BASE}/site-context.json`]: [status(502)] });
+    await expect(loadSiteContext({ fetch: broken.fetch, baseUrl: BASE })).rejects.toThrow(
       TransportHttpError,
     );
   });

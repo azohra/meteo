@@ -103,6 +103,18 @@ describe("mixingRatioKgKg", () => {
   it("saturationMixingRatioKgKg is the saturated case of the same curve", () => {
     expect(saturationMixingRatioKgKg(15, 1013.25)).toBe(mixingRatioKgKg(15, 1013.25));
   });
+
+  it("guards against pressure <= e and non-positive pressure without NaN or Infinity", () => {
+    const eAt20 = saturationVaporPressureHpa(20); // ~23.3 hPa
+    const atEqual = mixingRatioKgKg(20, eAt20);
+    const belowE = mixingRatioKgKg(20, eAt20 * 0.5);
+    expect(Number.isFinite(atEqual)).toBe(true);
+    expect(atEqual).toBeGreaterThan(0);
+    expect(Number.isFinite(belowE)).toBe(true);
+    expect(belowE).toBeGreaterThan(0);
+    expect(mixingRatioKgKg(20, 0)).toBe(0);
+    expect(mixingRatioKgKg(20, -10)).toBe(0);
+  });
 });
 
 describe("virtualTemperatureC", () => {

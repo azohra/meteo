@@ -1,7 +1,7 @@
 import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Ajv2020 } from "ajv/dist/2020.js";
+import { parseSiteContext } from "@azohra/meteo.briefing/contract";
 import { describe, expect, it } from "vitest";
 import { roundDocument, writeJson } from "../src/publish.js";
 import {
@@ -11,16 +11,22 @@ import {
   classFractions,
   discIsCovered,
   discMask,
+  generate,
   glo30Url,
   hornSlopeAspect,
+  isWithinBcBounds,
+  isWithinCanadaBounds,
   landCoverFromWindow,
   landCoverName,
   lidarbcCandidates,
+  lidarbcUrls,
   mPerDegLon,
   percentileBelow,
   pickElevation,
+  stitchedCogWindow,
   terrainFromWindow,
   worldcoverUrl,
+  type CogDataset,
   type ElevationPick,
   type LandCoverBlock,
   type RasterWindow,
@@ -190,7 +196,7 @@ describe("terrainFromWindow", () => {
     expect(discIsCovered(lats, lons, 49.0, -117.0, 1000.0)).toBe(true);
     expect(discIsCovered(lats, lons, 49.0, -117.0, 1200.0)).toBe(false);
     expect(() => terrainFromWindow(window, lats, lons, site, [1200])).toThrowError(
-      /crosses the GLO-30 tile edge/,
+      /extends past the GLO-30 window edge/,
     );
   });
 
@@ -396,15 +402,7 @@ describe("buildDocument", () => {
     writeJson(path, roundDocument(document), { compact: false });
     const published = JSON.parse(readFileSync(path, "utf-8")) as SiteContextDocument;
 
-    const schema = JSON.parse(
-      readFileSync(
-        new URL(import.meta.resolve("@azohra/meteo.briefing/schema/site-context.schema.json")),
-        "utf-8",
-      ),
-    ) as object;
-    const ajv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
-    const validate = ajv.compile(schema);
-    expect(validate(published), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseSiteContext(published)).not.toBeNull();
 
     expect(published.schemaVersion).toBe(3);
     const dundee = published.sites.dundee;
@@ -486,5 +484,285 @@ describe("pickElevation", () => {
     ).toEqual({ source: "mrdem30", elevationM: 1476.4 });
 
     expect(await pickElevation(async () => null, lidarbc)).toBeNull();
+
+    // probeMrdem: false skips MRDEM-30 completely for non-Canada coordinates.
+    const probed: string[] = [];
+    expect(
+      await pickElevation(
+        async (url) => {
+          probed.push(url);
+          return 1234;
+        },
+        [],
+        { probeMrdem: false },
+      ),
+    ).toBeNull();
+    expect(probed).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------- tile stitching & domain guards
+
+/** Synthetic COG tile backed by an analytical value function over (lat, lon). */
+function syntheticGlo30Tile(
+  latTile: number,
+  lonTile: number,
+  valueAt: (lat: number, lon: number) => number,
+  { colsPerDeg = Math.abs(latTile) >= 50 ? 2400 : 3600 }: { colsPerDeg?: number } = {},
+): CogDataset {
+  const rowsPerDeg = 3600;
+  const a = 1 / colsPerDeg;
+  const e = -1 / rowsPerDeg;
+  // Matches Copernicus GLO-30 PixelIsPoint shifted to pixel corners (glo30-dundee.json):
+  // pixel (0, 0) centre is at (lonTile, latTile + 1), last row centre is at latTile + 1/3600.
+  const c = lonTile - 0.5 * a;
+  const f = latTile + 1 + 0.5 * -e;
+  return {
+    width: colsPerDeg,
+    height: rowsPerDeg,
+    transform: [a, 0, c, 0, e, f],
+    nodata: null,
+    epsg: 4326,
+    async readWindow(col0, row0, cols, rows) {
+      const out = new Float32Array(rows * cols);
+      for (let r = 0; r < rows; r += 1) {
+        const lat = f + (row0 + r + 0.5) * e;
+        for (let col = 0; col < cols; col += 1) {
+          const lon = c + (col0 + col + 0.5) * a;
+          out[r * cols + col] = valueAt(lat, lon);
+        }
+      }
+      return out;
+    },
+  };
+}
+
+function syntheticWorldCoverTile(
+  latTile: number,
+  lonTile: number,
+  codeAt: (lat: number, lon: number) => number,
+): CogDataset {
+  // Use a coarser 1200 px/3° synthetic resolution (0.0025° ≈ 278 m) so 3 km
+  // edge-stitching tests stay fast while preserving exact PixelIsArea geometry.
+  const size = 1200;
+  const a = 3 / size;
+  const e = -3 / size;
+  const c = lonTile;
+  const f = latTile + 3;
+  return {
+    width: size,
+    height: size,
+    transform: [a, 0, c, 0, e, f],
+    nodata: 0,
+    epsg: 4326,
+    async readWindow(col0, row0, cols, rows) {
+      const out = new Uint8Array(rows * cols);
+      for (let r = 0; r < rows; r += 1) {
+        const lat = f + (row0 + r + 0.5) * e;
+        for (let col = 0; col < cols; col += 1) {
+          const lon = c + (col0 + col + 0.5) * a;
+          out[r * cols + col] = codeAt(lat, lon);
+        }
+      }
+      return out;
+    },
+  };
+}
+
+function parseGlo30Coords(url: string): [number, number] {
+  const match = /Copernicus_DSM_COG_10_([NS])(\d{2})_00_([EW])(\d{3})_00_DEM/.exec(url);
+  if (match === null) throw new Error(`unexpected GLO-30 url: ${url}`);
+  const lat = (match[1] === "S" ? -1 : 1) * Number.parseInt(match[2]!, 10);
+  const lon = (match[3] === "W" ? -1 : 1) * Number.parseInt(match[4]!, 10);
+  return [lat, lon];
+}
+
+function parseWorldCoverCoords(url: string): [number, number] {
+  const match = /ESA_WorldCover_10m_2021_v200_([NS])(\d{2})([EW])(\d{3})_Map\.tif$/.exec(url);
+  if (match === null) throw new Error(`unexpected WorldCover url: ${url}`);
+  const lat = (match[1] === "S" ? -1 : 1) * Number.parseInt(match[2]!, 10);
+  const lon = (match[3] === "W" ? -1 : 1) * Number.parseInt(match[4]!, 10);
+  return [lat, lon];
+}
+
+describe("stitchedCogWindow", () => {
+  it("stitches 2 neighboring 1° GLO-30 tiles across an east-west tile edge", async () => {
+    const site: SitePoint = { slug: "meridian-launch", latitude: 49.5, longitude: -117.0 };
+    const opened: string[] = [];
+    const rampAt = (_lat: number, lon: number) =>
+      1200.0 + 0.15 * (lon - site.longitude) * mPerDegLon(site.latitude);
+
+    const { window, lats, lons } = await stitchedCogWindow(
+      glo30Url,
+      1,
+      async (url) => {
+        opened.push(url);
+        const [latTile, lonTile] = parseGlo30Coords(url);
+        return syntheticGlo30Tile(latTile, lonTile, rampAt);
+      },
+      site.latitude,
+      site.longitude,
+      10_200,
+    );
+
+    expect(opened).toHaveLength(2);
+    expect(opened.map(parseGlo30Coords).sort((a, b) => a[0] - b[0] || a[1] - b[1])).toEqual([
+      [49, -118],
+      [49, -117],
+    ]);
+    const block = terrainFromWindow(window, lats, lons, site);
+    expect(block.elevationM).toBeCloseTo(1200.0, 2);
+    expect(block.slopeDeg).toBeCloseTo(degreesOf(Math.atan(0.15)), 2);
+    expect(block.aspectDeg).toBeCloseTo(270.0, 2);
+    expect(block.relief.map((entry) => entry.radiusKm)).toEqual([1, 3, 10]);
+    for (const disc of block.relief) {
+      expect(Math.abs(disc.percentile - 50.0)).toBeLessThan(1.0);
+    }
+  });
+
+  it("stitches all 4 neighboring 1° GLO-30 tiles at a 4-tile corner", async () => {
+    const site: SitePoint = { slug: "four-corners", latitude: 49.0, longitude: -117.0 };
+    const opened: string[] = [];
+    const planeAt = (lat: number, lon: number) =>
+      1500.0 +
+      0.1 * (lon - site.longitude) * mPerDegLon(site.latitude) +
+      0.1 * (lat - site.latitude) * 111_132.0;
+
+    const { window, lats, lons } = await stitchedCogWindow(
+      glo30Url,
+      1,
+      async (url) => {
+        opened.push(url);
+        const [latTile, lonTile] = parseGlo30Coords(url);
+        return syntheticGlo30Tile(latTile, lonTile, planeAt);
+      },
+      site.latitude,
+      site.longitude,
+      10_200,
+    );
+
+    expect(opened).toHaveLength(4);
+    expect(window.mask).toBeNull();
+    const block = terrainFromWindow(window, lats, lons, site);
+    expect(block.elevationM).toBeCloseTo(1500.0, 2);
+    expect(block.slopeDeg).toBeCloseTo(degreesOf(Math.atan(Math.hypot(0.1, 0.1))), 2);
+    expect(block.aspectDeg).toBeCloseTo(225.0, 2);
+    expect(block.relief).toHaveLength(3);
+    expect(Math.abs(block.relief[2]!.percentile - 50.0)).toBeLessThan(1.0);
+  });
+
+  it("stitches across the 50°N GLO-30 longitude-resolution change (3600 px vs 2400 px)", async () => {
+    const site: SitePoint = { slug: "parallel-50", latitude: 50.0, longitude: -117.5 };
+    const opened: string[] = [];
+    const rampAt = (lat: number, _lon: number) => 1000.0 + 0.12 * (lat - site.latitude) * 111_132.0;
+
+    const { window, lats, lons } = await stitchedCogWindow(
+      glo30Url,
+      1,
+      async (url) => {
+        opened.push(url);
+        const [latTile, lonTile] = parseGlo30Coords(url);
+        return syntheticGlo30Tile(latTile, lonTile, rampAt);
+      },
+      site.latitude,
+      site.longitude,
+      10_200,
+    );
+
+    expect(opened).toHaveLength(2);
+    expect(window.mask).toBeNull();
+    const block = terrainFromWindow(window, lats, lons, site);
+    expect(block.elevationM).toBeCloseTo(1000.0, 2);
+    expect(block.slopeDeg).toBeCloseTo(degreesOf(Math.atan(0.12)), 2);
+    expect(block.aspectDeg).toBeCloseTo(180.0, 2);
+    expect(Math.abs(block.relief[2]!.percentile - 50.0)).toBeLessThan(1.0);
+  });
+
+  it("stitches 2 neighboring 3° WorldCover tiles across a 3° edge", async () => {
+    const site: SitePoint = { slug: "border-meadow", latitude: 48.0, longitude: -118.5 };
+    const opened: string[] = [];
+    const { window, lats, lons } = await stitchedCogWindow(
+      worldcoverUrl,
+      3,
+      async (url) => {
+        opened.push(url);
+        const [latTile, lonTile] = parseWorldCoverCoords(url);
+        // North of 48°N (N48W120): grassland (30); south of 48°N (N45W120): treeCover (10).
+        return syntheticWorldCoverTile(latTile, lonTile, (lat) => (lat >= 48.0 ? 30 : 10));
+      },
+      site.latitude,
+      site.longitude,
+      3_100,
+    );
+
+    expect(opened).toHaveLength(2);
+    expect(opened.map(parseWorldCoverCoords).sort()).toEqual([
+      [45, -120],
+      [48, -120],
+    ]);
+    const block = landCoverFromWindow(window, lats, lons, site);
+    expect(block.fractions).toHaveLength(2);
+    const r3 = block.fractions[1]!.byClass;
+    expect(Object.keys(r3).sort()).toEqual(["grassland", "treeCover"]);
+    expect(r3.grassland).toBeGreaterThan(0.45);
+    expect(r3.grassland).toBeLessThan(0.55);
+    expect(r3.treeCover).toBeGreaterThan(0.45);
+    expect(r3.treeCover).toBeLessThan(0.55);
+  });
+});
+
+describe("Canada-only elevation domain guards", () => {
+  it("identifies BC and Canada bounds and skips LidarBC / MRDEM-30 outside them", async () => {
+    expect(isWithinBcBounds(49.29, -117.18)).toBe(true);
+    expect(isWithinCanadaBounds(49.29, -117.18)).toBe(true);
+    expect(isWithinBcBounds(45.92, 6.87)).toBe(false);
+    expect(isWithinCanadaBounds(45.92, 6.87)).toBe(false);
+    expect(isWithinBcBounds(45.5, -73.5)).toBe(false); // Montreal: in Canada, outside BC
+    expect(isWithinCanadaBounds(45.5, -73.5)).toBe(true);
+
+    // Outside BC: lidarbcUrls returns [] without issuing any HTTP request.
+    let httpCalls = 0;
+    const urls = await lidarbcUrls(45.92, 6.87, async () => {
+      httpCalls += 1;
+      throw new Error("should not fetch LidarBC outside BC");
+    });
+    expect(urls).toEqual([]);
+    expect(httpCalls).toBe(0);
+
+    // End-to-end generate() for a European site (Chamonix) never touches LidarBC or MRDEM-30.
+    const openedUrls: string[] = [];
+    const outputPath = join(mkdtempSync(join(tmpdir(), "terrain-global-")), "site-context.json");
+    const code = await generate(
+      [{ slug: "chamonix", latitude: 45.92, longitude: 6.87 }],
+      outputPath,
+      {
+        fetch: async () => {
+          httpCalls += 1;
+          throw new Error("should not query LidarBC for Chamonix");
+        },
+        openDataset: async (url) => {
+          openedUrls.push(url);
+          if (url.includes("Copernicus_DSM")) {
+            const [latTile, lonTile] = parseGlo30Coords(url);
+            return syntheticGlo30Tile(latTile, lonTile, () => 2525.0);
+          }
+          if (url.includes("ESA_WorldCover")) {
+            const [latTile, lonTile] = parseWorldCoverCoords(url);
+            return syntheticWorldCoverTile(latTile, lonTile, () => 60);
+          }
+          throw new Error(`unexpected dataset probe for Chamonix: ${url}`);
+        },
+        generatedAt: "2026-08-10T08:00:00Z",
+        log: () => {},
+        warn: () => {},
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(httpCalls).toBe(0);
+    expect(openedUrls.some((url) => url.includes("mrdem"))).toBe(false);
+    const written = JSON.parse(readFileSync(outputPath, "utf-8")) as SiteContextDocument;
+    expect(parseSiteContext(written)).not.toBeNull();
+    expect(written.sites.chamonix!.elevation).toEqual({ source: "glo30", elevationM: 2525 });
   });
 });

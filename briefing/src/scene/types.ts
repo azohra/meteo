@@ -1,5 +1,7 @@
 import type { DirectionArc } from "@azohra/meteo.core";
 import type { ModelCapabilities, ObservationDocument, SmokeDocument } from "../contract.js";
+import type { ObservedStationSeries } from "../observations.js";
+import type { DisplayUnits, ResolvedDisplayUnits } from "../units.js";
 import type { FieldNode } from "./field.js";
 
 /** Overlay toggles; each overlay contributes scene elements, and the default set reproduces the reference Meteogram. */
@@ -22,6 +24,7 @@ export type OverlayName =
   | "smoke"
   | "observedIrradiance"
   | "observedAot"
+  | "stationObservations"
   | "pressure"
   | "precipitation"
   | "boundaryLayerTop"
@@ -50,6 +53,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<OverlayName, boolean>> = {
   smoke: true,
   observedIrradiance: true,
   observedAot: true,
+  stationObservations: true,
   pressure: true,
   precipitation: true,
   boundaryLayerTop: true,
@@ -80,8 +84,13 @@ export const DEFAULT_CAPE_CLASSES: Readonly<CapeClassThresholds> = {
   cappedCinJkg: -50,
 };
 
-export interface MeteogramOptions {
-  /** IANA timezone for hour-tick labels. */
+/**
+ * Data-layer Meteogram options: everything that drives atmospheric calculations,
+ * observation/smoke joins, altitude domain, field grids, and series derivations.
+ * Independent of viewport width, height, barb density, and pointer selection.
+ */
+export interface MeteogramDataOptions {
+  /** IANA timezone for hour-tick labels and day windowing. */
   timeZone: string;
   /** Hours to render, by index into `profile.hours`; defaults to every hour and wins over `hours` when both are given. */
   hourIndices?: readonly number[];
@@ -98,6 +107,8 @@ export interface MeteogramOptions {
   observations?: ObservationDocument | null;
   /** A site's measured-AOT observation document: the measured "AOT" strip draws every sample at the product's native cadence, and the hourly nearest-instant join feeds the haze cells and pointer packets. */
   aotObservations?: ObservationDocument | null;
+  /** Live or historical surface weather-station observations overlaid directly against the forecast timeline (structurally satisfied by `@azohra/meteo.station`'s `Station` / `StationHistory` or plain `{ points }`). */
+  stationObservations?: ObservedStationSeries | null;
   /** Largest gap between consecutive measurements the measured lines bridge, minutes; a wider gap (a retrieval outage, night) breaks the line rather than interpolating across it. TRIAL default `DEFAULT_MEASUREMENT_GAP_MINUTES` (45). */
   measurementGapMinutes?: number;
   /** 1-2-1 smoothing on the cloud-base and usable-lift series; default true. */
@@ -106,6 +117,20 @@ export interface MeteogramOptions {
   capeClasses?: CapeClassThresholds;
   /** Pilot sink rate (m/s): recomputes the usable-lift-top series per hour instead of reading the published value; a deliberate no-op on ensemble documents. */
   sinkRateMps?: number;
+  /** The model's declared capabilities (the `models.json` catalogue entry's `capabilities`); today this feeds only the omega honesty gate — the verticalVelocity field is suppressed when fewer than 3 declared omega levels sit inside the altitude window. Absent, no gate applies: the scene cannot know what was declared. */
+  capabilities?: ModelCapabilities;
+  /** Acceptable launch-wind arcs as meteorological FROM bearings, degrees; an arc may wrap 360 (`{ fromDeg: 315, toDeg: 45 }`). A judgment parameter with no default: omit (or pass no arcs) and no wind-window marks draw. */
+  launchWindows?: ReadonlyArray<LaunchWindowArc>;
+  /** Configurable display units for axes, strips, gusts, isotherms, and barbs; defaults preserve existing metric output (`kmh`, `m`, `C`, `kPa`). */
+  units?: DisplayUnits;
+}
+
+/**
+ * Layout and selection options: cheap geometry and presentation choices that
+ * project an already-prepared `MeteogramDataModel` into a `MeteogramScene`
+ * without re-running atmospheric derivations or marching squares.
+ */
+export interface MeteogramLayoutOptions {
   /** Column width in px per hour. Default 44. */
   columnWidthPx?: number;
   /** Target total scene width in px; the column width is derived from it after windowing, and it wins over `columnWidthPx`. */
@@ -120,10 +145,6 @@ export interface MeteogramOptions {
   plotHeightPx?: number;
   /** Target total scene height in px; the plot-panel height is solved from the scene's own strip-stack and label geometry so `scene.height` equals the target exactly, and it wins over `plotHeightPx` — the total is the statement of intent, exactly as `widthPx` wins over `columnWidthPx`. The panel never solves below 1 px, so a target smaller than the fixed chrome overflows rather than inverting. */
   svgHeightPx?: number;
-  /** The model's declared capabilities (the `models.json` catalogue entry's `capabilities`); today this feeds only the omega honesty gate — the verticalVelocity field is suppressed when fewer than 3 declared omega levels sit inside the altitude window. Absent, no gate applies: the scene cannot know what was declared. */
-  capabilities?: ModelCapabilities;
-  /** Acceptable launch-wind arcs as meteorological FROM bearings, degrees; an arc may wrap 360 (`{ fromDeg: 315, toDeg: 45 }`). A judgment parameter with no default: omit (or pass no arcs) and no wind-window marks draw. */
-  launchWindows?: ReadonlyArray<LaunchWindowArc>;
   /** Hour-tick label convention: `"24h"` (default), `"12h"`, or a function of (`validAt`, display `timeZone`). */
   hourLabel?: "24h" | "12h" | ((validAt: string, timeZone: string) => string);
   /** Wind-barb hour stride; `"auto"` (default) widens only when the column pitch cannot cover the glyph footprint. */
@@ -142,6 +163,8 @@ export interface MeteogramOptions {
   /** The consumer's selection to resolve and draw: `hourIndex` clamps into the window, `altitudeM` snaps to the hour's nearest drawn barb. */
   selection?: { hourIndex: number; altitudeM?: number | null } | null;
 }
+
+export interface MeteogramOptions extends MeteogramDataOptions, MeteogramLayoutOptions {}
 
 /** One acceptable launch-wind arc, meteorological FROM bearings in degrees; `fromDeg > toDeg` wraps through north ({ fromDeg: 315, toDeg: 45 } spans NW through NE). The shape is core's `DirectionArc`. */
 export type LaunchWindowArc = DirectionArc;
@@ -360,6 +383,38 @@ export interface SurfaceTemperatureMark {
   label: string;
 }
 
+/** One observed surface-station mark placed along the Meteogram timeline. */
+export interface StationObservationMark {
+  observedAt: string;
+  x: number;
+  y: number;
+  altitudeM: number;
+  windSpeedMps: number | null;
+  windSpeedKmh: number | null;
+  windGustMps: number | null;
+  windGustKmh: number | null;
+  windDirectionDeg: number | null;
+  temperatureC: number | null;
+  /** Observed wind barb geometry when wind speed is present (calm circle or rotated shaft/pennants). */
+  barb: {
+    calm: boolean;
+    directionDeg: number;
+    shaftPath: string;
+    pennantPaths: ReadonlyArray<string>;
+    scale: number;
+  } | null;
+}
+
+/** Live or historical surface-station overlay placed on the Meteogram plot, with explicit provenance. */
+export interface StationOverlay {
+  stationName: string;
+  stationId: string | null;
+  elevationM: number | null;
+  lastObservedAt: string;
+  provenanceLabel: string;
+  marks: ReadonlyArray<StationObservationMark>;
+}
+
 /** Vertical node stacks per hour that hit-testing interpolates against. */
 export interface HourSampling {
   validAt: string;
@@ -377,6 +432,14 @@ export interface HourSampling {
   observation: { wm2: number; transmittance: number | null; quality?: number } | null;
   /** The hour's measured aerosol optical thickness as the "AOT" strip drew it; null where none was drawn; `quality` is the provider's nonzero DQF (absent means best grade). */
   aotObservation: { aot: number; quality?: number } | null;
+  /** Nearest surface-station observation within 30 minutes of this hour; null when none was supplied or matched. */
+  stationObservation: {
+    observedAt: string;
+    windSpeedMps: number | null;
+    windGustMps: number | null;
+    windDirectionDeg: number | null;
+    temperatureC: number | null;
+  } | null;
   /** Whether the hour's climb ends in cloud — the published usable-lift top reaches the published cloud base, the same relation the derive caps with; null when the hour has no usable-lift top (too weak to beat the sink rate, or no boundary layer), never false-by-default. */
   cloudCapped: boolean | null;
   /** The CAPE strip's CIN-cap fact — CIN at or below `capeClasses.cappedCinJkg`, exactly the dimmed-cell computation; null when the model publishes no CAPE or no CIN for the hour (absence is not "no cap"). */
@@ -415,6 +478,8 @@ export interface MeteogramScene {
   observationSource: { model: string; lastObservedAt: string } | null;
   /** The AOD observation dataset the measured "AOT" strip drew and its newest instant, which renderers must label; null when none was drawn. */
   aotObservationSource: { model: string; lastObservedAt: string } | null;
+  /** Overlaid live/historical weather-station marks and provenance; null when no station series matched the rendered window. */
+  stationOverlay: StationOverlay | null;
   /** The provenance divider between the model's own strips and the beside-this-model zone; null when every drawn strip is the model's own. */
   stripDivider: { y: number; label: string } | null;
   /** Whether the serializer draws the selected-hour column highlight; `selectedHourIndex` stays computed either way. */
@@ -423,6 +488,8 @@ export interface MeteogramScene {
   windWindow: { y: number; marks: ReadonlyArray<WindWindowMark> } | null;
   /** Field layers the scene declined to draw, and why (the omega honesty gate); the key never advertises a suppressed layer because `buildKeySpec` reads only `fields`. Empty when nothing was suppressed. */
   suppressed: ReadonlyArray<SuppressedLayer>;
+  /** Resolved display units used when formatting labels, strips, and wind barbs. */
+  units: ResolvedDisplayUnits;
   hourValidAts: ReadonlyArray<string>;
   sampling: ReadonlyArray<HourSampling>;
 }
@@ -456,4 +523,12 @@ export interface CursorReading {
   observedAot: number | null;
   /** The provider's DQF behind that AOT (0 high, 1 medium); null where none was drawn. */
   observedAotQuality: number | null;
+  /** Nearest overlaid surface-station wind speed for this hour, m/s; null when none was drawn. */
+  observedWindSpeedMps: number | null;
+  /** Nearest overlaid surface-station gust for this hour, m/s; null when none was drawn. */
+  observedWindGustMps: number | null;
+  /** Nearest overlaid surface-station wind direction for this hour, degrees FROM; null when calm or none was drawn. */
+  observedWindDirectionDeg: number | null;
+  /** Nearest overlaid surface-station temperature for this hour, degC; null when none was drawn. */
+  observedTemperatureC: number | null;
 }

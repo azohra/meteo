@@ -1,6 +1,7 @@
 import type { StationCurrent, StationFeed, StationHistory, StationLiveFrame } from "../contract.js";
 import type { StationClimatology } from "../contract-climatology.js";
 import type { SpeedThresholds } from "../derive.js";
+import { InvalidHistoryPeriodError } from "./adapter.js";
 import {
   DEFAULT_HISTORY_HOURS,
   StationClimatologyUnsupportedError,
@@ -8,11 +9,14 @@ import {
   StationLiveUnsupportedError,
   UnknownStationError,
   assembleStations,
-  loadStationClimatology,
-  loadStationCurrent,
-  loadStationFeed,
-  loadStationHistory,
-  openStationLive,
+  assertAssembledStationLiveSupported,
+  loadAssembledStationClimatology,
+  loadAssembledStationCurrent,
+  loadAssembledStationFeed,
+  loadAssembledStationHistory,
+  openAssembledStationLive,
+  resolveAssembledStations,
+  type AssembledStation,
   type StationsInput,
 } from "./feed.js";
 import {
@@ -59,13 +63,22 @@ export type StationFeedHandler = (request: Request) => Promise<Response>;
 
 export function createStationFeedHandler(options: StationFeedHandlerOptions): StationFeedHandler {
   const environment = resolveEnvironment(options.environment);
-  if (Array.isArray(options.stations)) assembleStations(options.stations, environment);
+  /* Static station arrays assemble once at construction so invalid or duplicate
+   * configs are validated and logged once, never on every incoming request. */
+  const staticAssembled: AssembledStation[] | null = Array.isArray(options.stations)
+    ? assembleStations(options.stations, environment)
+    : null;
   const maxHistoryHours = options.maxHistoryHours ?? DEFAULT_HISTORY_HOURS;
   const basePath = options.basePath?.endsWith("/")
     ? options.basePath.slice(0, -1)
     : options.basePath;
   const corsOrigin =
     options.cors === true ? "*" : typeof options.cors === "string" ? options.cors : null;
+
+  const stationsFor = (request: Request): Promise<AssembledStation[]> =>
+    staticAssembled !== null
+      ? Promise.resolve(staticAssembled)
+      : resolveAssembledStations(options.stations, environment, request);
 
   const baseHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = {};
@@ -168,15 +181,12 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
       }
       let document: StationHistory;
       try {
-        document = await loadStationHistory({
-          stations: options.stations,
-          stationId,
-          fromMs,
-          toMs,
-          periodMinutes,
-          environment: options.environment,
-          request,
-        });
+        const assembled = await stationsFor(request);
+        document = await loadAssembledStationHistory(
+          assembled,
+          { stationId, fromMs, toMs, periodMinutes },
+          environment,
+        );
       } catch (error) {
         if (error instanceof UnknownStationError) {
           return respond({ error: "unknown station" }, 404);
@@ -184,8 +194,7 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
         if (error instanceof StationHistoryUnsupportedError) {
           return respond({ error: "station has no browsable archive" }, 404);
         }
-        /* A period the vendor cannot serve is the caller's request to fix. */
-        if (error instanceof Error && error.message.includes("periodMinutes")) {
+        if (error instanceof InvalidHistoryPeriodError) {
           return respond({ error: error.message }, 400);
         }
         return respond(
@@ -193,7 +202,7 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
           502,
         );
       }
-      const past = toMs <= Date.now();
+      const past = toMs <= environment.now().getTime();
       const headers = {
         "Cache-Control": cacheControlFor(
           "history",
@@ -220,16 +229,18 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
       if (!stationId) return respond({ error: "missing station parameter" }, 400);
       let document: StationClimatology;
       try {
-        document = await loadStationClimatology({
-          stations: options.stations,
-          stationId,
-          thresholds: options.climatology.thresholds,
-          years: options.climatology.years,
-          sectorCount: options.climatology.sectorCount,
-          slotMinutes: options.climatology.slotMinutes,
-          environment: options.environment,
-          request,
-        });
+        const assembled = await stationsFor(request);
+        document = await loadAssembledStationClimatology(
+          assembled,
+          {
+            stationId,
+            thresholds: options.climatology.thresholds,
+            years: options.climatology.years,
+            sectorCount: options.climatology.sectorCount,
+            slotMinutes: options.climatology.slotMinutes,
+          },
+          environment,
+        );
       } catch (error) {
         if (error instanceof UnknownStationError) {
           return respond({ error: "unknown station" }, 404);
@@ -263,17 +274,25 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
       const stationId = url.searchParams.get("station");
       if (!stationId) return respond({ error: "missing station parameter" }, 400);
       const liveHeaders = { ...baseHeaders(), ...STATION_LIVE_SSE_HEADERS };
-      /* HEAD answers with the stream's headers and opens no upstream. */
-      if (isHead) return new Response(null, { status: 200, headers: liveHeaders });
+      const assembled = await stationsFor(request);
+      /* HEAD validates station existence and live capability without opening an upstream. */
+      if (isHead) {
+        try {
+          assertAssembledStationLiveSupported(assembled, stationId);
+          return new Response(null, { status: 200, headers: liveHeaders });
+        } catch (error) {
+          if (error instanceof UnknownStationError) {
+            return respond({ error: "unknown station" }, 404);
+          }
+          if (error instanceof StationLiveUnsupportedError) {
+            return respond({ error: "station has no live stream" }, 404);
+          }
+          throw error;
+        }
+      }
       let frames: ReadableStream<StationLiveFrame>;
       try {
-        frames = await openStationLive({
-          stations: options.stations,
-          stationId,
-          environment: options.environment,
-          signal: request.signal,
-          request,
-        });
+        frames = await openAssembledStationLive(assembled, stationId, environment, request.signal);
       } catch (error) {
         if (error instanceof UnknownStationError) {
           return respond({ error: "unknown station" }, 404);
@@ -294,17 +313,18 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
     if (hours == null) {
       return respond({ error: `invalid hours: expected a number in (0, ${maxHistoryHours}]` }, 400);
     }
-    const loadOptions = {
-      stations: options.stations,
-      primaryStationId: options.primaryStationId,
-      historyHours: hours,
-      maxHistoryHours,
-      environment: options.environment,
-      request,
-    };
+    const assembled = await stationsFor(request);
 
     if (route === "feed") {
-      const feed: StationFeed = await loadStationFeed(loadOptions);
+      const feed: StationFeed = await loadAssembledStationFeed(
+        assembled,
+        {
+          primaryStationId: options.primaryStationId,
+          historyHours: hours,
+          maxHistoryHours,
+        },
+        environment,
+      );
       const maxAge =
         feed.stations.length === 0
           ? 60
@@ -330,7 +350,15 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
     if (!stationId) return respond({ error: "missing station parameter" }, 400);
     let current: StationCurrent;
     try {
-      current = await loadStationCurrent({ ...loadOptions, stationId });
+      current = await loadAssembledStationCurrent(
+        assembled,
+        {
+          stationId,
+          historyHours: hours,
+          maxHistoryHours,
+        },
+        environment,
+      );
     } catch (error) {
       if (error instanceof UnknownStationError) {
         return respond({ error: "unknown station" }, 404);

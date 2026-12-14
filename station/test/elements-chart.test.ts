@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineMeteoElements } from "../src/elements/index.js";
-import type { TrendChartElement, WindHistoryChartElement } from "../src/elements/index.js";
+import type {
+  StationCardElement,
+  TrendChartElement,
+  WindHistoryChartElement,
+  WindSampleStripElement,
+} from "../src/elements/index.js";
 import { MINUTE_MS, iso, makePoints, okStation } from "./fixtures.js";
 
 defineMeteoElements();
@@ -75,7 +80,12 @@ describe("meteo-wind-history-chart inspector", () => {
     expect(readout.getAttribute("aria-live")).toBe("off");
     expect(readout.textContent).not.toBe(windowText);
     expect(readout.querySelector("strong")?.textContent).not.toContain("–");
-    expect(element.querySelector(".meteo-cursor")).not.toBeNull();
+    const cursorLine = element.querySelector(".meteo-cursor");
+    const cursorDot = element.querySelector(".meteo-cursor-dot");
+    expect(cursorLine).not.toBeNull();
+    expect(cursorDot).not.toBeNull();
+    expect(cursorLine?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(cursorDot?.namespaceURI).toBe("http://www.w3.org/2000/svg");
 
     pointerLeave(hitOf(element));
     expect(readout.getAttribute("aria-live")).toBe("polite");
@@ -158,6 +168,126 @@ describe("meteo-trend-chart inspector", () => {
     expect(readout.getAttribute("aria-live")).toBe("polite");
     pointerLeave(hitOf(element));
     expect(readout.textContent).not.toBe(windowText);
-    expect(element.querySelector(".meteo-cursor-dot")).not.toBeNull();
+    const cursorLine = element.querySelector(".meteo-cursor");
+    const cursorDot = element.querySelector(".meteo-cursor-dot");
+    expect(cursorLine?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(cursorDot?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+  });
+});
+
+describe("meteo-wind-sample-strip inspector", () => {
+  it("previews and pins with SVG-namespaced cursor nodes", () => {
+    mockChartBounds();
+    const element = document.createElement("meteo-wind-sample-strip") as WindSampleStripElement;
+    element.setAttribute("station-name", "Bluff Launch");
+    element.samples = {
+      intervalSeconds: 3,
+      points: Array.from({ length: 10 }, (_, index) => ({
+        observedAt: iso(Date.parse("2026-08-05T22:10:00Z") + index * 3_000),
+        windMps: 4 + (index % 3),
+        windDirectionDeg: 280 + index,
+      })),
+    };
+    document.body.appendChild(element);
+
+    pointerMove(hitOf(element), 200);
+    const cursorLine = element.querySelector(".meteo-cursor");
+    const cursorDot = element.querySelector(".meteo-cursor-dot");
+    expect(cursorLine?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(cursorDot?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(readoutOf(element).getAttribute("aria-live")).toBe("off");
+
+    click(hitOf(element), 200);
+    expect(readoutOf(element).getAttribute("aria-live")).toBe("polite");
+  });
+});
+
+describe("chart element lifecycle & ResizeObserver discipline", () => {
+  it("keeps wrapper and ResizeObserver alive across station updates and ignores hidden zero-width ticks", () => {
+    let observedCount = 0;
+    let disconnectedCount = 0;
+    let callback!: ResizeObserverCallback;
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        callback = cb;
+      }
+      observe() {
+        observedCount += 1;
+      }
+      disconnect() {
+        disconnectedCount += 1;
+      }
+      unobserve() {}
+    }
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+
+    const element = document.createElement("meteo-wind-history-chart") as WindHistoryChartElement;
+    element.station = slidStation(0);
+    document.body.appendChild(element);
+
+    const wrap = element.querySelector(".meteo-wind-chart");
+    expect(wrap).not.toBeNull();
+    expect(observedCount).toBe(1);
+    /* Hidden tab: width stays unmeasured when ResizeObserver reports 0. */
+    callback([{ contentRect: { width: 0 } } as ResizeObserverEntry], {} as ResizeObserver);
+    expect(element.querySelector("svg")).toBeNull();
+
+    /* Visible tab: real width triggers chart render. */
+    callback([{ contentRect: { width: 480 } } as ResizeObserverEntry], {} as ResizeObserver);
+    expect(element.querySelector("svg")?.getAttribute("width")).toBe("480");
+
+    /* Poll update keeps the same wrapper and ResizeObserver alive. */
+    element.station = slidStation(1);
+    expect(element.querySelector(".meteo-wind-chart")).toBe(wrap);
+    expect(observedCount).toBe(1);
+    expect(disconnectedCount).toBe(0);
+
+    /* Switching away to a hidden tab (0 px) never shrinks or clears the chart. */
+    callback([{ contentRect: { width: 0 } } as ResizeObserverEntry], {} as ResizeObserver);
+    expect(element.querySelector("svg")?.getAttribute("width")).toBe("480");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("reads synchronous clientWidth when > 0 before the first ResizeObserver tick", () => {
+    class SilentResizeObserver {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal("ResizeObserver", SilentResizeObserver);
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(512);
+
+    const element = document.createElement("meteo-wind-history-chart") as WindHistoryChartElement;
+    element.station = okStation();
+    document.body.appendChild(element);
+
+    expect(element.querySelector("svg")?.getAttribute("width")).toBe("512");
+    clientWidthSpy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("StationCardElement reuses child instrument and chart instances across poll ticks", () => {
+    mockChartBounds();
+    const card = document.createElement("meteo-station-card") as StationCardElement;
+    card.station = slidStation(0);
+    document.body.appendChild(card);
+
+    const instrument = card.querySelector("meteo-current-conditions");
+    const chart = card.querySelector("meteo-wind-history-chart") as WindHistoryChartElement;
+    expect(instrument).not.toBeNull();
+    expect(chart).not.toBeNull();
+
+    click(hitOf(chart), 340);
+    const pinnedMoment = readoutOf(chart).querySelector("strong")?.textContent;
+    expect(pinnedMoment).not.toContain("–");
+
+    card.station = slidStation(1);
+    expect(card.querySelector("meteo-current-conditions")).toBe(instrument);
+    expect(card.querySelector("meteo-wind-history-chart")).toBe(chart);
+    /* Reusing the chart element keeps the pinned cursor alive across poll ticks! */
+    expect(readoutOf(chart).querySelector("strong")?.textContent).toBe(pinnedMoment);
   });
 });

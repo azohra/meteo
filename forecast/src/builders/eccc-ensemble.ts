@@ -1,6 +1,7 @@
 import {
   ECCODES_MISSING_VALUE,
   earthWind,
+  gridKey,
   nearestGridpoint,
   parseFields,
   parseGrid,
@@ -10,12 +11,20 @@ import {
   type DecodeJ2kAsync,
   type DecodeJ2kSampled,
   type GribField,
+  type Grid,
+  type NearestGridpoint,
 } from "@azohra/meteo.grib";
 import {
   SITE_FORECAST_SCHEMA_VERSION,
   type ForecastSemantics,
 } from "@azohra/meteo.briefing/contract";
-import { TASK_CONCURRENCY, datamartBase, fetchBytes, lazyJ2kPool } from "../providers/datamart.js";
+import {
+  FETCH_CONCURRENCY,
+  TASK_CONCURRENCY,
+  datamartBase,
+  fetchBytes,
+  lazyJ2kPool,
+} from "../providers/datamart.js";
 import type { DatasetOptions } from "../dataset.js";
 import { deriveSiteForecast, type SourceHour } from "../derive.js";
 import { aggregateMemberProfiles, type MemberProfile } from "../ensemble.js";
@@ -26,13 +35,14 @@ import type { Site } from "../sites.js";
 import {
   DownloadCounters,
   concurrencyLimit,
-  exists,
   keepAliveFetch,
   type TransportFetch,
 } from "../providers/transport.js";
 import {
   KELVIN,
   memberRequiredValue,
+  parseCycleStamp,
+  probeLatestCompleteRun,
   profileInstant,
   runConcurrent,
   runReferenceTime,
@@ -41,6 +51,8 @@ import {
 } from "./common.js";
 import { publishRun } from "./publication.js";
 
+export { FETCH_CONCURRENCY };
+
 export const SEMANTICS: ForecastSemantics = { precipitation: "windowMeanRate" };
 
 export const MEMBER_COUNT = 21;
@@ -48,8 +60,6 @@ export const PERTURBATION_NUMBERS: readonly number[] = Array.from(
   { length: MEMBER_COUNT },
   (_unused, member) => member,
 );
-
-export const FETCH_CONCURRENCY = 5;
 
 export const PRESSURE_FIELDS: Record<string, [variable: string, convert: (v: number) => number]> = {
   heightM: ["HGT", (v) => v],
@@ -96,6 +106,8 @@ export interface EnsembleModel {
   gridKind: "latlon" | "rotated";
   /** Names the expected grid in wrong-grid errors. */
   gridDescription: string;
+  /** Absent means no domain cap: the feed covers every catalogued site. */
+  maxNearestKm?: number;
   /**
    * "earthRelative" components sample straight through (a grid-relative
    * flag fails loudly); "gridRelative" components rotate to earth via the
@@ -215,6 +227,7 @@ export const REPS: EnsembleModel = {
   probeVariable: "UGRD_AGL-10m",
   gridKind: "rotated",
   gridDescription: "the rotated grid",
+  maxNearestKm: 25.0,
   windComponents: "gridRelative",
   fileUrl(variableLevel, date, runHour, forecastHour) {
     const name =
@@ -301,21 +314,112 @@ export async function latestCompleteRun(
   fetchImpl: TransportFetch = keepAliveFetch,
   now: () => Date = () => new Date(),
 ): Promise<string | null> {
-  const current = now();
-  for (const dayOffset of [0, 1]) {
-    const day = new Date(current.getTime() - dayOffset * 86_400_000);
-    const date = day.toISOString().slice(0, 10).replaceAll("-", "");
-    for (const hour of model.runHours) {
-      if (dayOffset === 0 && Number.parseInt(hour, 10) > current.getUTCHours()) {
-        continue;
-      }
-      const probe = model.fileUrl(model.probeVariable, date, hour, model.lastForecastHour);
-      if (await exists(probe, fetchImpl)) {
-        return runReferenceTime({ date, hour });
+  const run = await probeLatestCompleteRun(
+    model.runHours,
+    (date, hour) => [model.fileUrl(model.probeVariable, date, hour, model.lastForecastHour)],
+    fetchImpl,
+    now,
+  );
+  return run === null ? null : runReferenceTime(run);
+}
+
+const gridCache = new Map<string, Grid>();
+const gridPointsCache = new Map<string, { points: NearestGridpoint[]; indices: Uint32Array }>();
+
+export function resetEnsembleGridCache(): void {
+  gridCache.clear();
+  gridPointsCache.clear();
+}
+
+function cachedGrid(section3: Uint8Array): { key: string; grid: Grid } {
+  const key = gridKey(section3);
+  let grid = gridCache.get(key);
+  if (grid === undefined) {
+    grid = parseGrid(section3);
+    gridCache.set(key, grid);
+  }
+  return { key, grid };
+}
+
+function cachedSiteIndices(
+  gKey: string,
+  grid: Grid,
+  sites: readonly EnsembleSite[],
+  maxNearestKm: number | undefined,
+): Uint32Array {
+  const cacheKey = [
+    gKey,
+    ...sites.map((site) => `${site.slug},${site.latitude},${site.longitude}`),
+  ].join("|");
+  let entry = gridPointsCache.get(cacheKey);
+  if (entry === undefined) {
+    const points = sites.map((site) => nearestGridpoint(grid, site.latitude, site.longitude));
+    const indices = Uint32Array.from(points, (point) => point.index);
+    entry = { points, indices };
+    gridPointsCache.set(cacheKey, entry);
+  }
+  if (maxNearestKm !== undefined) {
+    for (let i = 0; i < sites.length; i += 1) {
+      const point = entry.points[i]!;
+      if (point.distanceKm > maxNearestKm) {
+        const site = sites[i]!;
+        throw new Error(
+          `(${site.latitude}, ${site.longitude}) is outside the model grid ` +
+            `(nearest gridpoint ${point.distanceKm.toFixed(0)} km away)`,
+        );
       }
     }
   }
-  return null;
+  return entry.indices;
+}
+
+async function sampleMembers<T>(
+  model: EnsembleModel,
+  data: Uint8Array,
+  sites: readonly EnsembleSite[],
+  field: string,
+  validateGrid: (grid: Grid) => void,
+  pack: (values: Record<string, number>, grid: Grid) => T,
+  decodeJ2k?: DecodeJ2kAsync,
+  decodeJ2kSampled?: DecodeJ2kSampled,
+): Promise<Record<number, T>> {
+  const members: Record<number, T> = {};
+  const parsed: Array<{ grib: GribField; grid: Grid; indices: Uint32Array; member: number }> = [];
+  for (const message of splitMessages(data)) {
+    for (const grib of parseFields(message)) {
+      const { key, grid } = cachedGrid(grib.section3);
+      validateGrid(grid);
+      const indices = cachedSiteIndices(key, grid, sites, model.maxNearestKm);
+      parsed.push({
+        grib,
+        grid,
+        indices,
+        member: requiredPerturbationNumber(model, grib.section4, field),
+      });
+    }
+  }
+  await Promise.all(
+    parsed.map(async ({ grib, grid, indices, member }) => {
+      const sampled = await sampleFieldValuesAsync(grib, indices, {
+        ...(decodeJ2k !== undefined ? { decodeJ2k } : {}),
+        ...(decodeJ2kSampled !== undefined ? { decodeJ2kSampled } : {}),
+        missingValue: ECCODES_MISSING_VALUE,
+      });
+      const values: Record<string, number> = {};
+      for (let i = 0; i < sites.length; i += 1) {
+        const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
+        values[sites[i]!.slug] = memberRequiredValue(
+          masked ? null : sampled.values[i],
+          field,
+          sites[i]!,
+          member,
+        );
+      }
+      members[member] = pack(values, grid);
+    }),
+  );
+  requireAllMembers(model, members, field);
+  return members;
 }
 
 export async function sampleScalarMembers(
@@ -326,44 +430,20 @@ export async function sampleScalarMembers(
   decodeJ2k?: DecodeJ2kAsync,
   decodeJ2kSampled?: DecodeJ2kSampled,
 ): Promise<MemberValues> {
-  const members: MemberValues = {};
-  const parsed: Array<{ grib: GribField; grid: ReturnType<typeof parseGrid>; member: number }> = [];
-  for (const message of splitMessages(data)) {
-    for (const grib of parseFields(message)) {
-      const grid = parseGrid(grib.section3);
+  return sampleMembers(
+    model,
+    data,
+    sites,
+    field,
+    (grid) => {
       if (grid.kind !== model.gridKind) {
         throw new Error(`${model.label} ${field} file is not on ${model.gridDescription}`);
       }
-      parsed.push({ grib, grid, member: requiredPerturbationNumber(model, grib.section4, field) });
-    }
-  }
-  await Promise.all(
-    parsed.map(async ({ grib, grid, member }) => {
-      const points = sites.map((site) => nearestGridpoint(grid, site.latitude, site.longitude));
-      const sampled = await sampleFieldValuesAsync(
-        grib,
-        Uint32Array.from(points, (point) => point.index),
-        {
-          ...(decodeJ2k !== undefined ? { decodeJ2k } : {}),
-          ...(decodeJ2kSampled !== undefined ? { decodeJ2kSampled } : {}),
-          missingValue: ECCODES_MISSING_VALUE,
-        },
-      );
-      const values: Record<string, number> = {};
-      for (let i = 0; i < sites.length; i++) {
-        const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
-        values[sites[i]!.slug] = memberRequiredValue(
-          masked ? null : sampled.values[i],
-          field,
-          sites[i]!,
-          member,
-        );
-      }
-      members[member] = values;
-    }),
+    },
+    (values) => values,
+    decodeJ2k,
+    decodeJ2kSampled,
   );
-  requireAllMembers(model, members, field);
-  return members;
 }
 
 export async function sampleWindMembers(
@@ -373,15 +453,12 @@ export async function sampleWindMembers(
   decodeJ2k?: DecodeJ2kAsync,
   decodeJ2kSampled?: DecodeJ2kSampled,
 ): Promise<Record<number, WindMemberSamples>> {
-  const members: Record<number, WindMemberSamples> = {};
-  const parsed: Array<{
-    grib: GribField;
-    grid: ReturnType<typeof parseGrid>;
-    member: number;
-  }> = [];
-  for (const message of splitMessages(data)) {
-    for (const grib of parseFields(message)) {
-      const grid = parseGrid(grib.section3);
+  return sampleMembers(
+    model,
+    data,
+    sites,
+    "wind component",
+    (grid) => {
       if (grid.kind !== model.gridKind) {
         throw new Error(`${model.label} wind file is not on ${model.gridDescription}`);
       }
@@ -397,47 +474,18 @@ export async function sampleWindMembers(
           throw new Error(`${model.label} wind components are unexpectedly earth-relative`);
         }
       }
-      parsed.push({
-        grib,
-        grid,
-        member: requiredPerturbationNumber(model, grib.section4, "wind component"),
-      });
-    }
-  }
-  await Promise.all(
-    parsed.map(async ({ grib, grid, member }) => {
-      const points = sites.map((site) => nearestGridpoint(grid, site.latitude, site.longitude));
-      const sampled = await sampleFieldValuesAsync(
-        grib,
-        Uint32Array.from(points, (point) => point.index),
-        {
-          ...(decodeJ2k !== undefined ? { decodeJ2k } : {}),
-          ...(decodeJ2kSampled !== undefined ? { decodeJ2kSampled } : {}),
-          missingValue: ECCODES_MISSING_VALUE,
-        },
-      );
-      const values: Record<string, number> = {};
-      for (let i = 0; i < sites.length; i++) {
-        const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
-        values[sites[i]!.slug] = memberRequiredValue(
-          masked ? null : sampled.values[i],
-          "wind component",
-          sites[i]!,
-          member,
-        );
-      }
-      members[member] =
-        grid.kind === "rotated"
-          ? {
-              values,
-              southPoleLatitude: grid.southPoleLatitude,
-              southPoleLongitude: grid.southPoleLongitude,
-            }
-          : { values };
-    }),
+    },
+    (values, grid) =>
+      grid.kind === "rotated"
+        ? {
+            values,
+            southPoleLatitude: grid.southPoleLatitude,
+            southPoleLongitude: grid.southPoleLongitude,
+          }
+        : { values },
+    decodeJ2k,
+    decodeJ2kSampled,
   );
-  requireAllMembers(model, members, "wind component");
-  return members;
 }
 
 function requiredPerturbationNumber(
@@ -933,7 +981,8 @@ export async function buildEnsemble(
       manifestExtras: { memberCount: MEMBER_COUNT },
       resolveRun: async () => {
         if (options.referenceTime !== undefined) {
-          return canonicalInstant(options.referenceTime);
+          const pinned = parseCycleStamp(options.referenceTime, model.runHours, model.label);
+          return runReferenceTime(pinned);
         }
         return latestCompleteRun(model, options.fetch, options.now);
       },
@@ -965,12 +1014,4 @@ export function buildGeps(options: EnsembleBuildOptions): Promise<boolean> {
 
 export function buildReps(options: EnsembleBuildOptions): Promise<boolean> {
   return buildEnsemble(REPS, options);
-}
-
-function canonicalInstant(value: string): string {
-  const ms = Date.parse(value.replace(/Z$/, "+00:00"));
-  if (Number.isNaN(ms)) {
-    throw new Error(`referenceTime ${value} is not an ISO instant`);
-  }
-  return new Date(ms).toISOString().slice(0, 19) + "Z";
 }

@@ -7,6 +7,7 @@ export const sidebar = [
     label: "Start here",
     items: [
       { slug: "docs", label: "Project overview" },
+      { slug: "docs/club-starter", label: "Club starter" },
       { slug: "docs/glossary", label: "Glossary" },
       { slug: "docs/compatibility", label: "Compatibility" },
     ],

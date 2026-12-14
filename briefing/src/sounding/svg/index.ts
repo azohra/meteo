@@ -1,4 +1,10 @@
 import { el, text, type AttrValue } from "../../xml.js";
+import {
+  convertPressure,
+  pressureUnitLabel,
+  speedUnitLabel,
+  temperatureUnitLabel,
+} from "../../units.js";
 import { short } from "../../scene/path.js";
 import type { SoundingKeySpec } from "../scene/key.js";
 import type { SoundingBarb, SoundingScene } from "../scene/types.js";
@@ -6,6 +12,7 @@ import { DEFAULT_SOUNDING_STYLESHEET } from "./theme.js";
 
 export {
   DEFAULT_SOUNDING_STYLESHEET,
+  SOUNDING_BASE_TOKENS,
   SOUNDING_MARK_TOKENS,
   SOUNDING_TOKEN_DEFAULTS,
   SOUNDING_TRACE_TOKENS,
@@ -16,6 +23,11 @@ export interface RenderSoundingSvgOptions {
   stylesheet?: string | null;
   /** Prefix for generated element ids — give each sounding on a page its own. Default "meteo-sounding". */
   idPrefix?: string;
+}
+
+export interface RenderSoundingKeySvgOptions extends RenderSoundingSvgOptions {
+  /** Maximum SVG width in px; when set, key entries wrap onto multiple rows for narrow viewports. Omit for the single-row reference layout. */
+  maxWidthPx?: number;
 }
 
 const DOT_RADIUS = 2.75;
@@ -60,6 +72,8 @@ export function renderSoundingSvg(
   scene: SoundingScene,
   options: RenderSoundingSvgOptions = {},
 ): string {
+  const idPrefix = options.idPrefix ?? "meteo-sounding";
+  const plotClipId = `${idPrefix}-plot-clip`;
   const stylesheet =
     options.stylesheet === undefined ? DEFAULT_SOUNDING_STYLESHEET : options.stylesheet;
   const { plotLeft, plotTop, plotWidth, plotHeight, barbX } = scene.scales;
@@ -68,6 +82,17 @@ export function renderSoundingSvg(
   const body: string[] = [];
 
   if (stylesheet) body.push(el("style", {}, `\n${stylesheet}\n`));
+  body.push(
+    el(
+      "defs",
+      {},
+      el(
+        "clipPath",
+        { id: plotClipId },
+        el("rect", { x: plotLeft, y: plotTop, width: plotWidth, height: plotHeight }),
+      ),
+    ),
+  );
 
   body.push(
     el("rect", {
@@ -79,6 +104,7 @@ export function renderSoundingSvg(
     }),
   );
 
+  const useFeet = scene.units?.altitude === "ft";
   for (const tick of scene.axes.altitude) {
     body.push(
       el("line", {
@@ -97,21 +123,26 @@ export function renderSoundingSvg(
           "text-anchor": "end",
           class: "meteo-sounding-tick",
         },
-        tick.labelMetres,
+        useFeet ? tick.labelFeet : tick.labelMetres,
       ),
     );
   }
 
+  const pUnit = scene.units?.pressure ?? "hPa";
   body.push(
     text(
       { x: plotRight + 8, y: plotTop - 6, class: "meteo-sounding-unit meteo-sounding-mono" },
-      "hPa",
+      pressureUnitLabel(pUnit),
     ),
   );
   // hPa ticks are secondary furniture — present, but muted below the
   // altitude labels they shadow.
   for (const tick of scene.axes.pressureAltitude) {
     if (tick.pressureHpa === null) continue;
+    const pressureText =
+      pUnit === "kPa"
+        ? String(Math.round(convertPressure(tick.pressureHpa, "kPa") * 10) / 10)
+        : String(tick.pressureHpa);
     body.push(
       el("line", {
         x1: plotRight,
@@ -129,7 +160,7 @@ export function renderSoundingSvg(
           class: "meteo-sounding-tick meteo-sounding-mono",
           opacity: 0.7,
         },
-        String(tick.pressureHpa),
+        pressureText,
       ),
     );
   }
@@ -164,7 +195,7 @@ export function renderSoundingSvg(
         "text-anchor": "middle",
         class: "meteo-sounding-unit",
       },
-      "°C",
+      temperatureUnitLabel(scene.units?.temperature ?? "C"),
     ),
   );
   if (scene.barbs.length > 0) {
@@ -176,14 +207,58 @@ export function renderSoundingSvg(
           "text-anchor": "middle",
           class: "meteo-sounding-unit meteo-sounding-mono",
         },
-        "km/h",
+        speedUnitLabel(scene.units?.speed ?? "kmh"),
       ),
     );
   }
 
+  const clipped: string[] = [];
+  for (const curve of scene.adiabats?.dry ?? []) {
+    clipped.push(
+      el("path", {
+        d: curve.path,
+        class: "meteo-sounding-dry-adiabat",
+        "stroke-width": 0.8,
+      }),
+    );
+  }
+  for (const curve of scene.adiabats?.moist ?? []) {
+    clipped.push(
+      el("path", {
+        d: curve.path,
+        class: "meteo-sounding-moist-adiabat",
+        "stroke-width": 0.8,
+      }),
+    );
+  }
+  if (scene.buoyancy?.positivePath) {
+    clipped.push(
+      el("path", {
+        d: scene.buoyancy.positivePath,
+        class: "meteo-sounding-buoyancy-pos",
+      }),
+    );
+  }
+  if (scene.buoyancy?.negativePath) {
+    clipped.push(
+      el("path", {
+        d: scene.buoyancy.negativePath,
+        class: "meteo-sounding-buoyancy-neg",
+      }),
+    );
+  }
+  if (scene.triggerTemperature) {
+    clipped.push(
+      el("path", {
+        d: scene.triggerTemperature.path,
+        class: "meteo-sounding-trigger-line",
+        "stroke-width": 1.2,
+      }),
+    );
+  }
   for (const mark of scene.marks) {
     if (mark.band) {
-      body.push(
+      clipped.push(
         el("rect", {
           x: plotLeft,
           y: short(mark.band.yHigh),
@@ -202,12 +277,12 @@ export function renderSoundingSvg(
       "stroke-width": 1.3,
     };
     if (mark.dash) line["stroke-dasharray"] = mark.dash;
-    body.push(el("line", line));
+    clipped.push(el("line", line));
   }
 
   for (const trace of scene.traces) {
     if (trace.bandPath) {
-      body.push(el("path", { d: trace.bandPath, class: `${trace.className}-band` }));
+      clipped.push(el("path", { d: trace.bandPath, class: `${trace.className}-band` }));
     }
   }
   // Hierarchy in paint order too: the dashed parcel derivation sits under
@@ -224,14 +299,14 @@ export function renderSoundingSvg(
       "stroke-linejoin": "round",
     };
     if (trace.dash) attrs["stroke-dasharray"] = trace.dash;
-    body.push(el("path", attrs));
+    clipped.push(el("path", attrs));
   };
   for (const trace of scene.traces) if (trace.key === "parcel") tracePath(trace);
   for (const trace of scene.traces) if (trace.key !== "parcel") tracePath(trace);
   for (const trace of scene.traces) {
     if (trace.key === "parcel") continue;
     for (const sample of trace.samples) {
-      body.push(
+      clipped.push(
         el("circle", {
           cx: short(sample.x),
           cy: short(sample.y),
@@ -244,7 +319,7 @@ export function renderSoundingSvg(
   }
 
   if (scene.lcl) {
-    body.push(
+    clipped.push(
       el("circle", {
         cx: short(scene.lcl.x),
         cy: short(scene.lcl.y),
@@ -253,6 +328,10 @@ export function renderSoundingSvg(
         "stroke-width": 1.2,
       }),
     );
+  }
+
+  if (clipped.length > 0) {
+    body.push(el("g", { "clip-path": `url(#${plotClipId})` }, `\n${clipped.join("\n")}\n`));
   }
 
   // Mark and LCL labels: collision-solved by the scene, printed in ink
@@ -313,7 +392,56 @@ export function renderSoundingSvg(
     );
   }
 
+  if (scene.triggerTemperature) {
+    const trig = scene.triggerTemperature;
+    const tx = Math.min(plotRight - 4, Math.max(plotLeft + 4, trig.x));
+    const anchor = tx > plotLeft + plotWidth * 0.62 ? "end" : "start";
+    const labelX = anchor === "end" ? tx - 6 : tx + 6;
+    body.push(
+      el("path", {
+        d: `M${short(trig.x)} ${short(trig.y - 5)} L${short(trig.x + 4)} ${short(trig.y + 2)} L${short(trig.x - 4)} ${short(trig.y + 2)} Z`,
+        class: "meteo-sounding-trigger",
+        "stroke-width": 1.1,
+      }),
+      text(
+        {
+          x: short(labelX),
+          y: short(trig.y - 6),
+          "text-anchor": anchor,
+          class: "meteo-sounding-trigger-label meteo-sounding-haloed-text meteo-sounding-mono",
+          "stroke-width": 2.4,
+        },
+        trig.label,
+      ),
+    );
+  }
+
   for (const barb of scene.barbs) body.push(renderBarb(barb, barbX));
+
+  if (scene.selection) {
+    body.push(
+      el("line", {
+        x1: short(scene.selection.x1),
+        x2: short(scene.selection.x2),
+        y1: short(scene.selection.y),
+        y2: short(scene.selection.y),
+        class: "meteo-sounding-selection-line",
+        "stroke-width": 1.2,
+        "stroke-dasharray": "3 4",
+      }),
+    );
+    if (scene.selection.barb) {
+      body.push(
+        el("circle", {
+          cx: short(barbX),
+          cy: short(scene.selection.barb.y),
+          r: 11,
+          class: "meteo-sounding-selection-ring",
+          "stroke-width": 1.4,
+        }),
+      );
+    }
+  }
 
   body.push(
     text(
@@ -393,11 +521,12 @@ function keyRowItems(spec: SoundingKeySpec): KeyRowItem[][] {
  */
 export function renderSoundingKeySvg(
   spec: SoundingKeySpec,
-  options: RenderSoundingSvgOptions = {},
+  options: RenderSoundingKeySvgOptions = {},
 ): string {
+  const idPrefix = options.idPrefix ?? "meteo-sounding-key";
   const stylesheet =
     options.stylesheet === undefined ? DEFAULT_SOUNDING_STYLESHEET : options.stylesheet;
-  const rows = keyRowItems(spec);
+  const rawRows = keyRowItems(spec);
   const swatchWidth = (item: KeyRowItem) => {
     if (item.kind === "line") return KEY_SWATCH_W;
     if (item.kind === "chip") return KEY_CHIP_W;
@@ -409,7 +538,35 @@ export function renderSoundingKeySvg(
   const rowWidth = (row: KeyRowItem[]) =>
     row.reduce((sum, item) => sum + itemWidth(item), 0) +
     KEY_ENTRY_GAP * Math.max(row.length - 1, 0);
-  const width = Math.max(...rows.map(rowWidth), 0) + 2 * KEY_PAD;
+
+  const rows: KeyRowItem[][] = [];
+  if (options.maxWidthPx !== undefined && options.maxWidthPx > 0) {
+    const innerBudget = Math.max(1, options.maxWidthPx - 2 * KEY_PAD);
+    for (const sourceRow of rawRows) {
+      let current: KeyRowItem[] = [];
+      let currentW = 0;
+      for (const item of sourceRow) {
+        const w = itemWidth(item);
+        if (current.length > 0 && currentW + KEY_ENTRY_GAP + w > innerBudget) {
+          rows.push(current);
+          current = [item];
+          currentW = w;
+        } else {
+          currentW = current.length === 0 ? w : currentW + KEY_ENTRY_GAP + w;
+          current.push(item);
+        }
+      }
+      if (current.length > 0) rows.push(current);
+    }
+  } else {
+    rows.push(...rawRows);
+  }
+
+  const naturalWidth = Math.max(...rows.map(rowWidth), 0) + 2 * KEY_PAD;
+  const width =
+    options.maxWidthPx !== undefined && options.maxWidthPx > 0
+      ? Math.max(options.maxWidthPx, naturalWidth)
+      : naturalWidth;
   const height = rows.length * KEY_ROW_H + 12;
 
   const body: string[] = [];
@@ -489,6 +646,7 @@ export function renderSoundingKeySvg(
     "svg",
     {
       xmlns: "http://www.w3.org/2000/svg",
+      id: idPrefix,
       viewBox: `0 0 ${short(width)} ${short(height)}`,
       role: "img",
       "aria-label": `Sounding key: ${labels.join(", ") || "empty"}.`,

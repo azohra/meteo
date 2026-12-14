@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildMeteogramScene } from "../src/scene/index.js";
 import {
   DEFAULT_STYLESHEET,
+  GRAM_BASE_TOKENS,
   STABILITY_TOKEN_DEFAULTS,
   TOKEN_DEFAULTS,
   renderMeteogramSvg,
@@ -77,14 +78,22 @@ describe("renderMeteogramSvg structure", () => {
 
   it("derives every stylesheet fallback from the exported token maps", () => {
     let sheet = DEFAULT_STYLESHEET;
+    const haloBase = GRAM_BASE_TOKENS.halo;
+    const haloFallback = haloBase
+      ? `var(${haloBase}, ${TOKEN_DEFAULTS.halo})`
+      : TOKEN_DEFAULTS.halo;
     for (const element of ["series", "barb", "marker", "text"]) {
       sheet = sheet.replaceAll(
-        `var(--meteo-gram-halo-${element}, var(--meteo-gram-halo, ${TOKEN_DEFAULTS.halo}))`,
+        `var(--meteo-gram-halo-${element}, var(--meteo-gram-halo, ${haloFallback}))`,
         "",
       );
     }
     for (const [name, value] of Object.entries(TOKEN_DEFAULTS)) {
-      sheet = sheet.replaceAll(`var(--meteo-gram-${name}, ${value})`, "");
+      const base = GRAM_BASE_TOKENS[name as keyof typeof TOKEN_DEFAULTS];
+      const expr = base
+        ? `var(--meteo-gram-${name}, var(${base}, ${value}))`
+        : `var(--meteo-gram-${name}, ${value})`;
+      sheet = sheet.replaceAll(expr, "");
     }
     for (const [name, value] of Object.entries(STABILITY_TOKEN_DEFAULTS)) {
       sheet = sheet.replaceAll(`var(--meteo-gram-stab-${name}, ${value})`, "");
