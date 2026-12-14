@@ -299,11 +299,12 @@ async function advanceRunsIndex(
     }
     mkdirSync(dirname(runsPath), { recursive: true });
     writeJson(runsPath, merged, { compact: false });
+    // If a proxy still supplies R2's weak gzip ETag, use the quoted object tag for If-Match.
     const conditional =
       existing === null
         ? { ifNoneMatch: "*" }
         : existing.etag !== null
-          ? { ifMatch: existing.etag }
+          ? { ifMatch: existing.etag.replace(/^w\/(?=")/i, "") }
           : {};
     try {
       await putObject(

@@ -125,7 +125,12 @@ export async function fetchPublishedS3WithEtag(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     let exchange: { status: number; payload: Uint8Array; etag: string | null } | null = null;
     try {
-      exchange = await signedS3Fetch(normalizedKey, { method: "GET" }, options);
+      // R2 can return a weak ETag when it compresses JSON on the fly.
+      exchange = await signedS3Fetch(
+        normalizedKey,
+        { method: "GET", headers: { "accept-encoding": "identity" } },
+        options,
+      );
     } catch (error) {
       if (error instanceof PublisherConfigurationError) throw error;
       lastError = error instanceof Error ? error : new Error(String(error));

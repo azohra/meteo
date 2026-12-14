@@ -174,17 +174,19 @@ function authorizationOf(wire: StubbedWire, index = 0): string | undefined {
 }
 
 describe("fetchPublished through the authenticated S3 API", () => {
-  it("reads the bucket with a SigV4-signed GET and returns the bytes", async () => {
+  it("reads runs.json with a SigV4-signed GET requesting identity encoding", async () => {
     s3Env();
     const wire = stubFetch([{ status: 200, body: "payload" }]);
 
-    const payload = await fetchPublished("gfs/manifest.json", { fetch: wire.fetch });
+    const payload = await fetchPublished("runs.json", { fetch: wire.fetch });
 
     expect(new TextDecoder().decode(payload!)).toBe("payload");
     expect(wire.requests.map((request) => request.url)).toEqual([
-      `${ENDPOINT}/meteo-data/gfs/manifest.json`,
+      `${ENDPOINT}/meteo-data/runs.json`,
     ]);
+    expect(wire.requests[0]?.init?.headers?.["accept-encoding"]).toBe("identity");
     expect(authorizationOf(wire)).toMatch(/^AWS4-HMAC-SHA256 Credential=key\//);
+    expect(authorizationOf(wire)).toContain("SignedHeaders=accept-encoding;");
   });
 
   it("honours the bucket override", async () => {
