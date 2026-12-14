@@ -20,7 +20,7 @@ lookup is O(1) per point.
 |---|---|---|
 | 3.0 | Regular latitude-longitude | GFS 0.25°, GDPS 0.15°, GEPS 0.5° |
 | 3.1 | Rotated latitude-longitude | Every ECCC HRDPS, RDPS, REPS, and RAQDPS field |
-| 3.30 | Lambert conformal | HRRR CONUS 3 km, NAM 12 km and CONUS nest |
+| 3.30 | Lambert conformal | HRRR CONUS 3 km, RRFS 3 km |
 
 `nearestGridpoint` reports the great-circle distance alongside the
 index, because callers use the distance as the out-of-domain guard. It

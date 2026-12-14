@@ -28,11 +28,11 @@
           <p>The contract, derivations, chart geometry, and polling stores need no framework. The components are optional.</p>
         </div>
         <div role="listitem">
-          <h2>Rendered natively</h2>
-          <p>Dials, graded history, wind roses, and daily patterns render in your page, without a vendor iframe.</p>
+          <h2>No vendor iframes</h2>
+          <p>Dials, graded history, wind roses, and daily patterns render directly in your page.</p>
         </div>
         <div role="listitem">
-          <h2>Two peer bindings</h2>
+          <h2>React and custom elements</h2>
           <p>Use React components or framework-free custom elements; both share the same core and produce identical DOM.</p>
         </div>
       </div>
@@ -72,7 +72,7 @@
   }
 
   .station-hero-inner {
-    padding-block: clamp(2.75rem, 6vw, 4.5rem) clamp(1.5rem, 3vw, 2rem);
+    padding-block: clamp(2rem, 4vw, 3rem) clamp(1.25rem, 2.5vw, 1.75rem);
   }
 
   /* The wire and the pixels: copy over values on the left, the demo
@@ -122,7 +122,7 @@
   .station-cta-quiet {
     background: transparent;
     color: var(--ink);
-    border: 1px solid var(--rule);
+    border: 1px solid var(--rule-strong);
   }
   .station-cta-quiet:hover {
     background: transparent;

@@ -3,13 +3,14 @@ import { guardStaticBrowsing } from "./helpers";
 
 /* /playground/ runs the real published browser bindings from
    @azohra/meteo.briefing/elements and @azohra/meteo.station/elements.
-   These tests hold the interactive workbench to zero console/page errors,
-   zero external requests on load, live Meteogram -> Sounding/Hodograph sync,
-   unit conversion, live launch-arc analysis, station presets, and mobile
+   These tests hold the tabbed workbench to zero console/page errors,
+   zero external requests on load, compact above-the-fold Meteogram layout,
+   live Meteogram -> Sounding/Hodograph sync, unit conversion, colocated
+   launch-arc analysis, 3-site HRDPS overview, live station deck, and mobile
    containment at 375px. */
 
 test.describe("/playground/ interactive workbench", () => {
-  test("renders all live instruments cleanly with zero errors or external requests", async ({
+  test("renders the tabbed workbench with Meteogram above the fold and zero errors or external requests", async ({
     page,
     baseURL,
   }) => {
@@ -21,26 +22,49 @@ test.describe("/playground/ interactive workbench", () => {
     });
     const externalRequests = await guardStaticBrowsing(page, baseURL!);
 
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/playground/", { waitUntil: "networkidle" });
 
     await expect(page.locator("#pg-title")).toBeVisible();
-    await expect(page.locator("#pg-forecast-deck meteo-meteogram svg")).toBeVisible();
+    const gramSvg = page.locator("#pg-forecast-deck meteo-meteogram svg");
+    await expect(gramSvg).toBeVisible();
     await expect(page.locator("#pg-forecast-deck meteo-sounding svg")).toBeVisible();
     await expect(page.locator("#pg-forecast-deck meteo-hodograph svg")).toBeVisible();
 
-    // Multi-site overview renders rows via compareSites
-    await expect(page.locator("#pg-site-overview tbody tr")).toHaveCount(6);
+    // Above-the-fold check: the Meteogram starts comfortably in the top half of a 1280x800 screen
+    // with zero duplicate unit toolbars.
+    await expect(
+      page.locator('#pg-forecast-deck meteo-meteogram [aria-label="Display units"]'),
+    ).toBeHidden();
+    const gramBox = await gramSvg.boundingBox();
+    expect(gramBox, "Meteogram bounding box").not.toBeNull();
+    expect(gramBox!.y).toBeLessThan(370);
 
-    // Live station card and 3 s sample strip render from deterministic fixture
+    // Unified picker carries dynamic ensemble member count (9 members, not hardcoded 20).
+    await expect(page.locator('#pg-scenario option[value="ensemble-wide"]')).toHaveText(
+      "Wide ensemble spread (9 members)",
+    );
+
+    // Tab 2: Multi-site overview (real 3 BC HRDPS sites) & verification scorecard with synthetic disclosure.
+    await page.getByRole("tab", { name: "Multi-site & verification" }).click();
+    await expect(page.locator("#pg-site-overview tbody tr")).toHaveCount(3);
+    await expect(page.locator(".pg-disclosure")).toContainText("Synthetic 36-hour fixture");
+    await expect(page.locator("#pg-verify-body tr")).toHaveCount(3);
+    expect(await page.locator("#pg-verify-buckets tr").count()).toBeGreaterThanOrEqual(2);
+
+    // Clicking a BC sample site switches to Tab 1 and syncs the unified picker.
+    await page.locator("#pg-site-overview tbody tr button").first().click();
+    await expect(page.locator("#pg-panel-deck")).toBeVisible();
+    await expect(page.locator("#pg-scenario")).toHaveValue(/^sample-/);
+
+    // Tab 3: Live station card, 3 s sample strip, and wind rose render from deterministic fixture.
+    await page.getByRole("tab", { name: "Live station" }).click();
     const stationCard = page.locator("#pg-station-card article.meteo-station-card");
     await expect(stationCard).toBeVisible();
     await expect(stationCard.locator(".meteo-station-card-name")).toHaveText("Launch Ridge");
     await expect(stationCard.locator(".meteo-wind-dial")).toBeVisible();
     await expect(page.locator("#pg-sample-strip svg")).toBeVisible();
-
-    // Verification scorecard renders all 3 models and lead-time buckets
-    await expect(page.locator("#pg-verify-body tr")).toHaveCount(3);
-    expect(await page.locator("#pg-verify-buckets tr").count()).toBeGreaterThanOrEqual(2);
+    await expect(page.locator("#pg-station-rose svg")).toBeVisible();
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -74,7 +98,7 @@ test.describe("/playground/ interactive workbench", () => {
     await expect(readout).toContainText(updatedHodoTime);
   });
 
-  test("switching scenarios, units, overlays, and launch arcs updates every surface", async ({
+  test("switching scenarios, models, units, overlays, and launch arcs updates every surface", async ({
     page,
     baseURL,
   }) => {
@@ -83,9 +107,15 @@ test.describe("/playground/ interactive workbench", () => {
     await guardStaticBrowsing(page, baseURL!);
     await page.goto("/playground/", { waitUntil: "networkidle" });
 
-    // Multi-model scenario reveals the compare board
+    // Multi-model scenario reveals the compare board and syncs findings on model pill switch
     await page.locator("#pg-scenario").selectOption("multi-model-timing");
     await expect(page.locator("#pg-forecast-deck meteo-compare-board svg")).toBeVisible();
+    const findingsBeforeModel = await page.locator("#pg-launch-findings").textContent();
+    await page
+      .locator("#pg-forecast-deck")
+      .getByRole("button", { name: "hrrr-conus", exact: true })
+      .click();
+    expect(await page.locator("#pg-launch-findings").textContent()).not.toBe(findingsBeforeModel);
 
     // Passive smoke scenario exposes smoke-adjusted toggle
     await page.locator("#pg-scenario").selectOption("smoke-over-thermals");
@@ -102,18 +132,14 @@ test.describe("/playground/ interactive workbench", () => {
     await page.locator("#pg-overlay-station").check();
     await expect(page.locator("#pg-forecast-deck meteo-meteogram svg")).toBeVisible();
 
-    // Unit switching updates altitude, speed, temperature, and station display
+    // Unit switching updates altitude, speed, temperature, verification, and station display
     await page.getByRole("button", { name: "ft", exact: true }).click();
     await expect(page.locator("#pg-launch-elev-value")).toContainText("ft");
 
     await page.getByRole("button", { name: "kt", exact: true }).click();
-    await expect(page.locator("#pg-station-card .meteo-wind-dial")).toContainText("kn");
-    await expect(page.locator("#pg-verify-body")).toContainText("kt");
-
     await page.getByRole("button", { name: "°F", exact: true }).click();
-    await expect(page.locator("#pg-verify-body")).toContainText("°F");
 
-    // Changing launch arc preset updates analyzeForecast findings & compass
+    // Changing launch arc preset updates colocated analyzeForecast findings & compass
     const findings = page.locator("#pg-launch-findings");
     const beforeFindings = await findings.textContent();
     const beforeArc = await page.locator("#pg-compass-arc").getAttribute("d");
@@ -122,32 +148,60 @@ test.describe("/playground/ interactive workbench", () => {
     expect(await page.locator("#pg-compass-arc").getAttribute("d")).not.toBe(beforeArc);
     expect(await findings.textContent()).not.toBe(beforeFindings);
 
-    // Switching verification ranking metric keeps 3 valid rows
+    // Collapsing and re-opening Launch controls rail works cleanly
+    await page.locator("#pg-launch-toggle").click();
+    await expect(page.locator("#pg-launch-rail")).toBeHidden();
+    await page.locator("#pg-launch-toggle").click();
+    await expect(page.locator("#pg-launch-rail")).toBeVisible();
+
+    // Custom JSON drawer toggles open and reports structured validation issues without throwing
+    await page.locator("#pg-loader-toggle").click();
+    await expect(page.locator("#pg-loader-panel")).toBeVisible();
+    await page.locator("#pg-custom-json").fill('{"schemaVersion": 2}');
+    await page.getByRole("button", { name: "Validate and load" }).click();
+    await expect(page.locator("#pg-custom-status")).toContainText("Contract validation failed");
+
+    // Verification tab reflects active units and ranking metric switcher
+    await page.getByRole("tab", { name: "Multi-site & verification" }).click();
+    await expect(page.locator("#pg-verify-body")).toContainText("kt");
+    await expect(page.locator("#pg-verify-body")).toContainText("°F");
     await page.getByRole("button", { name: "Direction MAE", exact: true }).click();
     await expect(page.locator("#pg-verify-body tr")).toHaveCount(3);
 
-    // Switching station preset updates card title
+    // Live station tab reflects kt unit, preset switch, and OpenWindMap offline fallback
+    await page.getByRole("tab", { name: "Live station" }).click();
+    await expect(page.locator("#pg-station-card .meteo-wind-dial")).toContainText("kt");
     await page.getByRole("button", { name: "Summit Logger (Campbell)" }).click();
     await expect(page.locator("#pg-station-card .meteo-station-card-name")).toHaveText(
       "Summit Logger",
     );
 
-    // Custom JSON validation reports structured issues without throwing
-    await page.locator(".pg-loader summary").click();
-    await page.locator("#pg-custom-json").fill('{"schemaVersion": 2}');
-    await page.getByRole("button", { name: "Validate and load" }).click();
-    await expect(page.locator("#pg-custom-status")).toContainText("Contract validation failed");
-
-    // OpenWindMap lookup degrades gracefully offline without dropping the simulated station
     await page.locator("#pg-owm-id").fill("521");
     await page.getByRole("button", { name: "Load station" }).click();
-    await expect(page.locator("#pg-owm-status")).toContainText("simulated launch station remains active");
+    await expect(page.locator("#pg-owm-status")).toContainText(
+      "simulated launch station remains active",
+    );
     await expect(page.locator("#pg-station-card article.meteo-station-card")).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });
 
-  test("holds layout at 375px mobile width without horizontal overflow", async ({
+  test("deep-linking #station and #verification opens the matching tab", async ({
+    page,
+    baseURL,
+  }) => {
+    await guardStaticBrowsing(page, baseURL!);
+
+    await page.goto("/playground/#station", { waitUntil: "networkidle" });
+    await expect(page.locator("#pg-panel-station")).toBeVisible();
+    await expect(page.locator("#pg-panel-deck")).toBeHidden();
+
+    await page.goto("/playground/#verification", { waitUntil: "networkidle" });
+    await expect(page.locator("#pg-panel-sites")).toBeVisible();
+    await expect(page.locator("#pg-verify-body tr")).toHaveCount(3);
+  });
+
+  test("holds layout at 375px mobile width without horizontal overflow and compact header", async ({
     page,
     baseURL,
   }) => {
@@ -158,12 +212,24 @@ test.describe("/playground/ interactive workbench", () => {
 
     await page.goto("/playground/", { waitUntil: "networkidle" });
     await expect(page.locator("#pg-forecast-deck meteo-meteogram svg")).toBeVisible();
-    await expect(page.locator("#pg-station-card article.meteo-station-card")).toBeVisible();
+
+    // Mobile sticky header stays compact on a single row (<= 68px).
+    const headerBox = await page.locator(".site-header").boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(headerBox!.height).toBeLessThanOrEqual(68);
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow, "horizontal overflow px at 375px").toBeLessThanOrEqual(1);
+
+    await page.getByRole("tab", { name: "Live station" }).click();
+    await expect(page.locator("#pg-station-card article.meteo-station-card")).toBeVisible();
+    const stationOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(stationOverflow, "station tab horizontal overflow px at 375px").toBeLessThanOrEqual(1);
+
     expect(pageErrors).toEqual([]);
   });
 });

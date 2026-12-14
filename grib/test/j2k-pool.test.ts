@@ -256,8 +256,11 @@ class MockWorker implements PoolWorkerLike {
   private readonly exitListeners: Array<(code: number) => void> = [];
   readonly received: J2kWorkerRequest[] = [];
   terminated = false;
+  throwOnPost: ((message: J2kWorkerRequest) => Error | undefined) | undefined;
 
   postMessage(message: J2kWorkerRequest): void {
+    const err = this.throwOnPost?.(message);
+    if (err !== undefined) throw err;
     this.received.push(message);
   }
   on(event: "message", listener: (response: J2kWorkerResponse) => void): this;
@@ -368,6 +371,57 @@ describe("J2K pool core failure isolation and O(1) queue", () => {
     await Promise.all(promises);
     expect(completed).toEqual(Array.from({ length: 160 }, (_, idx) => idx));
     await core.close();
+  });
+
+  it("recovers cleanly when postMessage throws on direct dispatch or queue drain", async () => {
+    let worker!: MockWorker;
+    const core = await createJ2kPoolCore(1, () => {
+      worker = new MockWorker();
+      queueMicrotask(() => worker.emitMessage({ type: "ready" }));
+      return worker;
+    });
+
+    // Direct dispatch throw: job rejects, worker returns to idle unwedged.
+    worker.throwOnPost = () => new Error("detached buffer");
+    await expect(core.runJob({ kind: "field", codestream: new ArrayBuffer(0) })).rejects.toThrow(
+      /detached buffer/,
+    );
+    expect(core.liveWorkers()).toBe(1);
+
+    // Queue drain inside on("message"): job1 runs, job2 throws on postMessage,
+    // job3 must still be dispatched immediately without throwing inside on("message").
+    worker.throwOnPost = (req) => (req.id === 3 ? new Error("bad transfer") : undefined);
+    const job1 = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) }); // id 2
+    const job2 = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) }); // id 3 (throws)
+    const job3 = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) }); // id 4
+
+    expect(worker.received).toHaveLength(1);
+    expect(() => worker.emitMessage({ type: "done", id: worker.received[0]!.id })).not.toThrow();
+    await expect(job1).resolves.toEqual({ type: "done", id: 2 });
+    await expect(job2).rejects.toThrow(/bad transfer/);
+
+    expect(worker.received).toHaveLength(2);
+    expect(worker.received[1]!.id).toBe(4);
+    worker.emitMessage({ type: "done", id: 4 });
+    await expect(job3).resolves.toEqual({ type: "done", id: 4 });
+    await core.close();
+  });
+
+  it("rejects pool boot if a worker exits before sending ready", async () => {
+    const mocks: MockWorker[] = [];
+    const boot = createJ2kPoolCore(2, () => {
+      const w = new MockWorker();
+      mocks.push(w);
+      if (mocks.length === 1) {
+        queueMicrotask(() => w.emitMessage({ type: "ready" }));
+      } else {
+        queueMicrotask(() => w.emitExit(1));
+      }
+      return w;
+    });
+
+    await expect(boot).rejects.toThrow(/exited with code 1 before becoming ready/);
+    expect(mocks[0]!.terminated).toBe(true);
   });
 });
 

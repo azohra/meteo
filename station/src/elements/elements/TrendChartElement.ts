@@ -1,6 +1,7 @@
-import { requireResolved } from "../../index.js";
+import { requireResolved } from "../../display.js";
 import { TREND_CLASS, readoutAriaLive, trendGate, trendScene } from "../../scene/index.js";
-import type { FormatTime, History, StationStrings } from "../../index.js";
+import type { FormatTime, StationStrings } from "../../strings.js";
+import type { History } from "../../contract.js";
 import type { TrendSeries } from "../../geometry.js";
 import type { TrendScene } from "../../scene/index.js";
 import { ELEMENTS_AMBIENT_HINT } from "../lib/ambient.js";
@@ -94,8 +95,10 @@ export class TrendChartElement extends MeteoStationElement {
     return renderScene(
       scene.draw([], {
         onClick: (event: Event) => this.#cursor.handleClick(event as MouseEvent),
+        onKeyDown: (event: Event) => this.#cursor.handleKeyDown(event as KeyboardEvent),
         onPointerLeave: () => this.#cursor.handlePointerLeave(),
         onPointerMove: (event: Event) => this.#cursor.handlePointerMove(event as PointerEvent),
+        tabindex: 0,
       }),
     );
   }

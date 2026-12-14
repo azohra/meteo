@@ -5,6 +5,7 @@ import { parseSiteContext } from "@azohra/meteo.briefing/contract";
 import { describe, expect, it } from "vitest";
 import { roundDocument, writeJson } from "../src/publish.js";
 import {
+  CogHttpError,
   MRDEM30_URL,
   SOURCES,
   buildDocument,
@@ -21,6 +22,7 @@ import {
   lidarbcCandidates,
   lidarbcUrls,
   mPerDegLon,
+  openCog,
   percentileBelow,
   pickElevation,
   stitchedCogWindow,
@@ -65,6 +67,15 @@ describe("tile keys", () => {
     expect(worldcoverUrl(48.0, -120.0)).toContain("N48W120");
     expect(worldcoverUrl(47.999999, -117.000001)).toContain("N45W120");
     expect(worldcoverUrl(46.5, 8.3)).toContain("N45E006");
+  });
+
+  it("normalizes longitude 180 and out-of-range longitudes to W180 rather than nonexistent E180", () => {
+    expect(glo30Url(-16.5, 180)).toContain("S17_00_W180_00");
+    expect(glo30Url(-16.5, 180)).not.toContain("E180");
+    expect(worldcoverUrl(-16.5, 180)).toContain("S18W180");
+    expect(worldcoverUrl(-16.5, 180)).not.toContain("E180");
+    expect(glo30Url(10.2, -180.5)).toContain("N10_00_E179_00");
+    expect(worldcoverUrl(10.2, 181.0)).toContain("N09W180");
   });
 });
 
@@ -284,6 +295,34 @@ describe("landCoverFromWindow", () => {
         [100],
       ),
     ).toThrowError(/WorldCover returned nodata/);
+  });
+
+  it("rejects out-of-bounds columns rather than indexing into an adjacent row", () => {
+    const lats = [49.001, 49.0, 48.999];
+    const lons = [-117.001, -117.0, -116.999];
+    const values = new Uint8Array(9).fill(10);
+    const window: RasterWindow = { values, mask: null, rows: 3, cols: 3 };
+
+    // row = 1 (interior), col = 3 (one past right edge): 1 * 3 + 3 = 6 would hit row 2 col 0 without bounds check.
+    expect(() =>
+      landCoverFromWindow(
+        window,
+        lats,
+        lons,
+        { slug: "east-outside", latitude: 49.0, longitude: -116.998 },
+        [100],
+      ),
+    ).toThrowError(/outside the WorldCover window/);
+    // row = 1 (interior), col = -1: 1 * 3 - 1 = 2 would hit row 0 col 2 without bounds check.
+    expect(() =>
+      landCoverFromWindow(
+        window,
+        lats,
+        lons,
+        { slug: "west-outside", latitude: 49.0, longitude: -117.002 },
+        [100],
+      ),
+    ).toThrowError(/outside the WorldCover window/);
   });
 });
 
@@ -708,6 +747,97 @@ describe("stitchedCogWindow", () => {
     expect(r3.grassland).toBeLessThan(0.55);
     expect(r3.treeCover).toBeGreaterThan(0.45);
     expect(r3.treeCover).toBeLessThan(0.55);
+  });
+
+  it("detects real HTTP 404 from geotiff's custom client as a missing ocean tile and rethrows 500", async () => {
+    let seenSignal: AbortSignal | undefined;
+    let cancelledBodies = 0;
+    const httpFetch = (status: number) => async (_url: string, init?: { signal?: AbortSignal }) => {
+      seenSignal = init?.signal;
+      return {
+        status,
+        headers: new Headers(),
+        body: {
+          cancel: async () => {
+            cancelledBodies += 1;
+          },
+        },
+        arrayBuffer: async () => new ArrayBuffer(0),
+      };
+    };
+
+    let thrown: unknown;
+    try {
+      await openCog("https://example.test/ocean.tif", httpFetch(404));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CogHttpError);
+    expect((thrown as CogHttpError).status).toBe(404);
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+    expect(cancelledBodies).toBe(1);
+
+    // Coastal site straddling an ocean tile: openCog returning real HTTP 404 is skipped cleanly.
+    const site: SitePoint = { slug: "coast", latitude: 49.5, longitude: -117.0 };
+    const anchorUrl = glo30Url(site.latitude, site.longitude);
+    const { window } = await stitchedCogWindow(
+      glo30Url,
+      1,
+      async (url) => {
+        if (url === anchorUrl) {
+          const [latTile, lonTile] = parseGlo30Coords(url);
+          return syntheticGlo30Tile(latTile, lonTile, () => 200);
+        }
+        return openCog(url, httpFetch(404));
+      },
+      site.latitude,
+      site.longitude,
+      10_200,
+    );
+    expect(window.mask).not.toBeNull();
+
+    // Non-404 (e.g. HTTP 500) through real openCog must NOT be treated as a missing ocean tile.
+    await expect(
+      stitchedCogWindow(
+        glo30Url,
+        1,
+        async (url) => {
+          if (url === anchorUrl) {
+            const [latTile, lonTile] = parseGlo30Coords(url);
+            return syntheticGlo30Tile(latTile, lonTile, () => 200);
+          }
+          return openCog(url, httpFetch(500));
+        },
+        site.latitude,
+        site.longitude,
+        10_200,
+      ),
+    ).rejects.toBeInstanceOf(CogHttpError);
+  });
+
+  it("keeps edge rows and columns when a same-scale neighbor tile is sub-pixel misaligned", async () => {
+    const site: SitePoint = { slug: "shifted-seam", latitude: 49.5, longitude: -117.0 };
+    const anchorUrl = glo30Url(site.latitude, site.longitude);
+    const { window } = await stitchedCogWindow(
+      glo30Url,
+      1,
+      async (url) => {
+        const [latTile, lonTile] = parseGlo30Coords(url);
+        const base = syntheticGlo30Tile(latTile, lonTile, () => 1000);
+        if (url === anchorUrl) return base;
+        // Shift neighbor origin by half a pixel while keeping identical pixel scale.
+        const [a, b, c, d, e, f] = base.transform;
+        return {
+          ...base,
+          transform: [a, b, c + 0.5 * a, d, e, f + 0.5 * e] as const,
+        };
+      },
+      site.latitude,
+      site.longitude,
+      2_000,
+    );
+    // No seam pixels should be dropped into nodata.
+    expect(window.mask).toBeNull();
   });
 });
 

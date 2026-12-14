@@ -11,16 +11,18 @@ describe("normalizeWindnerdStationKey", () => {
     expect(normalizeWindnerdStationKey("  mara ")).toBe("mara");
   });
 
-  it("accepts a pasted station page URL", () => {
-    expect(normalizeWindnerdStationKey("https://windnerd.net/en/bluff-launch")).toBe(
-      "bluff-launch",
-    );
+  it("accepts a pasted station page URL across WindNerd locales", () => {
+    for (const locale of ["en", "fr", "de", "it", "es"]) {
+      expect(normalizeWindnerdStationKey(`https://windnerd.net/${locale}/bluff-launch`)).toBe(
+        "bluff-launch",
+      );
+    }
   });
 
   it("rejects other hosts, protocols, and paths", () => {
     expect(normalizeWindnerdStationKey("https://evil.example/en/bluff-launch")).toBeNull();
     expect(normalizeWindnerdStationKey("http://windnerd.net/en/bluff-launch")).toBeNull();
-    expect(normalizeWindnerdStationKey("https://windnerd.net/fr/bluff-launch")).toBeNull();
+    expect(normalizeWindnerdStationKey("https://windnerd.net/api/bluff-launch")).toBeNull();
     expect(normalizeWindnerdStationKey("https://windnerd.net/en/a/b")).toBeNull();
     expect(normalizeWindnerdStationKey("Not A Key")).toBeNull();
     expect(normalizeWindnerdStationKey("")).toBeNull();

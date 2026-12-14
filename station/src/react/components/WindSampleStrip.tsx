@@ -1,6 +1,6 @@
 "use client";
 import { useRef } from "react";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import {
   SAMPLE_STRIP_CLASS,
   readoutAriaLive,
@@ -8,28 +8,34 @@ import {
   sampleStripScene,
 } from "../../scene/index.js";
 import { renderScene } from "./SceneTree.js";
-import type { FavorableDirection, LiveSamples, SpeedUnit } from "../../index.js";
-import type { FormatTime, StationStringOverrides, StationStrings } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { LiveSamples, Station } from "../../contract.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { FormatTime, StationStringOverrides, StationStrings } from "../../strings.js";
 import { useMeasuredChartWidth } from "../hooks/useMeasuredChartWidth.js";
 import { usePinnedCursor } from "../lib/use-pinned-cursor.js";
 import { Readout } from "./Readout.js";
-import { useStationFeedContext } from "./StationFeedProvider.js";
+import { resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 
 /* The history chart's live sibling, samples-only by design: the rolling
- * sample window in, the same frame and rows out. The host owns the live
- * subscription (useStationLive) and hands the window over; instants stay
- * ungraded — thresholds grade sustained wind, never a single sample. */
+ * sample window in, the same frame and rows out. Accepts an explicit
+ * samples block or reads the station's samples from StationFeedProvider;
+ * instants stay ungraded — thresholds grade sustained wind, never one sample. */
 export function WindSampleStrip({
-  samples,
-  stationName,
+  samples: samplesProp,
+  station: stationProp,
+  stationId,
+  stationName: stationNameProp,
   unit: unitProp,
   favorableDirections: favorableDirectionsProp,
   plotHeight,
   strings: stringsProp,
   formatTime: formatTimeProp,
 }: {
-  samples: LiveSamples | null | undefined;
-  stationName: string;
+  samples?: LiveSamples | null;
+  station?: Station;
+  stationId?: string;
+  stationName?: string;
   unit?: SpeedUnit;
   favorableDirections?: FavorableDirection[] | null;
   plotHeight?: number;
@@ -37,6 +43,16 @@ export function WindSampleStrip({
   formatTime?: FormatTime;
 }) {
   const context = useStationFeedContext();
+  const station =
+    stationProp ??
+    (samplesProp === undefined ? (resolveStation(context, stationId) ?? undefined) : undefined);
+  const samples =
+    samplesProp !== undefined
+      ? samplesProp
+      : station?.status === "ok"
+        ? (station.samples ?? null)
+        : null;
+  const stationName = stationNameProp ?? station?.name ?? "";
   const { favorableDirections, formatTime, unit, words } = resolveDisplay(context, {
     formatTime: formatTimeProp,
     strings: stringsProp,
@@ -117,8 +133,10 @@ function MeasuredStrip({
       {renderScene(
         scene.draw(cursor, {
           onClick: pinned.handleClick,
+          onKeyDown: pinned.handleKeyDown,
           onPointerLeave: pinned.handlePointerLeave,
           onPointerMove: pinned.handlePointerMove,
+          tabindex: 0,
         }),
       )}
     </>

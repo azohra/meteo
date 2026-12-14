@@ -7,6 +7,7 @@ import { HISTORY_GAP_TOLERANCE_FACTOR } from "./geometry.js";
 export const DIAL_SIZE = 160;
 export const DIAL_CENTRE = DIAL_SIZE / 2;
 export const DIAL_RING_RADIUS = 70;
+export const DIAL_FAVORABLE_RING_RADIUS = 75;
 export const DIAL_TICK_INNER = 64;
 export const DIAL_CARDINAL_TICK_INNER = 58;
 export const DIAL_LETTER_RADIUS = 46;
@@ -39,14 +40,14 @@ export function dialNeedlePoints(fromDeg: number): string {
   return `${dialAt(tip)} ${dialAt(left)} ${dialAt(right)}`;
 }
 
-/* The dial's verdict ring rides the bezel radius, mirroring the rose's:
- * a favorable arc painted over the full unfavorable circle. */
+/* The dial's verdict ring sits on the outer radius (matching the rose's),
+ * clear of the thicker speed arc on the bezel radius. */
 export function dialRingArcPath(sector: FavorableDirection): string {
   const from = normalizeDegrees(sector.fromDeg);
   const span = normalizeDegrees(sector.toDeg - sector.fromDeg);
-  const start = dialPolar(from, DIAL_RING_RADIUS);
-  const end = dialPolar(from + span, DIAL_RING_RADIUS);
-  return `M ${dialAt(start)} A ${DIAL_RING_RADIUS} ${DIAL_RING_RADIUS} 0 ${
+  const start = dialPolar(from, DIAL_FAVORABLE_RING_RADIUS);
+  const end = dialPolar(from + span, DIAL_FAVORABLE_RING_RADIUS);
+  return `M ${dialAt(start)} A ${DIAL_FAVORABLE_RING_RADIUS} ${DIAL_FAVORABLE_RING_RADIUS} 0 ${
     span > 180 ? 1 : 0
   } 1 ${dialAt(end)}`;
 }

@@ -45,6 +45,7 @@ type FetchInitOption = RequestInit | (() => RequestInit | undefined);
 
 type Session = {
   disposed: boolean;
+  hiddenAbort: boolean;
   controller: AbortController | null;
   attempt: number;
   wake: (() => void) | null;
@@ -199,9 +200,10 @@ export function createStationLiveStore(
     }
   };
 
-  const connect = async (current: Session): Promise<"retry" | "permanent"> => {
+  const connect = async (current: Session): Promise<"retry" | "permanent" | "hidden"> => {
     const controller = new AbortController();
     current.controller = controller;
+    current.hiddenAbort = false;
     setSnapshot({ ...snapshot, status: "connecting" });
     const resetIdle = () => {
       if (current.idleTimer != null) clearTimeout(current.idleTimer);
@@ -210,12 +212,17 @@ export function createStationLiveStore(
     try {
       /* Armed before the request so a hung connect reconnects too. */
       resetIdle();
+      const init = fetchInitFor();
+      const signal = init?.signal
+        ? AbortSignal.any([init.signal, controller.signal])
+        : controller.signal;
       const response = await fetch(liveEndpoint(base, stationId), {
-        ...fetchInitFor(),
-        signal: controller.signal,
+        ...init,
+        signal,
       });
       if (!response.ok || response.body == null) {
         await response.body?.cancel();
+        if (current.hiddenAbort) return "hidden";
         if (!current.disposed) {
           if (response.status === 404) {
             setSnapshot({
@@ -232,6 +239,7 @@ export function createStationLiveStore(
       resetIdle();
       for await (const event of sseEvents(response.body, { signal: controller.signal })) {
         if (current.disposed) return "retry";
+        if (current.hiddenAbort) return "hidden";
         resetIdle();
         const frame = parseStationLiveFrameJson(event.data);
         if (frame == null) {
@@ -240,9 +248,11 @@ export function createStationLiveStore(
         }
         applyFrame(frame, current);
       }
+      if (current.hiddenAbort) return "hidden";
       /* Server closed the stream; the loop reconnects. */
       return "retry";
     } catch {
+      if (current.hiddenAbort) return "hidden";
       if (!current.disposed) setSnapshot({ ...snapshot, error: { kind: "network" } });
       return "retry";
     } finally {
@@ -273,10 +283,12 @@ export function createStationLiveStore(
       }
       const outcome = await connect(current);
       if (current.disposed) return;
+      if (outcome === "hidden") continue;
       if (outcome === "permanent") {
         if (typeof document !== "undefined") {
           document.removeEventListener("visibilitychange", current.onVisibilityChange);
         }
+        if (session === current) session = null;
         return;
       }
       setSnapshot({ ...snapshot, status: "backoff" });
@@ -290,6 +302,7 @@ export function createStationLiveStore(
     if (session != null) return;
     const current: Session = {
       disposed: false,
+      hiddenAbort: false,
       controller: null,
       attempt: 0,
       wake: null,
@@ -297,8 +310,14 @@ export function createStationLiveStore(
       idleTimer: undefined,
       onVisibilityChange: () => {
         if (hidden()) {
+          current.hiddenAbort = true;
           current.controller?.abort();
         } else {
+          current.hiddenAbort = false;
+          if (current.timer != null) {
+            clearTimeout(current.timer);
+            current.timer = undefined;
+          }
           current.wake?.();
         }
       },
@@ -312,17 +331,20 @@ export function createStationLiveStore(
 
   const stop = () => {
     const current = session;
-    if (current == null) return;
-    session = null;
-    current.disposed = true;
-    current.controller?.abort();
-    current.wake?.();
-    if (current.timer != null) clearTimeout(current.timer);
-    if (current.idleTimer != null) clearTimeout(current.idleTimer);
-    if (typeof document !== "undefined") {
-      document.removeEventListener("visibilitychange", current.onVisibilityChange);
+    if (current != null) {
+      session = null;
+      current.disposed = true;
+      current.controller?.abort();
+      current.wake?.();
+      if (current.timer != null) clearTimeout(current.timer);
+      if (current.idleTimer != null) clearTimeout(current.idleTimer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", current.onVisibilityChange);
+      }
     }
-    setSnapshot({ ...snapshot, status: "stopped" });
+    if (snapshot.status !== "stopped") {
+      setSnapshot({ ...snapshot, status: "stopped" });
+    }
   };
 
   return {

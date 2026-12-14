@@ -1,8 +1,8 @@
 ---
 /* The repeated anatomy of a validation incident: what arrived looking
-   fine, the independent witness that disagreed, and the rule the platform
+   fine, the independent check that disagreed, and the rule the platform
    keeps. Elaboration and embedded figures go in the default slot, between
-   the witness and the rule. */
+   the independent check and the rule. */
 interface Props {
   arrived: string;
   witness: string;
@@ -18,7 +18,7 @@ const hasBody = Astro.slots.has("default");
     <p class="incident__text">{arrived}</p>
   </div>
   <div class="incident__row incident__row--witness">
-    <p class="incident__label">Witness</p>
+    <p class="incident__label">Independent check</p>
     <p class="incident__text">{witness}</p>
   </div>
   {
@@ -45,7 +45,7 @@ const hasBody = Astro.slots.has("default");
 
   .incident__row {
     display: grid;
-    grid-template-columns: 5.2rem minmax(0, 1fr);
+    grid-template-columns: 9rem minmax(0, 1fr);
     gap: 1rem;
     padding: 0.85rem 1.1rem;
   }

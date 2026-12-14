@@ -3,7 +3,7 @@ title: "The subset"
 description: "The exact codestream shape @azohra/meteo.j2k decodes, measured from the feeds. Anything outside it fails with a named UnsupportedJ2kError."
 ---
 
-The decoder supports only the codestream features listed below, covering
+The decoder supports only the codestream features listed below. They cover
 both codestream lineages found in ECCC's GRIB2 feeds: the twelve
 OpenJPEG-encoded ECCC fields in the
 [twenty-message golden corpus](/docs/grib/correctness/) (GDPS, GEPS,
@@ -20,12 +20,12 @@ RDPS parameters.
   Tier-1 magnitudes in signed 32-bit integers without overflow across
   subbands.
 - Reversible 5/3 wavelet with no quantization (QCD style 0). The decoder
-  honours a tile-part QCC that restates style-0 quantization for the
+  honours a tile-part QCD or QCC that restates style-0 quantization for the
   component, as JasPer fields do when their subband exponents differ from
   the main QCD.
-- One quality layer and DEFAULT precincts (the implicit 2^15 grid), giving
-  one whole-tile precinct for gridded fields and multiple precincts for
-  JasPer's one-row bitmapped fields (813275×1 spans 25 precincts at r=5).
+- One quality layer and DEFAULT precincts (the implicit 2^15 grid). Gridded
+  fields fit in one whole-tile precinct; JasPer's one-row bitmapped fields
+  span multiple precincts (813275×1 spans 25 precincts at r=5).
 - Default codeblock style and 64×64 codeblocks.
 - 5 decomposition levels (any level count in `[0, 32]` is accepted because
   the loops are generic).
@@ -64,9 +64,9 @@ explicit decoder support:
 - **Bitmapped one-row geometry:** coded values are flattened to an
   813275×1 image (GRIB2 section 6 bitmap over an 1140×1045 grid).
 - **Multiple precincts:** because 813275 exceeds the default 2^15 precinct
-  width, upper resolutions span multiple precincts (25 at r=5), breaking
-  the single-packet-per-resolution case. Supporting this is why
-  `packets.ts` walks the full precinct grid.
+  width, upper resolutions span multiple precincts (25 at r=5) instead of a
+  single packet per resolution. `packets.ts` walks the full precinct grid
+  to handle this.
 - **Tile-part QCC override and 24-bit depth:** the tile-part header
   restates style-0 quantization in a QCC marker with different subband
   exponents than the main QCD (changing Mb per band). Ignoring the

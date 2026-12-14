@@ -375,18 +375,28 @@ export function layoutKeySpec(spec: KeySpec, options: { maxWidthPx?: number } = 
         : item.kind === "note"
           ? 0
           : KEY_CHIP_W;
+  const itemGap = (item: KeyLayoutItem) => (itemSwatchWidth(item) > 0 ? KEY_LABEL_GAP : 0);
   const itemWidth = (item: KeyLayoutItem) =>
-    itemSwatchWidth(item) + KEY_LABEL_GAP + Math.ceil(item.label.length * KEY_LABEL_CHAR_PX);
+    itemSwatchWidth(item) + itemGap(item) + Math.ceil(item.label.length * KEY_LABEL_CHAR_PX);
   const measureRow = (row: ReadonlyArray<KeyLayoutItem>) =>
     row.reduce((sum, item) => sum + itemWidth(item), 0) +
     KEY_ENTRY_GAP * Math.max(row.length - 1, 0);
+
+  const fitItemToBudget = (item: KeyLayoutItem, budget: number): KeyLayoutItem => {
+    const prefixW = itemSwatchWidth(item) + itemGap(item);
+    const availPx = Math.max(KEY_LABEL_CHAR_PX * 2, budget - prefixW);
+    const maxChars = Math.max(2, Math.floor(availPx / KEY_LABEL_CHAR_PX));
+    if (item.label.length <= maxChars) return item;
+    return { ...item, label: `${item.label.slice(0, maxChars - 1).trimEnd()}…` };
+  };
 
   const wrappedRows: KeyLayoutItem[][] = [];
   if (options.maxWidthPx !== undefined && options.maxWidthPx > 0 && items.length > 0) {
     const innerBudget = Math.max(1, options.maxWidthPx - 2 * KEY_PAD);
     let current: KeyLayoutItem[] = [];
     let currentWidth = 0;
-    for (const item of items) {
+    for (const rawItem of items) {
+      const item = fitItemToBudget(rawItem, innerBudget);
       const w = itemWidth(item);
       if (current.length > 0 && currentWidth + KEY_ENTRY_GAP + w > innerBudget) {
         wrappedRows.push(current);
@@ -430,8 +440,9 @@ export function layoutKeySpec(spec: KeySpec, options: { maxWidthPx?: number } = 
     let cursor = startX;
     const placed = row.map((item) => {
       const swatchW = itemSwatchWidth(item);
+      const gap = swatchW > 0 ? KEY_LABEL_GAP : 0;
       const x = cursor;
-      const labelX = x + swatchW + KEY_LABEL_GAP;
+      const labelX = x + swatchW + gap;
       cursor = labelX + Math.ceil(item.label.length * KEY_LABEL_CHAR_PX) + KEY_ENTRY_GAP;
       return { item, x, swatchWidth: swatchW, labelX };
     });

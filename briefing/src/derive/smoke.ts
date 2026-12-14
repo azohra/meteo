@@ -16,9 +16,9 @@ const MIN_COS_ZENITH = 0.15;
  * respected, and a non-positive cosine (sun down) returns 1.
  */
 export function smokeTransmittance(aot: number, cosZenith?: number): number {
-  if (!(aot > 0)) return 1;
+  if (!Number.isFinite(aot) || !(aot > 0)) return 1;
   if (cosZenith === undefined) return Math.exp(-SMOKE_TRANSMITTANCE_K_MIDDAY * aot);
-  if (cosZenith <= 0) return 1;
+  if (!Number.isFinite(cosZenith) || !(cosZenith > 0)) return 1;
   const path = Math.max(cosZenith, MIN_COS_ZENITH);
   return Math.exp((-SMOKE_TRANSMITTANCE_K_VERTICAL * aot) / path);
 }

@@ -12,9 +12,19 @@ import {
   HodographElement,
   meteoBriefingElementTags,
   MeteogramElement,
+  MeteogramKeyElement,
   SiteOverviewElement,
   SoundingElement,
 } from "../src/elements/index.js";
+import { buildMeteogramScene } from "../src/scene/index.js";
+import type { TransportFetch, TransportResponse } from "../src/transport.js";
+import {
+  catalogue,
+  deterministicProfile,
+  manifest,
+  runsIndex,
+  sitesCatalogue,
+} from "./fixtures.js";
 import { deterministicSceneProfile, SCENE_LAUNCH, scienceSceneProfile } from "./scene-fixtures.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -99,8 +109,9 @@ function day1StationSeries(): ObservedStationSeries {
 }
 
 describe("Custom Elements (<meteo-briefing> family)", () => {
-  it("registers all 7 custom elements idempotently", () => {
+  it("registers all 8 custom elements idempotently", () => {
     defineMeteoBriefingElements();
+    expect(Object.keys(meteoBriefingElementTags)).toHaveLength(8);
     for (const [tag, ctor] of Object.entries(meteoBriefingElementTags)) {
       expect(customElements.get(tag)).toBe(ctor);
     }
@@ -347,6 +358,271 @@ describe("Custom Elements (<meteo-briefing> family)", () => {
     expect(overview.textContent).not.toMatch(/Where to fly/i);
     expect(overview.textContent).not.toMatch(/\bflyable\b/i);
   });
+
+  it("renders <meteo-forecast-deck src='...'> with live catalogues, site picker, model/day pills, agreement bar, and companion toggle", async () => {
+    const BASE = "https://deck.test/data";
+    const ok = (body: unknown): TransportResponse => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(body),
+    });
+    const notFound = (): TransportResponse => ({ ok: false, status: 404, text: async () => "" });
+
+    const hrdpsEntry = catalogue().models.find((m) => m.slug === "hrdps-continental")!;
+    const twoModelCat = {
+      ...catalogue(),
+      models: [hrdpsEntry, { ...hrdpsEntry, slug: "gdps", label: "GDPS 15k" }],
+      smokeModels: [],
+      observationModels: [],
+    };
+    const makeProfile = (model: string, siteId: string, siteName: string) => {
+      const base = twoDayForecast();
+      return {
+        ...base,
+        model,
+        site: { ...base.site, id: siteId, name: siteName },
+      };
+    };
+    const sampleRef = twoDayForecast().run.referenceTime;
+    const deckRuns = {
+      ...runsIndex(),
+      runs: {
+        "hrdps-continental": { referenceTime: sampleRef, generatedAt: sampleRef },
+        gdps: { referenceTime: sampleRef, generatedAt: sampleRef },
+      },
+    };
+    const makeManifest = (model: string) => ({
+      ...manifest(),
+      model,
+      referenceTime: sampleRef,
+      generatedAt: sampleRef,
+    });
+
+    const fetch: TransportFetch = async (url) => {
+      if (url === `${BASE}/models.json`) return ok(twoModelCat);
+      if (url === `${BASE}/sites.json`) return ok(sitesCatalogue());
+      if (url === `${BASE}/site-context.json`) return notFound();
+      if (url === `${BASE}/runs.json`) return ok(deckRuns);
+      if (url === `${BASE}/hrdps-continental/manifest.json`)
+        return ok(makeManifest("hrdps-continental"));
+      if (url === `${BASE}/gdps/manifest.json`) return ok(makeManifest("gdps"));
+      if (url === `${BASE}/hrdps-continental/sites/dundee.json`)
+        return ok(makeProfile("hrdps-continental", "dundee", "Dundee"));
+      if (url === `${BASE}/gdps/sites/dundee.json`)
+        return ok(makeProfile("gdps", "dundee", "Dundee"));
+      if (url === `${BASE}/hrdps-continental/sites/red-mountain.json`)
+        return ok(makeProfile("hrdps-continental", "red-mountain", "Red Mtn"));
+      if (url === `${BASE}/gdps/sites/red-mountain.json`)
+        return ok(makeProfile("gdps", "red-mountain", "Red Mtn"));
+      return notFound();
+    };
+
+    const deck = document.createElement("meteo-forecast-deck") as ForecastDeckElement;
+    deck.fetch = fetch;
+    deck.setAttribute("src", BASE);
+    deck.setAttribute("poll-interval-ms", "0");
+    document.body.append(deck);
+
+    // Wait for async fetch to settle
+    await vi.waitFor(() => {
+      expect(deck.querySelector("h2.meteo-briefing-title")?.textContent).toBe("Dundee");
+      expect(deck.querySelector("svg.meteo-gram")).not.toBeNull();
+    });
+
+    // Run subtitle, site picker, catalogue-labeled model pills (group + aria-pressed), day pills, agreement bar!
+    expect(deck.querySelector("p.meteo-briefing-subtitle")?.textContent).toContain("run ");
+    expect(deck.querySelector("select.meteo-briefing-select")).not.toBeNull();
+    expect(deck.querySelector('[role="tablist"]')).toBeNull();
+    expect(deck.querySelector('[role="tab"]')).toBeNull();
+
+    const modelGroup = deck.querySelector('[aria-label="Forecast models"]') as HTMLElement;
+    expect(modelGroup).not.toBeNull();
+    expect(modelGroup.getAttribute("role")).toBe("group");
+    const hrdpsLabel = twoModelCat.models.find((m) => m.slug === "hrdps-continental")!.label;
+    const gdpsLabel = twoModelCat.models.find((m) => m.slug === "gdps")!.label;
+    expect(modelGroup.textContent).toContain(hrdpsLabel);
+    expect(modelGroup.textContent).toContain(gdpsLabel);
+
+    // Day pills computed in local timeZone (2 days, not 3 UTC dates!)
+    const dayGroup = deck.querySelector('[aria-label="Forecast days"]') as HTMLElement;
+    expect(dayGroup.querySelectorAll("button.meteo-briefing-pill")).toHaveLength(2);
+
+    // Clicking a model pill dispatches bubbling meteo-model-select
+    const onModel = vi.fn();
+    deck.addEventListener("meteo-model-select", (ev) => {
+      onModel((ev as CustomEvent<{ model: string }>).detail.model);
+    });
+    const gdpsBtn = [...modelGroup.querySelectorAll("button")].find(
+      (b) => b.textContent === gdpsLabel,
+    )!;
+    gdpsBtn.click();
+    expect(onModel).toHaveBeenCalledWith("gdps");
+
+    // Companion Hide/Show toggle works
+    const toggleBtn = [
+      ...deck.querySelectorAll<HTMLButtonElement>("button.meteo-briefing-pill"),
+    ].find((b) => /sounding & hodograph/i.test(b.textContent ?? ""))!;
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+    toggleBtn.click();
+    expect(deck.querySelector("meteo-sounding")).toBeNull();
+    const showBtn = [
+      ...deck.querySelectorAll<HTMLButtonElement>("button.meteo-briefing-pill"),
+    ].find((b) => /sounding & hodograph/i.test(b.textContent ?? ""))!;
+    showBtn.click();
+    expect(deck.querySelector("meteo-sounding")).not.toBeNull();
+
+    // <meteo-meteogram> shows controls by default inside deck
+    const gram = deck.querySelector("meteo-meteogram")!;
+    expect(gram.querySelector(".meteo-briefing-toolbar")?.children.length).toBeGreaterThan(0);
+  });
+
+  it("syncs units via meteo-units-change across all elements, caches CompareBoard/SiteOverview across hovers, and supports <meteo-meteogram-key>", () => {
+    const provider = document.createElement("meteo-briefing") as BriefingElement;
+    provider.forecasts = [...twoModelForecasts(), twoSiteForecasts()[1]];
+    provider.launch = SCENE_LAUNCH;
+    provider.setAttribute("time-zone", "America/Vancouver");
+
+    const gram = document.createElement("meteo-meteogram") as MeteogramElement;
+    gram.setAttribute("width-px", "600");
+    const sounding = document.createElement("meteo-sounding") as SoundingElement;
+    sounding.setAttribute("width-px", "420");
+    const hodo = document.createElement("meteo-hodograph") as HodographElement;
+    hodo.setAttribute("size-px", "300");
+    const board = document.createElement("meteo-compare-board") as CompareBoardElement;
+    const overview = document.createElement("meteo-site-overview") as SiteOverviewElement;
+
+    provider.append(gram, sounding, hodo, board, overview);
+    document.body.append(provider);
+
+    // Meteogram shows controls by default and supports hide-controls opt-out
+    expect(gram.querySelector('[aria-label^="Speed unit:"]')).not.toBeNull();
+
+    // Capture CompareBoard SVG and SiteOverview table references before hover/keyboard selection
+    const boardSvgBefore = board.querySelector("svg.meteo-board");
+    const overviewTableBefore = overview.querySelector("table.meteo-briefing-table");
+    const stage = gram.querySelector(".meteo-briefing-stage") as HTMLElement;
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+
+    // Hover/selection updates do NOT rebuild CompareBoard or SiteOverview DOM!
+    expect(board.querySelector("svg.meteo-board")).toBe(boardSvgBefore);
+    expect(overview.querySelector("table.meteo-briefing-table")).toBe(overviewTableBefore);
+
+    // Toggling speed unit in <meteo-meteogram> syncs <meteo-hodograph> and <meteo-compare-board>!
+    const speedBtn = gram.querySelector('[aria-label^="Speed unit:"]') as HTMLButtonElement;
+    expect(speedBtn.textContent).toBe("km/h");
+    speedBtn.click();
+    expect(hodo.querySelector("svg.meteo-hodo")?.textContent).toContain("kt");
+    expect(board.querySelector("svg.meteo-board")?.textContent).toContain("LAUNCH kt");
+
+    // Keyboard navigation on Sounding & Hodograph elements + Isobar + Td + °F ΔTv
+    const tempBtn = gram.querySelector('[aria-label^="Temperature unit:"]') as HTMLButtonElement;
+    tempBtn.click(); // C -> F
+    const soundingStage = sounding.querySelector(".meteo-briefing-stage") as HTMLElement;
+    soundingStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    soundingStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(sounding.textContent).toContain("Pinned");
+    expect(sounding.textContent).toContain("Td");
+    soundingStage.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(sounding.textContent).not.toContain("Pinned");
+
+    const hodoStage = hodo.querySelector(".meteo-briefing-stage") as HTMLElement;
+    hodoStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    hodoStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(hodo.textContent).toContain("Pinned");
+    expect(hodo.textContent).toContain("Isobar");
+    expect(hodo.textContent).toContain("kPa");
+    expect(hodo.querySelector(".meteo-hodo-note")).toBeNull();
+
+    // hide-controls hides Meteogram toolbar
+    gram.setAttribute("hide-controls", "");
+    expect(gram.querySelector(".meteo-briefing-toolbar")?.children.length).toBe(0);
+
+    // Standalone <meteo-meteogram-key> mounts strictly in SVG namespace
+    const scene = buildMeteogramScene(deterministicSceneProfile(), {
+      timeZone: "America/Vancouver",
+      launch: SCENE_LAUNCH,
+    });
+    const keyEl = document.createElement("meteo-meteogram-key") as MeteogramKeyElement;
+    keyEl.scene = scene;
+    keyEl.setAttribute("max-width-px", "480");
+    document.body.append(keyEl);
+    expect(keyEl.querySelector("svg.meteo-gram-key")).not.toBeNull();
+    assertAllSvgInSvgNamespace(keyEl);
+
+    // Clearing stale subtitle/readout on "Hour not in profile"
+    sounding.setAttribute("valid-at", "2099-01-01T00:00:00Z");
+    expect(sounding.querySelector(".meteo-briefing-subtitle")?.textContent).toBe("");
+    expect(sounding.querySelector(".meteo-briefing-readout")?.textContent).toBe("");
+    hodo.setAttribute("valid-at", "2099-01-01T00:00:00Z");
+    expect(hodo.querySelector(".meteo-briefing-subtitle")?.textContent).toBe("");
+    expect(hodo.querySelector(".meteo-briefing-readout")?.textContent).toBe("");
+
+    // aria-sort on <meteo-site-overview>
+    const th = overview.querySelector("th[aria-sort]") as HTMLElement;
+    expect(th.getAttribute("aria-sort")).toBe("none");
+    (th.querySelector("button") as HTMLButtonElement).click();
+    expect(overview.querySelector("th[aria-sort]")?.getAttribute("aria-sort")).toBe("ascending");
+  });
+
+  it("re-syncs already-connected <meteo-briefing> when fetch property changes and avoids double-triggering model select", async () => {
+    const BASE = "https://resync.test/data";
+    const ok = (body: unknown): TransportResponse => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(body),
+    });
+    const notFound = (): TransportResponse => ({ ok: false, status: 404, text: async () => "" });
+    const singleModelCat = {
+      ...catalogue(),
+      models: catalogue().models.filter((m) => m.slug === "hrdps-continental"),
+      smokeModels: [],
+      observationModels: [],
+    };
+    const fetch1 = vi.fn<TransportFetch>(async () => notFound());
+    const fetch2 = vi.fn<TransportFetch>(async (url) => {
+      if (url === `${BASE}/models.json`) return ok(singleModelCat);
+      if (url === `${BASE}/sites.json`) return ok(sitesCatalogue());
+      if (url === `${BASE}/site-context.json`) return notFound();
+      if (url === `${BASE}/runs.json`) return ok(runsIndex());
+      if (url === `${BASE}/hrdps-continental/manifest.json`) return ok(manifest());
+      if (url === `${BASE}/hrdps-continental/sites/dundee.json`) return ok(deterministicProfile());
+      return notFound();
+    });
+
+    const provider = document.createElement("meteo-briefing") as BriefingElement;
+    provider.fetch = fetch1;
+    provider.setAttribute("src", BASE);
+    provider.setAttribute("poll-interval-ms", "0");
+    document.body.append(provider);
+
+    // Replace fetch after connected -> store recreates and loads via fetch2!
+    provider.fetch = fetch2;
+    await vi.waitFor(() => {
+      expect(provider.store?.getSnapshot().activeForecast?.site.id).toBe("dundee");
+    });
+    expect(fetch2).toHaveBeenCalled();
+
+    // MeteogramElement resets local unit toggle when programmatic .units or speed-unit attribute changes
+    const gram = document.createElement("meteo-meteogram") as MeteogramElement;
+    gram.profile = deterministicSceneProfile();
+    gram.stationObservations = day1StationSeries();
+    gram.setAttribute("width-px", "600");
+    document.body.append(gram);
+    const speedBtn = gram.querySelector('[aria-label^="Speed unit:"]') as HTMLButtonElement;
+    speedBtn.click();
+    expect(gram.querySelector('[aria-label^="Speed unit:"]')?.textContent).toBe("kt");
+    gram.units = { speed: "mps" };
+    expect(gram.querySelector('[aria-label^="Speed unit:"]')?.textContent).toBe("m/s");
+    gram.setAttribute("speed-unit", "mph");
+    expect(gram.querySelector('[aria-label^="Speed unit:"]')?.textContent).toBe("mph");
+
+    // MeteogramElement readout includes Td, Air, and Obs
+    const gramStage = gram.querySelector(".meteo-briefing-stage") as HTMLElement;
+    gramStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(gram.querySelector(".meteo-briefing-readout")?.textContent).toContain("Td");
+    expect(gram.querySelector(".meteo-briefing-readout")?.textContent).toContain("Air");
+  });
 });
 
 describe("briefing boundary hygiene", () => {
@@ -390,6 +666,36 @@ describe("briefing boundary hygiene", () => {
       }
       for (const s of specs) {
         expect(s, `${rel} must not side-effect import .css`).not.toMatch(/\.css$/);
+      }
+    }
+  });
+
+  it("keeps standalone React components free of BriefingProvider, client/store, transport, and zod", () => {
+    const standalone = [
+      "react/BriefingContext.ts",
+      "react/components/Meteogram.tsx",
+      "react/components/MeteogramKey.tsx",
+      "react/components/Sounding.tsx",
+      "react/components/Hodograph.tsx",
+      "react/components/CompareBoard.tsx",
+      "react/components/SiteOverviewBoard.tsx",
+    ];
+    for (const rel of standalone) {
+      const text = readFileSync(join(srcRoot, rel), "utf8");
+      // Only check runtime imports (not `import type`)
+      const runtimeImports = [
+        ...text.matchAll(/^import\s+(?!type\b)[^'"]*?\s+from\s+["']([^"']+)["']/gm),
+      ].map((m) => m[1]);
+      for (const spec of runtimeImports) {
+        expect(spec, `${rel} must not runtime-import BriefingProvider`).not.toContain(
+          "BriefingProvider",
+        );
+        expect(spec, `${rel} must not runtime-import client/store`).not.toMatch(
+          /client\/(?:index|store)/,
+        );
+        expect(spec, `${rel} must not runtime-import transport or zod`).not.toMatch(
+          /(?:transport|zod)/,
+        );
       }
     }
   });

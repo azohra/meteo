@@ -20,7 +20,11 @@ const briefingLines = [
   },
   {
     term: "Lift ceiling",
-    statement: `${segment.evidence.peakUsableLiftTopM} m, capped by cloud base, under a boundary layer reaching ${segment.evidence.boundaryLayerTopM} m`,
+    statement: `${Math.round(segment.evidence.peakUsableLiftTopM)} m, capped by cloud base${
+      segment.evidence.boundaryLayerTopM === null
+        ? ""
+        : `, under a boundary layer reaching ${Math.round(segment.evidence.boundaryLayerTopM)} m`
+    }`,
   },
   {
     term: "Wind check",
@@ -44,8 +48,8 @@ const DOC_LINKS = [
         <h1 id="briefing-title">Turn published forecasts into briefings</h1>
         <p class="bf-lede">
           <code>@azohra/meteo.briefing</code> reads published forecast JSON and computes
-          typed findings — thermal windows, lift ceilings, launch alignment, and wind checks
-          against your own limits — alongside multi-model comparisons, run history, SVG
+          typed findings for thermal windows, lift ceilings, launch alignment, and your own
+          wind limits. It also provides multi-model comparisons, run history, SVG
           Meteograms, vertical soundings, polar hodographs, and interactive React and
           custom-element views.
         </p>
@@ -86,7 +90,7 @@ const DOC_LINKS = [
   }
 
   .bf-hero-inner {
-    padding-block: clamp(2.75rem, 6vw, 4.5rem) clamp(1.5rem, 3vw, 2rem);
+    padding-block: clamp(2rem, 4vw, 3rem) clamp(1.25rem, 2.5vw, 1.75rem);
   }
 
   .bf-hero-grid {

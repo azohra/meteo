@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createJsonPoller } from "../../client/index.js";
 import type { ParseOutcome, PollError, PollSeed } from "../../client/index.js";
 
@@ -38,13 +38,15 @@ export function usePolledJson<T>(
   initial?: PollSeed<T>,
 ): PolledState<T> & { refresh: () => void } {
   const parseRef = useRef(parse);
-  parseRef.current = parse;
   const intervalRef = useRef(intervalMsFor);
-  intervalRef.current = intervalMsFor;
   const fetchInitRef = useRef(fetchInit);
-  fetchInitRef.current = fetchInit;
-  const initialRef = useRef(initial);
-  const mountUrlRef = useRef(url);
+  const [mountSeed] = useState(() => ({ url, initial }));
+
+  useEffect(() => {
+    parseRef.current = parse;
+    intervalRef.current = intervalMsFor;
+    fetchInitRef.current = fetchInit;
+  });
 
   const poller = useMemo(
     () =>
@@ -52,11 +54,11 @@ export function usePolledJson<T>(
         parse: (text) => parseRef.current(text),
         intervalMsFor: (last) => intervalRef.current(last),
         fetchInit: () => fetchInitRef.current,
-        ...(url === mountUrlRef.current && initialRef.current != null
-          ? { initial: initialRef.current }
+        ...(url === mountSeed.url && mountSeed.initial != null
+          ? { initial: mountSeed.initial }
           : {}),
       }),
-    [url],
+    [url, mountSeed],
   );
 
   const { snapshot, refresh } = usePoller(poller, enabled);

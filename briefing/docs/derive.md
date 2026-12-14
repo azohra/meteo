@@ -57,7 +57,29 @@ level) and moist pseudo-adiabatically above, reporting virtual-temperature
 
 `thermalIndexC` and `thermalIndexProfile` negate `buoyancyC` into the RASP sign
 convention (negative while thermals climb) and treat missing dew points as dry
-ascent.
+ascent. `triggerTemperature(input)` computes the surface convective trigger
+temperature (`Tc`) needed for a dry parcel to reach the target climb altitude
+and, when day hours are supplied, reports the first instant surface temperature
+reaches `Tc`.
+
+## Soaring and wave diagnostics
+
+`@azohra/meteo.briefing/derive` exports the pure soaring physics helpers used by
+the forecast engine and comparison modules:
+
+| Function | Purpose |
+| --- | --- |
+| `parcelLclAglM(tempC, dewPointC)` | Espy lifting condensation level above ground, metres AGL |
+| `deriveCloudBaseM(inputs)` | Lower of surface parcel LCL and lowest near-saturated level (`firstSaturatedAltitudeM`), metres MSL |
+| `deriveBoundaryLayerDepthM(inputs)` | Dry-parcel intersection height with the environmental temperature column, metres MSL |
+| `deriveThermalVelocityMps(inputs)` | Deardorff convective velocity scale `w*` from surface heat flux and boundary-layer depth, m/s |
+| `potentialTemperatureK(tempC, pressureHpa)` | Potential temperature `theta` in kelvin |
+| `airDensityKgM3(pressureHpa, tempC)` | Dry-air density from ideal-gas state, kg/m³ (`estimateSurfacePressureHpa` reduces sea-level pressure to elevation) |
+| `climbToDriftRatio(wStarMps, windSpeedMps)` | Ratio of thermal climb scale to horizontal drift speed |
+| `climbBandDiagnostics(inputs)` | Summarizes climb-band top, depth, mean wind, drift ratio, and shear across the active band |
+| `mountainWaveProfile(levels, options?)` | Computes Brunt-Vaisala stability and Scorer parameter `l^2` across levels to flag trapped lee-wave layers |
+| `daylightWindowForDate(dateKey, lat, lon, options?)` | Local daylight span around sunrise and sunset with configurable twilight padding |
+| `assessEveningGlassOff(hours, options)` | Evaluates late-afternoon thermal decay, wind drop, and stability transition for evening glass-off windows |
 
 ```ts title="parcel-buoyancy.ts"
 import type { SiteForecast } from "@azohra/meteo.briefing/contract";

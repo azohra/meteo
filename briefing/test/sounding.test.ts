@@ -90,14 +90,42 @@ describe("sounding scene geometry", () => {
     for (const trace of scene.traces) expect(trace.strokeWidth).toBe(2);
   });
 
-  it("places a wind barb at the surface and every published level, anchored at the level's height", () => {
+  it("places a wind barb at the surface (cleared off the plot floor) and published aloft levels with vertical thinning", () => {
     const scene = deterministicSounding();
     expect(scene.barbs).toHaveLength(6);
     expect(scene.barbs[0].surface).toBe(true);
     const ys = scene.barbs.map((barb) => barb.y);
     expect([...ys].sort((a, b) => b - a)).toEqual(ys);
-    for (const barb of scene.barbs) {
+    // Surface barb clears the plot floor so southerly feathers never overlap the temperature axis.
+    expect(scene.barbs[0].y).toBeCloseTo(scene.scales.surfaceWindY, 6);
+    expect(scene.barbs[0].y).toBeLessThan(scene.scales.plotTop + scene.scales.plotHeight);
+    for (const barb of scene.barbs.slice(1)) {
       expect(barb.y).toBeCloseTo(yForAltitude(scene, barb.altitudeM), 6);
+    }
+
+    // Dense 18-level column thins cleanly so adjacent barbs stay >= barbMinGapPx apart.
+    const denseBase = deterministicSceneProfile();
+    const h = denseBase.hours[3];
+    const denseProfile = {
+      ...denseBase,
+      hours: [
+        {
+          ...h,
+          levels: Array.from({ length: 18 }, (_, i) => ({
+            pressureHpa: 900 - i * 12,
+            heightM: 1200 + i * 100,
+            temperatureC: 18 - i * 0.7,
+            dewPointC: 8 - i * 0.6,
+            windSpeedMps: 5 + i * 0.4,
+            windDirectionDeg: 220 + i * 4,
+          })),
+        },
+      ],
+    };
+    const denseScene = buildSoundingScene(denseProfile, { validAt: h.validAt })!;
+    expect(denseScene.barbs.length).toBeLessThan(19);
+    for (let i = 1; i < denseScene.barbs.length; i += 1) {
+      expect(denseScene.barbs[i - 1].y - denseScene.barbs[i].y).toBeGreaterThanOrEqual(20 - 1e-6);
     }
   });
 

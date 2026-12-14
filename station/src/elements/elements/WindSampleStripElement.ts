@@ -1,17 +1,14 @@
-import { resolveStation } from "../../index.js";
+import { resolveStation } from "../../display.js";
 import {
   SAMPLE_STRIP_CLASS,
   readoutAriaLive,
   sampleStripGate,
   sampleStripScene,
 } from "../../scene/index.js";
-import type {
-  FavorableDirection,
-  FormatTime,
-  LiveSamples,
-  SpeedUnit,
-  StationStrings,
-} from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { FormatTime, StationStrings } from "../../strings.js";
+import type { LiveSamples } from "../../contract.js";
+import type { SpeedUnit } from "../../derive.js";
 import type { SampleStripScene } from "../../scene/index.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
@@ -146,8 +143,10 @@ export class WindSampleStripElement extends MeteoStationElement {
     return renderScene(
       scene.draw([], {
         onClick: (event: Event) => this.#cursor.handleClick(event as MouseEvent),
+        onKeyDown: (event: Event) => this.#cursor.handleKeyDown(event as KeyboardEvent),
         onPointerLeave: () => this.#cursor.handlePointerLeave(),
         onPointerMove: (event: Event) => this.#cursor.handlePointerMove(event as PointerEvent),
+        tabindex: 0,
       }),
     );
   }

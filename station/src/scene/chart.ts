@@ -41,6 +41,35 @@ export function togglePinnedAt(current: string | null, observedAt: string): stri
   return current === observedAt ? null : observedAt;
 }
 
+export function stepPinnedIndex(
+  points: ReadonlyArray<{ observedAt: string }>,
+  activeIndex: number | null,
+  key: string,
+): { handled: true; pinnedAt: string | null } | { handled: false } {
+  if (points.length === 0) return { handled: false };
+  if (key === "Escape") {
+    return activeIndex == null ? { handled: false } : { handled: true, pinnedAt: null };
+  }
+  if (key === "ArrowLeft") {
+    const next = activeIndex == null ? points.length - 1 : Math.max(0, activeIndex - 1);
+    return { handled: true, pinnedAt: (points[next] as { observedAt: string }).observedAt };
+  }
+  if (key === "ArrowRight") {
+    const next = activeIndex == null ? 0 : Math.min(points.length - 1, activeIndex + 1);
+    return { handled: true, pinnedAt: (points[next] as { observedAt: string }).observedAt };
+  }
+  if (key === "Home") {
+    return { handled: true, pinnedAt: (points[0] as { observedAt: string }).observedAt };
+  }
+  if (key === "End") {
+    return {
+      handled: true,
+      pinnedAt: (points[points.length - 1] as { observedAt: string }).observedAt,
+    };
+  }
+  return { handled: false };
+}
+
 export function readoutAriaLive(previewIndex: number | null): "off" | "polite" {
   return previewIndex == null ? "polite" : "off";
 }

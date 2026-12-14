@@ -197,7 +197,7 @@ const PERIOD_MINUTES = 5;
 
 const iso = (ms) => new Date(ms).toISOString();
 const mps = (kmh) => Math.round((kmh / 3.6) * 100) / 100;
-const shownKmh = (valueMps) => Math.round(core.speedFromMps(valueMps, "kmh"));
+const shownKmh = (valueMps) => Math.round(core.convertSpeed(valueMps, "kmh"));
 const fmtTime = (ms) => {
   const local = new Date(ms + TZ_OFFSET_MS);
   return `${String(local.getUTCHours()).padStart(2, "0")}:${String(local.getUTCMinutes()).padStart(2, "0")}`;

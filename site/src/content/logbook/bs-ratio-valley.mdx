@@ -1,6 +1,6 @@
 ---
 title: "B/S does not transfer to the valley"
-summary: "Why surface-to-boundary-layer shear fails at mountain sites, and how the package documents the assumption"
+summary: "Why surface-to-boundary-layer shear fails at mountain sites, and how @azohra/meteo.briefing documents the assumption"
 section: "Terrain diagnostics"
 kind: "case-study"
 published: 2026-08-09
@@ -28,7 +28,7 @@ This `hrdps-continental` forecast for Red Mountain (a 1,537 m Kootenays valley s
 | 1 p.m. | 3.1 | 4,177 m | 9 km/h @ 180° | 19 km/h @ 249° | 5.1 m/s | 0.60 |
 | 3 p.m. | 2.9 | 4,178 m | 10 km/h @ 193° | 17 km/h @ 258° | 4.4 m/s | 0.65 |
 
-BL-top wind is interpolated component-wise at the boundary-layer top (the strip's exact input, not the nearest level's barb). Every wind is light, yet the endpoints cross at 65–91°, producing 4.4–5.3 m/s of vector difference and B/S values of 0.53–0.65 — below 1 on the 0–5 scale, where flatland charts indicate broken thermals.
+BL-top wind is interpolated component-wise at the boundary-layer top (the strip's exact input, not the nearest level's barb). Every wind is light, yet the endpoints cross at 65–91°. That angle creates 4.4–5.3 m/s of vector difference and B/S values of 0.53–0.65, below 1 on the 0–5 scale where flatland charts indicate broken thermals.
 
 *Source: production forecast (`hrdps-continental`, run `2026-08-08T18Z`, hours 18Z/20Z/22Z, Red Mountain) from the private month archives of [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts); the [sample dataset](https://meteo.azohra.com/data-sample/hrdps-continental/history/test-hill/2026-08.jsonl.gz) uses the same archive format. Shear and ratio were recomputed with `surfaceToBoundaryLayerShearMps` and `buoyancyShearRatio`.*
 
@@ -43,5 +43,5 @@ The interactive lab below interpolates wind through the lift band and computes s
 ## Changes in the package
 
 1. **Document the assumption on the functions.** `surfaceToBoundaryLayerShearMps` and `buoyancyShearRatio` in the [derivation API](/docs/briefing/derive/) state the single-air-mass assumption, include this trace, and direct mountain-site consumers to layer-by-layer `windShear` inside the column. The B/S strip ships without "good" or "broken" class labels.
-2. **Separate zero shear from missing data.** Zero vector shear makes B/S unbounded (unopposed buoyancy). Previously those hours rendered blank like missing data; they now use `meteo-gram-bs-unopposed`, reserving blanks for missing values.
-3. **Leave re-anchored variants unshipped.** Anchoring the lower vector at the first published pressure level or launch height could reduce valley-breeze bias, but would make B/S model-dependent because models publish different lowest levels. No variant will ship until tested against pilot-rated flying days, matching the standard used for thresholds in `analyze`.
+2. **Separate zero shear from missing data.** Zero vector shear makes B/S unbounded (unopposed buoyancy). Previously those hours rendered blank like missing data; they now use `meteo-gram-bs-unopposed` so blank cells only mark missing values.
+3. **Leave re-anchored variants unshipped.** Anchoring the lower vector at the first published pressure level or launch height could reduce valley-breeze bias, but would make B/S model-dependent because models publish different lowest levels. No variant will ship until it is tested against pilot-rated flying days, the same standard used for thresholds in `analyze`.

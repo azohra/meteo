@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { COMPASS_POINTS, pressureTendency, seaLevelPressureHpa } from "../src/index.js";
+import {
+  COMPASS_POINTS,
+  KT_PER_MPS,
+  convertSpeed,
+  isSpeedUnit,
+  lastNightLowC,
+  pressureTendency,
+  seaLevelPressureHpa,
+  speedToMps,
+  speedUnitLabel,
+} from "../src/index.js";
 import { BASE_MS, MINUTE_MS, iso } from "./fixtures.js";
 
 describe("COMPASS_POINTS", () => {
@@ -66,5 +76,36 @@ describe("pressureTendency", () => {
     const points = [point(70, 1000), point(0, 1001)];
     expect(pressureTendency(points, { windowHours: 1, thresholdHpa: 0.5 })).toBe("rising");
     expect(pressureTendency(points, { windowHours: 1, thresholdHpa: 2 })).toBe("steady");
+  });
+});
+
+describe("canonical SpeedUnit (kt)", () => {
+  it("converts knots with exact 3600 / 1852 and labels them kt", () => {
+    expect(KT_PER_MPS).toBe(3600 / 1852);
+    expect(convertSpeed(10, "kt")).toBeCloseTo(10 * (3600 / 1852), 10);
+    expect(speedToMps(convertSpeed(10, "kt"), "kt")).toBeCloseTo(10, 10);
+    expect(speedUnitLabel("kt")).toBe("kt");
+    expect(isSpeedUnit("kt")).toBe(true);
+    expect(isSpeedUnit("knots")).toBe(false);
+  });
+});
+
+describe("lastNightLowC", () => {
+  it("finds last night's low on an eastern-hemisphere morning (Auckland NZST) instead of two nights ago", () => {
+    /* 2026-07-16 09:00 NZST (UTC+12) = 2026-07-15T21:00:00Z.
+     * Last night in Auckland ran roughly 2026-07-15T05:25Z (17:25 NZST sunset)
+     * to 2026-07-15T19:30Z (07:30 NZST sunrise). Two nights ago was 24 h earlier. */
+    const nowMs = Date.parse("2026-07-15T21:00:00Z");
+    const points = [
+      { observedAt: "2026-07-14T18:00:00Z", temperatureC: 9.5 },
+      { observedAt: "2026-07-15T16:00:00Z", temperatureC: 7.4 },
+      { observedAt: "2026-07-15T18:00:00Z", temperatureC: 6.2 },
+      { observedAt: "2026-07-15T20:30:00Z", temperatureC: 11.0 },
+    ];
+    const result = lastNightLowC(points, -36.85, 174.76, nowMs);
+    expect(result).not.toBeNull();
+    expect(result?.lowC).toBe(6.2);
+    expect(result?.fromMs).toBeGreaterThan(Date.parse("2026-07-15T00:00:00Z"));
+    expect(result?.toMs).toBeLessThan(nowMs);
   });
 });

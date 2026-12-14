@@ -146,9 +146,25 @@ const formatNumber = (value: number | null, digits: number, unit = "") =>
 
   dl {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
-    gap: 0.55rem 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
+    gap: 0.55rem 0.9rem;
     margin: 0;
+  }
+
+  .meteogram-annotations--summary dl {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  @media (max-width: 52rem) {
+    .meteogram-annotations--summary dl {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 28rem) {
+    .meteogram-annotations--summary dl {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   dl div {

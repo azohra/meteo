@@ -1,5 +1,7 @@
-import type { FavorableDirection, SpeedThresholds, SpeedUnit, StationFeed } from "../../index.js";
-import type { FormatTime, StationStringOverrides } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedThresholds, SpeedUnit } from "../../derive.js";
+import type { StationFeed } from "../../contract.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
 
 export const STATION_FEED_CONTEXT_KEY = "station-feed";
 

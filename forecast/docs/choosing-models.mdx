@@ -7,23 +7,30 @@ import ModelDisagreementLab from "../../site/src/components/labs/ModelDisagreeme
 import CapabilityMatrix from "../../site/src/components/docs/CapabilityMatrix.astro";
 import ModelHorizonChart from "../../site/src/components/docs/ModelHorizonChart.astro";
 
-Seven deterministic models publish through the same profile contract with
-different resolutions, lead times, pressure levels, and capabilities. Two
-ensembles publish beside them ([Ensemble values](/docs/briefing/ensemble-values/)).
-Choose models by lead time and required terrain detail, then compare them to
-spot where a day's forecast is sensitive.
+Seven deterministic models and two ensembles publish through the profile
+contract ([Ensemble values](/docs/briefing/ensemble-values/)) with different
+resolutions, lead times, pressure levels, and capabilities. One smoke forecast
+(`raqdps`) and two GOES-18 satellite observation feeds (`goes18-dsr`,
+`goes18-aod`) publish beside them under their own document contracts. Choose
+models by lead time and required terrain detail, then compare them to spot
+where a day's forecast is sensitive.
 
 Pass the slug in the first column to `--model`:
 
-| Slug | Grid | New run every | Horizon | Note |
-| --- | ---: | ---: | ---: | --- |
-| `hrdps-west` | 1 km | 12 h | 48 h | experimental feed |
-| `hrdps-continental` | 2.5 km | 6 h | 48 h | |
-| `hrrr-conus` | 3 km | 6 h | 48 h | |
-| `rrfs` | 3 km | 6 h | 84 h | experimental feed |
-| `rdps` | 10 km | 6 h | 84 h | |
-| `gdps` | 15 km | 12 h | 240 h | |
-| `gfs` | 25 km | 6 h | 384 h | |
+| Slug | Kind | Grid | New run every | Horizon | Note |
+| --- | --- | ---: | ---: | ---: | --- |
+| `hrdps-west` | deterministic | 1 km | 12 h | 48 h | experimental feed |
+| `hrdps-continental` | deterministic | 2.5 km | 6 h | 48 h | |
+| `hrrr-conus` | deterministic | 3 km | 6 h | 48 h | |
+| `rrfs` | deterministic | 3 km | 6 h | 84 h | experimental feed |
+| `rdps` | deterministic | 10 km | 6 h | 84 h | |
+| `gdps` | deterministic | 15 km | 12 h | 240 h | |
+| `gfs` | deterministic | 25 km | 6 h | 384 h | |
+| `reps` | ensemble | 10 km | 6 h | 72 h | 21 members |
+| `geps` | ensemble | 50 km | 12 h | 384 h | 21 members |
+| `raqdps` | smoke | 10 km | 12 h | 72 h | experimental smoke document |
+| `goes18-dsr` | observation | 3 km | 10 min | 72 h window | downward shortwave |
+| `goes18-aod` | observation | 3 km | 10 min | 72 h window | aerosol optical depth |
 
 `models.json` ([model catalogue](/docs/briefing/catalogue/)) is the authority
 for these fields; per-model publication times and transfer costs are in the

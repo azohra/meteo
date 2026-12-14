@@ -1,8 +1,8 @@
 "use client";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createStationCurrentStore } from "../../client/index.js";
 import type { PollError } from "../../client/index.js";
-import type { Station, StationCurrent } from "../../index.js";
+import type { Station, StationCurrent } from "../../contract.js";
 import { usePoller } from "./usePolledJson.js";
 
 export function useStationCurrent(
@@ -24,23 +24,24 @@ export function useStationCurrent(
 } {
   const { pollSeconds, enabled = true, fetchInit, initialData } = options;
   const fetchInitRef = useRef(fetchInit);
-  fetchInitRef.current = fetchInit;
-  const initialRef = useRef(initialData);
-  const mountUrlRef = useRef(url);
-  const mountStationRef = useRef(stationId);
+  const [mountSeed] = useState(() => ({ url, stationId, initialData }));
+
+  useEffect(() => {
+    fetchInitRef.current = fetchInit;
+  });
 
   const store = useMemo(
     () =>
       createStationCurrentStore(url, stationId, {
         ...(pollSeconds != null ? { pollSeconds } : {}),
         fetchInit: () => fetchInitRef.current,
-        ...(url === mountUrlRef.current &&
-        stationId === mountStationRef.current &&
-        initialRef.current != null
-          ? { initial: initialRef.current }
+        ...(url === mountSeed.url &&
+        stationId === mountSeed.stationId &&
+        mountSeed.initialData != null
+          ? { initial: mountSeed.initialData }
           : {}),
       }),
-    [url, stationId, pollSeconds],
+    [url, stationId, pollSeconds, mountSeed],
   );
   const { snapshot, refresh } = usePoller(store, enabled);
   return {

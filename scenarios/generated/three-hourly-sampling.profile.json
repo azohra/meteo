@@ -198,7 +198,7 @@
       ],
       "derived": {
         "boundaryLayerTopM": 3229.5,
-        "thermalVelocityMps": 2.62,
+        "thermalVelocityMps": 2.63,
         "cloudBaseM": 1903.1,
         "usableLiftTopM": 1903.1
       }
@@ -260,7 +260,7 @@
       ],
       "derived": {
         "boundaryLayerTopM": 4215,
-        "thermalVelocityMps": 3.15,
+        "thermalVelocityMps": 3.17,
         "cloudBaseM": 1905,
         "usableLiftTopM": 1905
       }

@@ -452,20 +452,26 @@ async function sampleProfiles(
   const gustTask = (hourIndex: number) => async (): Promise<void> => {
     const forecastHour = forecastSlots[hourIndex]!.forecastHour;
     let hourMax: Record<string, number | null>;
-    let instantGust: Record<string, number | null> | null = null;
     try {
       hourMax = await sample(model.gustMaxVariable!, forecastHour);
-      // Spot-check the first forecast hour against the instantaneous gust file
-      // to guard against upstream encoding regressions without downloading a
-      // redundant whole-domain file on every forecast hour.
-      if (hourIndex === 0 && model.gustInstantVariable !== undefined) {
-        instantGust = await sample(model.gustInstantVariable, forecastHour);
-      }
     } catch (error) {
       if (error instanceof NotFoundError) {
         return;
       }
       throw error;
+    }
+    let instantGust: Record<string, number | null> | null = null;
+    // Spot-check the first forecast hour against the instantaneous gust file
+    // to guard against upstream encoding regressions without downloading a
+    // redundant whole-domain file on every forecast hour.
+    if (hourIndex === 0 && model.gustInstantVariable !== undefined) {
+      try {
+        instantGust = await sample(model.gustInstantVariable, forecastHour);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) {
+          throw error;
+        }
+      }
     }
     for (const site of sites) {
       const slug = site.slug;
@@ -491,15 +497,23 @@ async function sampleProfiles(
   const capeTask = (hourIndex: number) => async (): Promise<void> => {
     const forecastHour = forecastSlots[hourIndex]!.forecastHour;
     let cape: Record<string, number | null>;
-    let cin: Record<string, number | null> | null;
     try {
       cape = await sample(model.capeVariable!, forecastHour);
-      cin = model.cinVariable !== undefined ? await sample(model.cinVariable, forecastHour) : null;
     } catch (error) {
       if (error instanceof NotFoundError) {
         return;
       }
       throw error;
+    }
+    let cin: Record<string, number | null> | null = null;
+    if (model.cinVariable !== undefined) {
+      try {
+        cin = await sample(model.cinVariable, forecastHour);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) {
+          throw error;
+        }
+      }
     }
     for (const site of sites) {
       const slug = site.slug;

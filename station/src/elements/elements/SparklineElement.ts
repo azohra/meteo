@@ -1,5 +1,7 @@
 import { sparklineScene } from "../../scene/index.js";
-import type { SpeedThresholds, Station, StationStrings } from "../../index.js";
+import type { SpeedThresholds } from "../../derive.js";
+import type { Station } from "../../contract.js";
+import type { StationStrings } from "../../strings.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { renderScene } from "../lib/render.js";

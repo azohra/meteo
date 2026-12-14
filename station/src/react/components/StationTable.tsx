@@ -1,7 +1,9 @@
 "use client";
 import type { ReactNode } from "react";
-import type { SpeedUnit, Station } from "../../index.js";
-import { resolveDisplay, stationFreshnessThresholds } from "../../index.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
+import { resolveDisplay } from "../../display.js";
+import { stationFreshnessThresholds } from "../../derive.js";
 import {
   TABLE_BODY_CLASS,
   TABLE_ROW_CLASS,
@@ -12,7 +14,7 @@ import {
 } from "../../scene/index.js";
 import { useFreshness } from "../hooks/useFreshness.js";
 import { StationNameLink } from "../lib/cells.js";
-import type { FormatTime, StationStringOverrides, StationStrings } from "../../index.js";
+import type { FormatTime, StationStringOverrides, StationStrings } from "../../strings.js";
 import { renderChildren, renderScene } from "./SceneTree.js";
 import { requireResolved, useStationFeedContext } from "./StationFeedProvider.js";
 

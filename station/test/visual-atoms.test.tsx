@@ -33,9 +33,9 @@ describe("Dial", () => {
   });
 
   it("converts the centred speed to the display unit", () => {
-    const { container } = render(<Dial station={okStation()} unit="knots" />);
+    const { container } = render(<Dial station={okStation()} unit="kt" />);
     expect(container.querySelector(".meteo-wind-dial-speed")?.textContent).toBe("10");
-    expect(container.querySelector(".meteo-wind-dial-unit")?.textContent).toBe("kn");
+    expect(container.querySelector(".meteo-wind-dial-unit")?.textContent).toBe("kt");
   });
 
   it("draws no verdict ring without favorableDirections", () => {
@@ -44,14 +44,16 @@ describe("Dial", () => {
     expect(container.querySelector(".meteo-wind-dial-ring-unfavorable")).toBeNull();
   });
 
-  it("rings favorable arcs over the unfavorable remainder at the bezel radius", () => {
+  it("rings favorable arcs over the unfavorable remainder on the outer radius clear of the speed arc", () => {
     const { container } = render(
       <Dial favorableDirections={[{ fromDeg: 260, toDeg: 340 }]} station={okStation()} />,
     );
-    expect(container.querySelector("circle.meteo-wind-dial-ring-unfavorable")).not.toBeNull();
+    const unfavorable = container.querySelector("circle.meteo-wind-dial-ring-unfavorable");
+    expect(unfavorable).not.toBeNull();
+    expect(unfavorable?.getAttribute("r")).toBe("75");
     const arcs = container.querySelectorAll("path.meteo-wind-dial-ring-favorable");
     expect(arcs.length).toBe(1);
-    expect(arcs[0]?.getAttribute("d")).toContain("A 70 70 0 0 1");
+    expect(arcs[0]?.getAttribute("d")).toContain("A 75 75 0 0 1");
   });
 
   it("grades the speed arc into the reading's band when thresholds are given", () => {

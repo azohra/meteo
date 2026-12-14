@@ -55,6 +55,22 @@ describe("canonical cloud base and LCL derivation", () => {
     expect(byDewPoint).toBeCloseTo(2000, 6);
   });
 
+  it("ignores subterranean pressure levels below or at modelElevationM so underground saturation never produces false 0 m AGL fog", () => {
+    const alt = firstSaturatedAltitudeM(12, 1400, [
+      { heightM: 900, dewPointDepressionC: 0 }, // underground extrapolated 1000 hPa
+      { heightM: 1400, dewPointDepressionC: 0.1 }, // exactly at surface elevation
+      { heightM: 2000, dewPointDepressionC: 4 },
+      { heightM: 2600, dewPointDepressionC: 0.5 },
+    ]);
+    expect(alt).toBeCloseTo(2600, 6);
+
+    const allUnderground = firstSaturatedAltitudeM(10, 1400, [
+      { heightM: 800, dewPointDepressionC: 0 },
+      { heightM: 1200, dewPointDepressionC: 0.2 },
+    ]);
+    expect(allUnderground).toBeNull();
+  });
+
   it("picks the lower of Bolton LCL and first saturated column altitude", () => {
     const cloudBaseM = deriveCloudBaseM({
       surfaceTemperatureC: 25,
@@ -121,7 +137,7 @@ describe("deriveBoundaryLayerDepthM", () => {
 });
 
 describe("deriveThermalVelocityMps", () => {
-  it("uses local air density rho(p, T) and 1000 hPa potential temperature — mountain air climbs faster for equal heat flux", () => {
+  it("uses local air density rho(p, T) and local surface temperature T (or virtual T_v) without Exner-factor bias at elevation", () => {
     const seaLevel = deriveThermalVelocityMps({
       surfaceTemperatureC: 20,
       modelElevationM: 0,
@@ -140,18 +156,36 @@ describe("deriveThermalVelocityMps", () => {
     });
     expect(seaLevel).toBeGreaterThan(1.8);
     expect(seaLevel).toBeLessThan(2.5);
-    // At 800 hPa vs 1013 hPa, rho is ~21% lower (while theta is ~7% higher),
-    // raising kinematic buoyancy flux and w*.
-    expect(mountain).toBeGreaterThan(seaLevel * 1.04);
+    // At 800 hPa vs 1013 hPa, rho is ~21% lower at equal T, so w* scales by (1013.25 / 800)^(1/3) ≈ 1.082.
+    expect(mountain / seaLevel).toBeCloseTo(Math.cbrt(1013.25 / 800), 6);
 
-    // Direct formula verification at 800 hPa, 20C:
+    // Direct Deardorff formula verification at 800 hPa, 20C (dividing by local T_sfc, NOT 1000 hPa theta):
     const rho = airDensityKgM3(800, 20);
-    const theta = potentialTemperatureK(20, 800);
-    const hv = 250 + 0.000245268 * 293.15 * 50;
+    const surfaceTemperatureK = 20 + 273.15;
+    const hv = 250 + 0.000245268 * surfaceTemperatureK * 50;
     const expected = Math.cbrt(
-      (STANDARD_GRAVITY_MPS2 / theta) * (hv / (rho * CP_DRY_J_PER_KG_K)) * 1500,
+      (STANDARD_GRAVITY_MPS2 / surfaceTemperatureK) * (hv / (rho * CP_DRY_J_PER_KG_K)) * 1500,
     );
     expect(mountain).toBeCloseTo(expected, 10);
+
+    // Providing surfaceDewPointC switches denominator from dry T to virtual temperature T_v (> T).
+    const moistMountain = deriveThermalVelocityMps({
+      surfaceTemperatureC: 20,
+      surfaceDewPointC: 15,
+      modelElevationM: 2000,
+      surfacePressureHpa: 800,
+      sensibleHeatFluxWm2: 250,
+      latentHeatFluxWm2: 50,
+      boundaryLayerDepthM: 1500,
+    });
+    expect(moistMountain).toBeLessThan(mountain);
+    expect(moistMountain).toBeGreaterThan(mountain * 0.99);
+    // Still well above the biased 1000-hPa-potential-temperature formula:
+    const theta = potentialTemperatureK(20, 800);
+    const biased = Math.cbrt(
+      (STANDARD_GRAVITY_MPS2 / theta) * (hv / (rho * CP_DRY_J_PER_KG_K)) * 1500,
+    );
+    expect(moistMountain).toBeGreaterThan(biased + 0.04);
   });
 
   it("estimates surface pressure from firstLevel or seaLevelPressureHpa fallback", () => {
@@ -211,6 +245,27 @@ describe("climb-to-drift and cumulus diagnostics", () => {
     expect(diag.climbToDriftRatio).toBeCloseTo(0.4, 6);
     expect(diag.vectorMeanWind).not.toBeNull();
   });
+
+  it("does not silently fall back to valley-floor surface wind when a high launch sits above a shallow valley BL", () => {
+    const diag = climbBandDiagnostics({
+      modelElevationM: 600,
+      launchElevationM: 2200,
+      surface: { windSpeedMps: 1.5, windDirectionDeg: 180 },
+      derived: {
+        thermalVelocityMps: 1.4,
+        cloudBaseM: 1700,
+        boundaryLayerTopM: 1600,
+        usableLiftTopM: 1500,
+      },
+      levels: [
+        { heightM: 1200, windSpeedMps: 4, windDirectionDeg: 220 },
+        { heightM: 2500, windSpeedMps: 14, windDirectionDeg: 270 },
+      ],
+    });
+    expect(diag.meanWindSpeedMps).toBeNull();
+    expect(diag.vectorMeanWind).toBeNull();
+    expect(diag.climbToDriftRatio).toBeNull();
+  });
 });
 
 describe("mountainWaveProfile (Brunt-Väisälä N² and Scorer l²)", () => {
@@ -264,6 +319,64 @@ describe("mountainWaveProfile (Brunt-Väisälä N² and Scorer l²)", () => {
       { pressureHpa: 700, heightM: 3000, temperatureC: 0, windSpeedMps: 20, windDirectionDeg: 270 },
     ]);
     expect(reversing.hasTrappedLeeWave).toBe(false);
+    // The 2000->3000 m layer reverses 180° (90° -> 270°) so its Scorer parameter must be null.
+    expect(reversing.layers[1].scorerSquaredPerM2).toBeNull();
+  });
+
+  it("rejects critical-level sign reversals across a ridge and uses vector mean speed when bearing is omitted", () => {
+    // 180° cross-ridge reversal (270° -> 90° across a 270° cross-ridge bearing): uLower > 0, uUpper < 0.
+    const critical = mountainWaveProfile(
+      [
+        {
+          pressureHpa: 850,
+          heightM: 1500,
+          temperatureC: 6,
+          windSpeedMps: 10,
+          windDirectionDeg: 270,
+        },
+        {
+          pressureHpa: 800,
+          heightM: 2200,
+          temperatureC: 8,
+          windSpeedMps: 10,
+          windDirectionDeg: 90,
+        },
+      ],
+      { crossRidgeBearingDeg: 270 },
+    );
+    expect(critical.layers).toHaveLength(1);
+    expect(critical.layers[0].scorerSquaredPerM2).toBeNull();
+    expect(critical.layers[0].naturalWavelengthM).toBeNull();
+    expect(critical.hasTrappedLeeWave).toBe(false);
+
+    // Coherent cross-ridge flow (270° -> 270°): signed mean = +10 m/s -> positive Scorer l².
+    const aligned = mountainWaveProfile(
+      [
+        {
+          pressureHpa: 850,
+          heightM: 1500,
+          temperatureC: 6,
+          windSpeedMps: 10,
+          windDirectionDeg: 270,
+        },
+        {
+          pressureHpa: 800,
+          heightM: 2200,
+          temperatureC: 8,
+          windSpeedMps: 10,
+          windDirectionDeg: 270,
+        },
+      ],
+      { crossRidgeBearingDeg: 270 },
+    );
+    expect(aligned.layers[0].scorerSquaredPerM2).toBeGreaterThan(0);
+
+    // Without crossRidgeBearingDeg, a 70° intra-layer shift (> default 60°) rejects the layer.
+    const sheared = mountainWaveProfile([
+      { pressureHpa: 850, heightM: 1500, temperatureC: 6, windSpeedMps: 10, windDirectionDeg: 200 },
+      { pressureHpa: 800, heightM: 2200, temperatureC: 8, windSpeedMps: 10, windDirectionDeg: 275 },
+    ]);
+    expect(sheared.layers[0].scorerSquaredPerM2).toBeNull();
   });
 });
 
@@ -310,5 +423,39 @@ describe("daylightWindowForDate and assessEveningGlassOff", () => {
     expect(assessment!.convectionSettling).toBe(true);
     expect(assessment!.dry).toBe(true);
     expect(assessment!.hours).toEqual(["2026-08-10T02:00:00Z"]);
+  });
+
+  it("does not report convectionSettling without stronger prior daytime convection", () => {
+    const base = deterministicProfile();
+    const eveningOnly = {
+      ...base.hours[0],
+      validAt: "2026-08-10T02:00:00Z", // 19:00 PDT, inside pre-sunset window
+      surface: { ...base.hours[0].surface, windSpeedMps: 2.5, precipitationMmHr: 0 },
+      derived: { ...base.hours[0].derived, thermalVelocityMps: 0.7 },
+    };
+    const noPrior = assessEveningGlassOff([eveningOnly], {
+      dateKey: "2026-08-09",
+      latitude: 49.29,
+      longitude: -117.18,
+      timeZone: "America/Vancouver",
+    });
+    expect(noPrior).not.toBeNull();
+    expect(noPrior!.convectionSettling).toBe(false);
+    expect(noPrior!.favorable).toBe(false);
+
+    // Even with a prior hour, if daytime w* never exceeded evening w*, convection is NOT settling.
+    const weakMidday = {
+      ...base.hours[0],
+      validAt: "2026-08-09T21:00:00Z",
+      derived: { ...base.hours[0].derived, thermalVelocityMps: 0.6 },
+    };
+    const risingIntoEvening = assessEveningGlassOff([weakMidday, eveningOnly], {
+      dateKey: "2026-08-09",
+      latitude: 49.29,
+      longitude: -117.18,
+      timeZone: "America/Vancouver",
+    });
+    expect(risingIntoEvening!.convectionSettling).toBe(false);
+    expect(risingIntoEvening!.favorable).toBe(false);
   });
 });

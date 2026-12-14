@@ -69,10 +69,13 @@ terrain features across sources rather than canopy alone.
 
 `terrain` is computed from one consistent model (`glo30`) for every site so
 metrics compare across the catalogue: bilinear `elevationM`, Horn 3×3
-`slopeDeg`, downslope `aspectDeg` (0–359°), and `relief[]` discs at ascending
-radii (1, 3, and 10 km) reporting `minM`, `maxM`, and the launch's `percentile`
-rank (100 = local summit, 50 = mid-slope). Reading radii together distinguishes
-a foothill (high at 1 km, low at 10 km) from a dominant peak.
+`slopeDeg`, downslope `aspectDeg` (0-359°), and `relief[]` discs at ascending
+radii (1, 3, and 10 km). Each disc records `minM`, `maxM`, and the launch's
+`percentile` rank (100 = local summit, 50 = mid-slope). Reading radii together
+distinguishes a foothill (high at 1 km, low at 10 km) from a dominant peak.
+When a 10 km disc crosses a 1° Copernicus GLO-30 tile edge or corner, the
+generator stitches the 1, 2, or 4 adjacent Cloud Optimized GeoTIFF (COG) tiles
+into one contiguous neighbourhood window before sampling.
 
 ![Relief discs at 1, 3, and 10 km for test-hill and test-valley, with the launch's percentile rank in each: 73, 60, and 52 for test-hill, and 60, 43, and 12 for test-valley.](figures/relief-percentiles.svg)
 
@@ -83,10 +86,11 @@ heat back; clearcut, rock, and grass release it; water suppresses thermals)
 using semantic ESA WorldCover class names (`treeCover`, `shrubland`,
 `grassland`, `cropland`, `builtUp`, `bareSparse`, `snowIce`, `water`,
 `wetland`, `mangroves`, `mossLichen`). It records `atLaunch` (the single 10 m
-pixel) and `fractions[]` (`byClass` shares from 0 to 1 across ascending radii).
-Because the land-cover raster is wall-to-wall, an omitted class in `byClass`
-means zero — the one exception to the contract's general absence rule. Full
-field constraints live in
+pixel) and `fractions[]` (`byClass` shares from 0 to 1 across ascending radii),
+stitching 1, 2, or 4 adjacent COG tiles whenever a disc crosses a 3° WorldCover
+tile boundary. Because the land-cover raster is wall-to-wall, an omitted class
+in `byClass` means zero — the one exception to the contract's general absence
+rule. Full field constraints live in
 [`site-context.schema.json`](https://github.com/azohra/meteo/blob/main/briefing/schema/site-context.schema.json).
 
 ## Sources and licences

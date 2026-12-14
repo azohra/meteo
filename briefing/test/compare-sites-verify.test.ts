@@ -501,6 +501,19 @@ describe("live station overlay on Meteogram (zero coupling with station types)",
     expect(scene.stationOverlay!.marks).toHaveLength(3);
     expect(scene.stationOverlay!.provenanceLabel).toContain("Observed · Dundee Summit");
 
+    // Dedicated Observed comparison lane sits cleanly below plotBottom and hourLabelY (zero barb collision).
+    const plotBottom = scene.scales.plotTop + scene.scales.plotHeight;
+    const lane = scene.stationOverlay!.lane;
+    expect(lane.dividerY).toBeGreaterThan(scene.scales.hourLabelY);
+    expect(lane.top).toBeGreaterThan(plotBottom);
+    expect(lane.top + lane.height).toBeLessThan(scene.height);
+    for (const mark of scene.stationOverlay!.marks) {
+      expect(mark.y).toBeGreaterThan(lane.top);
+      expect(mark.y).toBeLessThan(lane.windLabelY);
+      expect(mark.windLabel).not.toBeNull();
+      expect(mark.tempLabel).not.toBeNull();
+    }
+
     // Hour index 4 is 2026-08-09T18:00:00Z.
     const reading = cursorReading(scene, xForHour(scene, 4), yForAltitude(scene, 1500));
     expect(reading).not.toBeNull();
@@ -509,10 +522,26 @@ describe("live station overlay on Meteogram (zero coupling with station types)",
     expect(reading!.observedWindDirectionDeg).toBe(235);
     expect(reading!.observedTemperatureC).toBe(21.4);
 
+    // svgHeightPx accounts for the Observed lane cleanly.
+    const fixedHeight = buildMeteogramScene(profile, {
+      timeZone: "America/Vancouver",
+      launch: SCENE_LAUNCH,
+      stationObservations: stationLike,
+      svgHeightPx: 500,
+    });
+    expect(fixedHeight.height).toBe(500);
+
     const svg = renderMeteogramSvg(scene);
+    expect(svg).toContain('class="meteo-gram-station-lane"');
     expect(svg).toContain('class="meteo-gram-station-anchor"');
     expect(svg).toContain('class="meteo-gram-station-barb"');
+    expect(svg).toContain('class="meteo-gram-station-barb-halo"');
+    expect(svg).toContain('class="meteo-gram-station-wind meteo-gram-mono"');
     expect(svg).toContain("Observed · Dundee Summit");
+    // Provenance is anchored above the Observed lane divider, never stamped over plotTop upper-air barbs.
+    expect(svg).not.toContain(
+      `y="${scene.scales.plotTop + 12}" text-anchor="end" class="meteo-gram-station-provenance"`,
+    );
 
     const keySpec = buildKeySpec(scene);
     expect(keySpec.stationObservation).not.toBeNull();

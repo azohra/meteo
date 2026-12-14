@@ -12,6 +12,13 @@ export function i16sm(value: number): number[] {
   return [((value < 0 ? 0x80 : 0) | (magnitude >> 8)) & 0xff, magnitude & 0xff];
 }
 
+/** Sign-and-magnitude 32-bit (GRIB scaled surface values / forecast times). */
+export function i32sm(value: number): number[] {
+  const bytes = u32be(Math.abs(value));
+  if (value < 0) bytes[0] = bytes[0]! | 0x80;
+  return bytes;
+}
+
 export function f32be(value: number): number[] {
   const bytes = new Uint8Array(4);
   new DataView(bytes.buffer).setFloat32(0, value, false);
@@ -194,6 +201,9 @@ export interface ProductSpec {
   typeOfFirstFixedSurface?: number;
   scaleFactorOfFirstFixedSurface?: number;
   scaledValueOfFirstFixedSurface?: number;
+  typeOfSecondFixedSurface?: number;
+  scaleFactorOfSecondFixedSurface?: number;
+  scaledValueOfSecondFixedSurface?: number;
   perturbationNumber?: number;
   numberOfForecastsInEnsemble?: number;
 }
@@ -201,6 +211,10 @@ export interface ProductSpec {
 /** Section 4, template 4.0 (default) or 4.1. */
 export function section4(spec: ProductSpec): number[] {
   const template = spec.template ?? 0;
+  const encodeSurfaceValue = (value: number | undefined, fallback: number): number[] => {
+    const v = value ?? fallback;
+    return v === 0xffffffff ? u32be(0xffffffff) : i32sm(v);
+  };
   const body = [
     ...u16be(0), // NV
     ...u16be(template),
@@ -215,10 +229,10 @@ export function section4(spec: ProductSpec): number[] {
     ...u32be(spec.forecastTime ?? 0),
     spec.typeOfFirstFixedSurface ?? 103,
     spec.scaleFactorOfFirstFixedSurface ?? 0,
-    ...u32be(spec.scaledValueOfFirstFixedSurface ?? 10),
-    255, // second surface: missing
-    255,
-    ...u32be(0xffffffff),
+    ...encodeSurfaceValue(spec.scaledValueOfFirstFixedSurface, 10),
+    spec.typeOfSecondFixedSurface ?? 255,
+    spec.scaleFactorOfSecondFixedSurface ?? 255,
+    ...encodeSurfaceValue(spec.scaledValueOfSecondFixedSurface, 0xffffffff),
   ];
   if (template === 1) {
     body.push(1, spec.perturbationNumber ?? 0, spec.numberOfForecastsInEnsemble ?? 21);

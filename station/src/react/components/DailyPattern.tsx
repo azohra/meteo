@@ -1,18 +1,20 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
-import { DAILY_PATTERN_DEFAULT_SLOT_MINUTES, resolveDisplay } from "../../index.js";
-import { CHART_FALLBACK_WIDTH } from "../../geometry.js";
+import { useId, useRef } from "react";
+import { DAILY_PATTERN_DEFAULT_SLOT_MINUTES } from "../../geometry.js";
+import { resolveDisplay } from "../../display.js";
 import {
   DAILY_PATTERN_CLASS,
   dailyPatternGate,
   dailyPatternScene,
   dailyPatternSource,
-  measuredChartWidth,
 } from "../../scene/index.js";
 import { renderChildren } from "./SceneTree.js";
-import type { FavorableDirection, HistoryPoint, SpeedUnit, Station } from "../../index.js";
-import type { StationStringOverrides, StationStrings } from "../../index.js";
-import type { SpeedThresholds } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { HistoryPoint, Station } from "../../contract.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { StationStringOverrides, StationStrings } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
+import { useMeasuredChartWidth } from "../hooks/useMeasuredChartWidth.js";
 import { resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 
 export function DailyPattern({
@@ -48,25 +50,9 @@ export function DailyPattern({
     unit: unitProp,
   });
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
-
   const { source, periodMinutes } = dailyPatternSource(points, station);
   const gate = dailyPatternGate(source, words);
-  const drawable = gate.kind === "draw";
-
-  useEffect(() => {
-    const element = wrapRef.current;
-    if (!element) return;
-    if (typeof ResizeObserver === "undefined") {
-      setWidth(CHART_FALLBACK_WIDTH);
-      return;
-    }
-    const observer = new ResizeObserver((entries) => {
-      setWidth(measuredChartWidth(entries[0]?.contentRect.width ?? 0));
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [drawable]);
+  const width = useMeasuredChartWidth(wrapRef, { enabled: gate.kind === "draw" });
 
   if (gate.kind === "note") {
     return (

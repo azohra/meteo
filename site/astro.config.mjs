@@ -69,7 +69,9 @@ export default defineConfig({
   // Local figures/*.svg images in Markdown and MDX docs are inlined as real <svg>
   // elements so the page's --meteo-gram-* chrome tokens reach the plates;
   // see src/lib/rehype-inline-figures.mjs for the doctrine and the scope.
-  markdown: { processor: unified({ rehypePlugins: [rehypeInlineFigures] }) },
+  // Keep smartypants off so Markdown and MDX render straight quotes matching
+  // BRAND.md and .astro pages.
+  markdown: { processor: unified({ smartypants: false, rehypePlugins: [rehypeInlineFigures] }) },
   integrations: [
     publishSchemaArtifacts,
     starlight({

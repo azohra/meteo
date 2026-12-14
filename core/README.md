@@ -5,19 +5,24 @@ packages. You rarely install it directly. For application code, use one of
 these instead:
 
 - [`@azohra/meteo.briefing`](../briefing/README.md) reads published
-  forecasts. It has the forecast contract, pure derivations, analysis,
-  comparison, history, transport, and the Meteogram renderer.
+  forecasts. It provides the forecast contract, pure derivations, analysis,
+  comparison, verification scorecards, history, transport, SVG renderers
+  (Meteogram, sounding, hodograph, compare board), a live client store, and
+  React and custom-element bindings.
 - [`@azohra/meteo.station`](../station/README.md) reads and displays live
   weather stations, with client, server, React, and custom-element
   bindings.
 
 ## Contents
 
-Every export here is a deliberate part of the API. Code doesn't move into
-`core` only to shorten an import. The package contains:
+Every export here is a deliberate part of the API. Code moves into `core`
+only when packages share the same contract or convention. The package
+contains:
 
-- Units: the platform's unit names and conversions (`units.ts`)
-- Angles: angle math and compass conventions (`angles.ts`)
+- Units: canonical speed units, conversions, and wind-speed checks (`units.ts`)
+- Angles: radian conversions, degree normalization, and 16-point compass labels (`angles.ts`)
+- Direction arcs: inclusive compass-bearing sectors that wrap through north (`arcs.ts`)
+- Solar events: NOAA/Meeus sunrise and sunset calculations (`solar.ts`)
 - Wind: the platform's one wind sign convention (`wind.ts`)
 - Schema primitives: shared Zod building blocks (`schema.ts`)
 - Failures: the upstream-failure vocabulary (`failures.ts`)

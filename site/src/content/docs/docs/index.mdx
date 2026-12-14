@@ -38,7 +38,7 @@ command.
 | Versioned JSON documents | Model, site, time, semantics, source fields, and derived values in a portable form | The boundary between whoever publishes and whoever reads. [Compatibility](/docs/compatibility/) explains how to read across versions |
 | [`@azohra/meteo.briefing`](/docs/briefing/) | Contract validation, pure derivations from a document, scene construction, hit-testing, and reference SVG | Analysis and chart building blocks |
 | [`@azohra/meteo.station`](/docs/station/) | Reading, deriving, and displaying live station data, with client, server, React, and custom-element bindings | Live station feeds and components |
-| [`@azohra/meteo.core`](/docs/core/) | Units, angle and wind-vector math with one sign convention, zod primitives, and the upstream-failure vocabulary | Shared types and helpers for briefing and station |
+| [`@azohra/meteo.core`](/docs/core/) | Units, angle and wind-vector math with one sign convention, zod primitives, and the upstream-failure vocabulary | Shared types and helpers for briefing, station, and forecast |
 | The [operator](/docs/glossary/#operator) | Choosing locations, schedule, hosting, retention, presentation, access, verification, and safety language | The publication their audience sees |
 
 The project ships the engine. Each operator runs their own copy of it in a
@@ -46,19 +46,19 @@ pipeline they control ([engine and instance](/docs/forecast/#engine-not-instance
 
 ## Who owns each value
 
-The forecast engine computes the **stored derivations**. These are values a
-reader can't recompute from the published profile, such as the
-boundary-layer top, thermal velocity, cloud base, and usable-lift series.
-The briefing package computes the **pure derivations**, which depend only on
-the published document, and provides the reference renderer. The reader
-chooses presentation settings: timezone, time windows, palette, overlays,
-and the sink rate the renderer uses.
+All four core soaring derivations (`boundaryLayerTopM`, `thermalVelocityMps`,
+`cloudBaseM`, and `usableLiftTopM`) live in
+`@azohra/meteo.briefing/derive`. The forecast engine imports those functions,
+runs them at build time (per member for ensembles), and stores the unsmoothed
+results in each published profile so readers don't have to reconstruct
+ensemble distributions or raw build inputs.
 
-`usableLiftTopM` is the one value on both sides. The calculation lives in
-the briefing package as a pure function. The engine imports that function
-and stores its result for a 1.0 m/s sink rate as the published value. A
-reader who wants another sink rate runs the same code that produced the
-stored series.
+On any deterministic profile, readers can call the same pure functions directly
+to recompute values with different parameters — for example, computing
+`usableLiftTopM` for another glider sink rate or adjusting thermals for smoke.
+The briefing package also derives stability and cloud fields from the published
+levels, analyzes profiles into findings, and renders charts using the reader's
+timezone, units, palette, and overlays.
 
 <QuantityHomes />
 

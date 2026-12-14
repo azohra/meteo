@@ -51,8 +51,11 @@ export default { fetch: handler }; // e.g. a Cloudflare Worker
 See each vendor reference for config options and adapter quirks:
 [WindNerd](/docs/station/adapters/windnerd/),
 [Tempest](/docs/station/adapters/tempest/),
-[Campbell](/docs/station/adapters/campbell/), and
-[Ecowitt](/docs/station/adapters/ecowitt/).
+[Campbell](/docs/station/adapters/campbell/),
+[Ecowitt](/docs/station/adapters/ecowitt/),
+[Holfuy](/docs/station/adapters/holfuy/),
+[OpenWindMap](/docs/station/adapters/openwindmap/), and
+[METAR](/docs/station/adapters/metar/).
 
 ## 3. Check that the feed answers
 
@@ -132,7 +135,7 @@ function LiveWind() {
         feed={feed}
         receivedAtMs={receivedAtMs}
         thresholds={{ unit: "kmh", values: [12, 20, 28] }} // speed-band cutoffs
-        unit="knots"                                       // display unit
+        unit="kt"                                          // display unit
       >
         <StationCard />  {/* primary station from the provider */}
         <StationTable /> {/* all stations from the provider */}
@@ -147,10 +150,12 @@ the feed:
 
 ![The station card for a synthetic station, Launch Ridge, with a wind dial beside a six-hour wind history chart.](figures/hero-light.svg)
 
-Only stations that declare `history` (WindNerd and Campbell) render the
-history chart; Tempest and Ecowitt render the dial and readouts without a
-chart. [What your hardware shows](/docs/station/what-your-hardware-shows/)
-maps every capability to the surfaces it enables.
+Stations that declare `history` (WindNerd, Campbell, Ecowitt, OpenWindMap,
+METAR, Tempest with `deviceId`, or any station with an attached
+`StationArchive`) render the history chart; stations without `history` render
+the dial and readouts without a chart.
+[What your hardware shows](/docs/station/what-your-hardware-shows/) maps every
+capability to the surfaces it enables.
 
 `useStation` combines the full `/feed` poll with a faster `/current` poll for
 one station; `useStationFeed(url)` polls `/feed` alone. See

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WindSampleStrip } from "../src/react/index.js";
+import { StationFeedProvider, WindSampleStrip } from "../src/react/index.js";
 import { defaultStrings } from "../src/index.js";
 import type { LiveSample, LiveSamples } from "../src/index.js";
-import { BASE_MS, iso } from "./fixtures.js";
+import { BASE_MS, feedFixture, iso, okStation } from "./fixtures.js";
 
 const isoTime = (date: Date) => date.toISOString();
 
@@ -187,5 +187,35 @@ describe("WindSampleStrip", () => {
       <WindSampleStrip plotHeight={160} samples={makeSamples()} stationName="Launch" />,
     );
     expect(tall.querySelector(".meteo-sample-strip-svg")?.getAttribute("height")).toBe("234");
+  });
+
+  it("includes seconds on x-axis ticks for sub-10-minute windows, reads from StationFeedProvider, and supports keyboard inspection", () => {
+    const samples = makeSamples();
+    /* Default formatter upgrades to H:MM:SS on a 33-second window so ticks don't repeat. */
+    const { container } = render(<WindSampleStrip samples={samples} stationName="Launch" />);
+    const tickLabels = Array.from(container.querySelectorAll(".meteo-tick")).map(
+      (tick) => tick.textContent ?? "",
+    );
+    expect(new Set(tickLabels).size).toBe(tickLabels.length);
+    expect(tickLabels.every((text) => /:\d{2}:\d{2}/.test(text))).toBe(true);
+
+    /* Ambient StationFeedProvider reading without explicit samples or stationName props. */
+    const liveStation = okStation({ samples });
+    const { container: provided } = render(
+      <StationFeedProvider feed={feedFixture([liveStation])} receivedAtMs={BASE_MS}>
+        <WindSampleStrip formatTime={isoTime} />
+      </StationFeedProvider>,
+    );
+    expect(provided.querySelectorAll("polyline.meteo-sample-trace").length).toBe(1);
+    const hit = provided.querySelector(".meteo-hit") as SVGRectElement;
+    expect(hit.getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(hit, { key: "ArrowLeft" });
+    expect(provided.querySelector(".meteo-sample-strip-readout strong")?.textContent).toBe(
+      isoTime(new Date(samples.points[samples.points.length - 1]!.observedAt)),
+    );
+    fireEvent.keyDown(hit, { key: "Escape" });
+    expect(provided.querySelector(".meteo-sample-strip-readout")?.textContent).toContain(
+      defaultStrings.inspectHint,
+    );
   });
 });

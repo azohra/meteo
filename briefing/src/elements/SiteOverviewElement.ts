@@ -5,7 +5,9 @@ import {
   type SiteOverview,
   type SiteOverviewInput,
 } from "../compare.js";
+import type { SiteContext, SiteForecast } from "../contract.js";
 import { localDateKey } from "../derive/day-window.js";
+import { BRIEFING_STRINGS, briefingEmptyMessage, briefingEmptyRole } from "../strings.js";
 import {
   convertSpeed,
   formatAltitude,
@@ -18,6 +20,37 @@ import { formatElementDayLabel, h } from "./lib/dom.js";
 
 type SortKey = "mode" | "flyable" | "site" | "liftTop" | "duration" | "thermal" | "gust";
 type OverviewMode = "factual" | "ranked";
+
+function sameRefs<T>(a: readonly T[] | undefined, b: readonly T[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+interface OverviewCache {
+  explicitOverview: SiteOverview | null | undefined;
+  inputs: ReadonlyArray<SiteOverviewInput> | undefined;
+  entries: ReadonlyArray<SiteForecast>;
+  targetDay: string | null;
+  timeZone: string;
+  siteContext: SiteContext | null;
+  result: SiteOverview | null;
+}
+
+interface RenderCache {
+  overview: SiteOverview | null;
+  mode: OverviewMode;
+  heading: string;
+  activeSort: SortKey;
+  ascending: boolean;
+  selectedSite: string | null;
+  unitsKey: string;
+  emptyMsg: string;
+  emptyRole: string;
+}
 
 /** Multi-site `<meteo-site-overview>` sortable table powered by `compareSites()`. */
 export class SiteOverviewElement extends MeteoBriefingElement {
@@ -35,6 +68,8 @@ export class SiteOverviewElement extends MeteoBriefingElement {
   #units: DisplayUnits | undefined;
   #sortKey: SortKey | null = null;
   #ascending = false;
+  #overviewCache: OverviewCache | null = null;
+  #renderCache: RenderCache | null = null;
 
   constructor() {
     super();
@@ -67,18 +102,46 @@ export class SiteOverviewElement extends MeteoBriefingElement {
     this.requestRender();
   }
 
+  protected override disconnected(): void {
+    this.#renderCache = null;
+  }
+
   #resolveOverview(): SiteOverview | null {
     if (this.#overview) return this.#overview;
     const ambient = this.ambient();
     const dayAttr = this.getAttribute("day");
+    const timeZone = ambient?.timeZone ?? "UTC";
+    const siteContext = ambient?.siteContext ?? null;
+
     if (this.#inputs && this.#inputs.length > 0) {
-      const dateKey = dayAttr ?? ambient?.selectedDay ?? this.#inputs[0].analysis.coveredDays[0];
-      return dateKey ? compareSites(this.#inputs, dateKey) : null;
+      const targetDay =
+        dayAttr ?? ambient?.selectedDay ?? this.#inputs[0].analysis.coveredDays[0] ?? null;
+      const cached = this.#overviewCache;
+      if (
+        cached &&
+        cached.explicitOverview === this.#overview &&
+        sameRefs(cached.inputs, this.#inputs) &&
+        cached.targetDay === targetDay
+      ) {
+        return cached.result;
+      }
+      const result = targetDay ? compareSites(this.#inputs, targetDay) : null;
+      this.#overviewCache = {
+        explicitOverview: this.#overview,
+        inputs: [...this.#inputs],
+        entries: [],
+        targetDay,
+        timeZone,
+        siteContext,
+        result,
+      };
+      return result;
     }
+
     if (!ambient) return null;
     const allDocs = Object.values(ambient.forecasts);
     if (allDocs.length === 0) return null;
-    const bySite = new Map<string, (typeof allDocs)[number]>();
+    const bySite = new Map<string, SiteForecast>();
     for (const doc of allDocs) {
       const existing = bySite.get(doc.site.id);
       if (!existing || doc.model === ambient.selectedModel) bySite.set(doc.site.id, doc);
@@ -88,23 +151,53 @@ export class SiteOverviewElement extends MeteoBriefingElement {
       dayAttr ??
       ambient.selectedDay ??
       (entries[0]?.hours[0]
-        ? localDateKey(entries[0].hours[0].validAt, entries[0].site.timeZone ?? ambient.timeZone)
+        ? localDateKey(entries[0].hours[0].validAt, entries[0].site.timeZone ?? timeZone)
         : null);
-    if (!targetDay) return null;
-    return compareSites(
-      entries.map((profile) => {
-        const tz = profile.site.timeZone ?? ambient.timeZone;
-        const contextEntry = ambient.siteContext?.sites[profile.site.id] ?? null;
-        const launch = contextEntry ? { elevationM: contextEntry.elevation.elevationM } : null;
-        return {
-          siteName: profile.site.name,
-          profile,
-          siteContext: contextEntry,
-          analysis: analyzeForecast(profile, { timeZone: tz, launch, siteContext: contextEntry }),
-        };
-      }),
+
+    const cached = this.#overviewCache;
+    if (
+      cached &&
+      cached.explicitOverview === this.#overview &&
+      cached.inputs === undefined &&
+      sameRefs(cached.entries, entries) &&
+      cached.targetDay === targetDay &&
+      cached.timeZone === timeZone &&
+      cached.siteContext === siteContext
+    ) {
+      return cached.result;
+    }
+
+    const result = targetDay
+      ? compareSites(
+          entries.map((profile) => {
+            const tz = profile.site.timeZone ?? timeZone;
+            const contextEntry = siteContext?.sites[profile.site.id] ?? null;
+            const launch = contextEntry ? { elevationM: contextEntry.elevation.elevationM } : null;
+            return {
+              siteName: profile.site.name,
+              profile,
+              siteContext: contextEntry,
+              analysis: analyzeForecast(profile, {
+                timeZone: tz,
+                launch,
+                siteContext: contextEntry,
+              }),
+            };
+          }),
+          targetDay,
+        )
+      : null;
+
+    this.#overviewCache = {
+      explicitOverview: this.#overview,
+      inputs: undefined,
+      entries,
       targetDay,
-    );
+      timeZone,
+      siteContext,
+      result,
+    };
+    return result;
   }
 
   #toggleSort(key: SortKey): void {
@@ -126,25 +219,54 @@ export class SiteOverviewElement extends MeteoBriefingElement {
   }
 
   protected override render(): void {
+    const ambient = this.ambient();
     const overview = this.#resolveOverview();
-    if (!overview || overview.sites.length === 0) {
-      this.replaceChildren(
-        h("div", { class: "meteo-briefing-empty", role: "note" }, "No sites loaded for overview."),
-      );
-      return;
-    }
-
     const mode = this.#mode();
-    const heading = this.getAttribute("heading") ?? "Site overview";
+    const heading = this.getAttribute("heading") ?? BRIEFING_STRINGS.siteOverviewTitle;
     const activeSort = this.#activeSortKey();
     const primarySortKey: SortKey = mode === "ranked" ? "flyable" : "mode";
-
-    const ambient = this.ambient();
+    const selectedSite = ambient?.selectedSite ?? null;
     const units = resolveDisplayUnits({
       ...ambient?.units,
       ...parseUnitsFromAttributes(this),
       ...this.#units,
     });
+    const unitsKey = `${units.speed}|${units.altitude}|${units.temperature}|${units.pressure}`;
+    const emptyMsg = briefingEmptyMessage(ambient, BRIEFING_STRINGS.emptySites);
+    const emptyRole = briefingEmptyRole(ambient);
+
+    const prevRender = this.#renderCache;
+    if (
+      prevRender &&
+      prevRender.overview === overview &&
+      prevRender.mode === mode &&
+      prevRender.heading === heading &&
+      prevRender.activeSort === activeSort &&
+      prevRender.ascending === this.#ascending &&
+      prevRender.selectedSite === selectedSite &&
+      prevRender.unitsKey === unitsKey &&
+      prevRender.emptyMsg === emptyMsg &&
+      prevRender.emptyRole === emptyRole
+    ) {
+      return;
+    }
+    this.#renderCache = {
+      overview,
+      mode,
+      heading,
+      activeSort,
+      ascending: this.#ascending,
+      selectedSite,
+      unitsKey,
+      emptyMsg,
+      emptyRole,
+    };
+
+    if (!overview || overview.sites.length === 0) {
+      this.replaceChildren(h("div", { class: "meteo-briefing-empty", role: emptyRole }, emptyMsg));
+      return;
+    }
+
     const flyableSet = new Set(overview.flyableSiteIds);
     const flyableOrder = new Map(overview.flyableSiteIds.map((id, idx) => [id, idx]));
     const modeRank = (site: SiteDaySummary): number => {
@@ -190,31 +312,32 @@ export class SiteOverviewElement extends MeteoBriefingElement {
     });
 
     const sortHead = (label: string, key: SortKey) => {
+      const ariaSort = activeSort === key ? (this.#ascending ? "ascending" : "descending") : "none";
       const btn = h(
         "button",
         { type: "button", class: "meteo-briefing-sort-btn" },
         `${label}${activeSort === key ? (this.#ascending ? " ↑" : " ↓") : ""}`,
       );
       btn.addEventListener("click", () => this.#toggleSort(key));
-      return h("th", null, btn);
+      return h("th", { "aria-sort": ariaSort }, btn);
     };
 
     const tbody = h("tbody");
     for (const site of sorted) {
       const isFlyable = flyableSet.has(site.siteId);
-      const isSelected = ambient?.selectedSite === site.siteId;
-      const notes: string[] = [];
-      if (site.launchAlignment?.leeRotorFlag) notes.push("lee rotor");
-      if (site.wind.exceededLimits.length > 0) notes.push("wind limit");
-      if (site.storms.capVerdict === "capBreaks") notes.push("cap breaks");
-      if (site.storms.precipStartsAt) notes.push("rain");
+      const isSelected = selectedSite === site.siteId;
+      const hazards: string[] = [];
+      if (site.launchAlignment?.leeRotorFlag) hazards.push("lee rotor");
+      if (site.wind.exceededLimits.length > 0) hazards.push("wind limit");
+      if (site.storms.capVerdict === "capBreaks") hazards.push("cap breaks");
+      if (site.storms.precipStartsAt) hazards.push("rain");
       if (site.smoke && site.smoke.peakSurfaceUgm3 >= 35) {
-        notes.push(`smoke ${Math.round(site.smoke.peakSurfaceUgm3)} µg/m³`);
+        hazards.push(`smoke ${Math.round(site.smoke.peakSurfaceUgm3)} µg/m³`);
       }
-      if (site.wave?.hasTrappedLeeWave) notes.push("lee wave");
+      const infoNotes: string[] = [];
+      if (site.wave?.hasTrappedLeeWave) infoNotes.push("lee wave");
 
       const onSelect = () => {
-        ambient?.selectSite(site.siteId);
         this.dispatchEvent(
           new CustomEvent("meteo-site-select", {
             bubbles: true,
@@ -269,6 +392,28 @@ export class SiteOverviewElement extends MeteoBriefingElement {
           : `${site.thermalWindow.peakThermalVelocityMps.toFixed(1)} m/s`
         : "—";
 
+      const notesCellContent =
+        hazards.length > 0 || infoNotes.length > 0
+          ? h(
+              "span",
+              { class: "meteo-briefing-group" },
+              hazards.length > 0
+                ? h(
+                    "span",
+                    { class: "meteo-briefing-badge", "data-tone": "alert" },
+                    hazards.join(" · "),
+                  )
+                : null,
+              infoNotes.length > 0
+                ? h(
+                    "span",
+                    { class: "meteo-briefing-badge", "data-tone": "accent" },
+                    infoNotes.join(" · "),
+                  )
+                : null,
+            )
+          : h("span", { class: "meteo-briefing-subtitle" }, BRIEFING_STRINGS.noAlerts);
+
       const tr = h(
         "tr",
         { "data-clickable": "true", "data-selected": isSelected ? "true" : undefined },
@@ -288,13 +433,7 @@ export class SiteOverviewElement extends MeteoBriefingElement {
           { class: "meteo-briefing-mono" },
           site.wind.maxGustMps !== null ? formatSpeed(site.wind.maxGustMps, units.speed) : "—",
         ),
-        h(
-          "td",
-          null,
-          notes.length > 0
-            ? h("span", { class: "meteo-briefing-badge", "data-tone": "alert" }, notes.join(" · "))
-            : "—",
-        ),
+        h("td", null, notesCellContent),
       );
       tr.addEventListener("click", onSelect);
       tbody.appendChild(tr);

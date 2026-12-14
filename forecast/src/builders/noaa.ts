@@ -1035,7 +1035,7 @@ export const RRFS: NoaaModel = {
   pressureLevels: RRFS_PRESSURE_LEVELS,
   // Every surface and science field lives in the 2dfld companion; the prslev
   // file carries the isobaric column. MSLET is RRFS's one MSL pressure record
-  // (HRRR publishes MSLMA, NAM PRMSL). The un-suffixed SHTFL/LHTFL records are
+  // (HRRR publishes MSLMA, GFS PRMSL). The un-suffixed SHTFL/LHTFL records are
   // instantaneous; the hour-average twins are distinguished by the idx window
   // token and skipped.
   surfaceToken: "2dfld",

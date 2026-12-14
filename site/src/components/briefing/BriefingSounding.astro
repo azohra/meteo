@@ -34,7 +34,7 @@ const overlays = onlyOverlays(
 const meteogramIdPrefix = "briefing-sounding-gram";
 const { scene: meteogramScene, svg: meteogramSvg } = renderSyntheticMeteogram(
   scenario,
-  { overlays, columnWidthPx: 56, plotHeightPx: 430 },
+  { overlays, columnWidthPx: 56, plotHeightPx: 330 },
   meteogramIdPrefix,
 );
 
@@ -47,7 +47,7 @@ const soundingScene =
     launch: scenario.launch,
     floorM: meteogramScene.scales.floorM,
     topM: meteogramScene.scales.topM,
-    heightPx: 520,
+    heightPx: 410,
     overlays: {
       dryAdiabats: true,
       moistAdiabats: true,
@@ -60,7 +60,7 @@ const hodographScene =
   buildHodographScene(scenario.profile, {
     validAt,
     launch: scenario.launch,
-    sizePx: 300,
+    sizePx: 340,
   }) ?? fail("the convective-cycle profile no longer builds a hodograph at its selected hour");
 const hodographSvg = renderHodographSvg(hodographScene, { idPrefix: "briefing-hodograph" });
 const keySvg = renderSoundingKeySvg(buildSoundingKeySpec(soundingScene), {
@@ -88,20 +88,20 @@ const caption =
   <div class="bf-sounding-inner section-inner">
     <h2 id="briefing-sounding-title">Vertical soundings and polar hodographs</h2>
     <p class="bf-section-lede">
-      While a Meteogram spans the day, <code>/sounding</code> plots one
+      A Meteogram spans the day; <code>/sounding</code> plots one{" "}
       <code>validAt</code> hour vertically with dry and moist adiabats, parcel buoyancy shading,
-      trigger temperature, lifted condensation level (LCL), and wind barbs, while
-      <code>/hodograph</code> draws the polar wind spiral and climb-band shear vector for the same
-      hour. Scrub hours live in the <a href="/playground/">interactive playground</a> or see the
+      trigger temperature, lifted condensation level (LCL), and wind barbs. For the same hour,{" "}
+      <code>/hodograph</code> draws the polar wind spiral and climb-band shear vector. Scrub hours
+      live in the <a href="/playground/">interactive playground</a> or see the{" "}
       <a href="/docs/briefing/sounding/">sounding reference</a> for options and layout details.
     </p>
 
-    <div class="bf-sounding-frame">
+    <div class="bf-sounding-frame meteo-root">
       <Figure
         id="briefing-sounding-figure"
         title={`${scenario.label}, ${hourLabel} sounding, and hodograph`}
         lesson={scenario.lesson}
-        description={`${scenario.accessibilityDescription} Beside the Meteogram, a vertical sounding of the ${hourLabel} hour with adiabats and buoyancy shading, and a polar hodograph of the wind spiral.`}
+        description={`${scenario.accessibilityDescription} Below the Meteogram, a vertical sounding of the ${hourLabel} hour with adiabats and buoyancy shading, beside a polar hodograph of the wind spiral.`}
         caption={caption}
         units="altitude m · temperature °C · wind km/h · w* m/s"
         {scenario}
@@ -137,7 +137,12 @@ const caption =
 
 <style>
   .bf-sounding {
-    padding-block-start: clamp(2rem, 4vw, 3rem);
+    border-block-end: 1px solid var(--rule);
+    background: color-mix(in srgb, var(--surface) 48%, transparent);
+  }
+
+  .bf-sounding-inner {
+    padding-block: clamp(2rem, 4vw, 3rem);
   }
 
   .bf-sounding h2 {
@@ -146,15 +151,32 @@ const caption =
     letter-spacing: -0.015em;
   }
 
+  .bf-section-lede {
+    max-width: 48rem;
+    margin: 0.8rem 0 0;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+
   .bf-sounding-frame {
-    margin-block-start: 1.4rem;
+    margin-block-start: 1.2rem;
   }
 
   .bf-sounding-trio {
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr) minmax(0, 0.72fr);
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
     gap: 1rem;
+    padding: 0.85rem;
     align-items: start;
+  }
+
+  .bf-sounding-meteogram {
+    grid-column: 1 / -1;
+  }
+
+  .bf-sounding-mount {
+    display: grid;
+    justify-items: center;
   }
 
   .bf-sounding-mount :global(svg) {
@@ -166,8 +188,13 @@ const caption =
   .bf-sounding-profile :global(svg),
   .bf-sounding-hodo :global(svg) {
     display: block;
-    inline-size: 100%;
+    inline-size: min(100%, 34rem);
     block-size: auto;
+    margin-inline: auto;
+  }
+
+  .bf-sounding-hodo :global(svg) {
+    inline-size: min(100%, 24rem);
   }
 
   .bf-sounding-key :global(svg) {
@@ -176,19 +203,10 @@ const caption =
     block-size: auto;
   }
 
-  @media (max-width: 1024px) {
-    .bf-sounding-trio {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-
-    .bf-sounding-meteogram {
-      grid-column: 1 / -1;
-    }
-  }
-
-  @media (max-width: 680px) {
+  @media (max-width: 720px) {
     .bf-sounding-trio {
       grid-template-columns: minmax(0, 1fr);
+      padding: 0.6rem;
     }
   }
 </style>

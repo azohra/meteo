@@ -31,10 +31,10 @@ capabilities in machine-readable form. Upstream provider details live in the
 | Capabilities | levels, omega provenance, heat fluxes, gust/precipitation semantics, smoke coupling, CAPE/CIN, PBL, cloud fields | Declared field presence and semantics |
 
 `stepHours` states the finest published step, not a uniform horizon cadence
-(for example, NAM widens from 1 h to 3 h after 36 h, and GEPS from 3 h to 6 h
-after 192 h). `typicalPublicationLagHours` records the upper bound of normal
-delay from `referenceTime` to dataset publication (provider availability plus
-pipeline overhead) for [`runFreshness`](/docs/briefing/derive/#judge-run-freshness).
+(for example, GEPS widens from 3 h to 6 h after 192 h).
+`typicalPublicationLagHours` records the upper bound of normal delay from
+`referenceTime` to dataset publication (provider availability plus pipeline
+overhead) for [`runFreshness`](/docs/briefing/derive/#judge-run-freshness).
 
 ## Discover models from the catalogue
 

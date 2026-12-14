@@ -3,7 +3,7 @@ import {
   hasClimatology,
   climatologyPatternScene,
 } from "../../scene/index.js";
-import type { StationClimatology } from "../../index.js";
+import type { StationClimatology } from "../../contract-climatology.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { ChartWidthObserver } from "../lib/chart-width.js";
 import { h } from "../lib/h.js";

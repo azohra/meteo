@@ -1,10 +1,10 @@
-import { chartTokenVar, PALETTE, SHARED_BASE_TOKENS } from "../../palette.js";
+import { chartTokenVar, PALETTE, palettePair, SHARED_BASE_TOKENS } from "../../palette.js";
 
 /**
  * Default values for every `--meteo-hodo-*` token the hodograph stylesheet
  * declares. Chrome tokens fall back through shared `--meteo-*` base tokens
- * so one club theme restyles station, Meteogram, sounding, hodograph, and
- * compare board together.
+ * and series tokens carry WCAG AA light/dark pairs so one club theme restyles
+ * station, Meteogram, sounding, hodograph, and compare board together.
  */
 export const HODOGRAPH_TOKEN_DEFAULTS = {
   font: PALETTE.fontSans,
@@ -13,19 +13,19 @@ export const HODOGRAPH_TOKEN_DEFAULTS = {
   "text-cardinal": "10.5px",
   "text-point": "9px",
   "text-note": "9.5px",
-  surface: PALETTE.surface,
-  rule: PALETTE.rule,
-  ink: PALETTE.ink,
-  "ink-soft": PALETTE.inkSoft,
-  "ink-mute": PALETTE.inkMute,
-  halo: PALETTE.surface,
-  curve: PALETTE.cloudBase,
-  climb: PALETTE.usable,
-  shear: PALETTE.temp,
-  "shear-light": PALETTE.shearLight,
-  "shear-moderate": PALETTE.shearModerate,
-  "shear-strong": PALETTE.shearStrong,
-  selection: PALETTE.temp,
+  surface: palettePair("surface"),
+  rule: palettePair("rule"),
+  ink: palettePair("ink"),
+  "ink-soft": palettePair("inkSoft"),
+  "ink-mute": palettePair("inkMute"),
+  halo: palettePair("surface"),
+  curve: palettePair("cloudBase"),
+  climb: palettePair("usable"),
+  shear: palettePair("temp"),
+  "shear-light": palettePair("shearLight"),
+  "shear-moderate": palettePair("shearModerate"),
+  "shear-strong": palettePair("shearStrong"),
+  selection: palettePair("temp"),
 } as const;
 
 export const HODOGRAPH_BASE_TOKENS: Readonly<

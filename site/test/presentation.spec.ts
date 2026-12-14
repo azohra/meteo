@@ -1,8 +1,10 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { DEFAULT_OVERLAYS, TOKEN_DEFAULTS } from "@azohra/meteo.briefing/meteogram";
 
-/** The package token hex as the browser reports computed colours. */
-function cssRgb(hex: string): string {
+/** The package token hex (light arm when wrapped in `light-dark(...)`) as computed CSS rgb. */
+function cssRgb(tokenValue: string): string {
+  const match = tokenValue.trim().match(/^light-dark\(\s*(#[0-9a-f]{6})\s*,/i);
+  const hex = match ? match[1]! : tokenValue.trim();
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return `rgb(${r}, ${g}, ${b})`;
 }

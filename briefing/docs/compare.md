@@ -27,7 +27,7 @@ export function compareSite(
     thresholds: {
       thermalWindow: { wstarMinMps: 1.0, depthMinM: 350 },
     },
-    unavailable: [{ model: "nam", miss: "absent" }],
+    unavailable: [{ model: "rrfs", miss: "absent" }],
   });
 }
 ```
@@ -67,7 +67,7 @@ export function compareCached(
     throw new Error(`re-analyze ${skewed.length} cached member(s) with this package`);
   }
   return compareAnalyses(envelopes, {
-    unavailable: [{ model: "nam", miss: "absent" }],
+    unavailable: [{ model: "hrdps-west", miss: "absent" }],
   });
 }
 ```
@@ -82,10 +82,10 @@ because comparison findings do not read them.
 ## Member identity and ledger
 
 Each member is uniquely identified by `(model, referenceTime)` under the key
-`"{model}@{referenceTime}"` (`comparisonMemberKey`), letting multiple runs of
-one model coexist while rejecting duplicate runs. Every vote, abstention, and
-ledger row includes both `member` (the `analyses` key) and `model` (the plain
-slug). To compare one model's runs over time, use
+`"{model}@{referenceTime}"` (`comparisonMemberKey`). Multiple runs of one model
+can coexist in a comparison, while duplicate runs throw. Every vote, abstention,
+and ledger row includes both `member` (the `analyses` key) and `model` (the
+plain slug). To compare one model's runs over time, use
 [`compareRuns`](/docs/briefing/history/#compare-a-models-runs-through-time).
 
 ```ts title="join-provenance.ts"
@@ -158,14 +158,12 @@ export function comparisonRows(comparison: ForecastComparison) {
 ### `windowAgreement`
 
 Tallies qualifying thermal windows and complete quiet days per local day.
-Non-voters always record a reason:
-
-- **Truncated quiet days** abstain (`truncatedDay`); **zero-hour days** abstain
-  (`outOfHorizon`), preventing partial rosters from reading as consensus.
-- **Benched members** appear in no daily roster; the ledger's `benched` entry
-  explains their omission.
-- **Midnight-spanning windows** vote on every local day their cited hours
-  touch, tagging follow-on days with `viaWindowFrom`.
+Non-voters always record a reason: truncated quiet days abstain as
+`truncatedDay`, and zero-hour days abstain as `outOfHorizon`, so partial rosters
+cannot read as consensus. Benched members appear in no daily roster; the
+ledger's `benched` entry explains their omission. Midnight-spanning windows vote
+on every local day their cited hours touch and tag follow-on days with
+`viaWindowFrom`.
 
 Days with neither voters nor abstentions are dropped; `unanimous` is `null`
 with fewer than two voters. Window votes include `minimalPassingPercentile`
@@ -177,11 +175,11 @@ quiet voters because separate-hour peaks may not coincide).
 Timing envelopes include only unclipped edges (horizon-clipped edges are
 excluded). Check `startStepHoursMax` and `endStepHoursMax` beside timing
 spreads: a 3-hourly edge spans a 3-hour bin, so spreads up to `stepHours - 1`
-can stem from cadence quantization rather than forecast disagreement.
+can stem from cadence quantization instead of forecast disagreement.
 
 ### `heightSpread`
 
-Lists each window voter's peak lift above launch and the high–low spread — no
+Lists each window voter's peak lift above launch and the high-low spread — no
 mean or consensus height, since cross-model spreads can span thousands of
 metres. Ensemble entries include `bandP10P90AboveLaunchM` as context, not an
 outlier test: in live comparisons, 57 of 61 deterministic peaks outside an
@@ -190,16 +188,15 @@ differences.
 
 ### `windDivergence`
 
-Compares each window voter's in-window maximum climb-band wind and gust:
-
-- **Terrain regime**: every entry includes `modelElevationM`. Matched mountain
-  sites show cross-model mean-wind ratios from 0.18 to 1.22 when model terrain
-  differs by hundreds of metres — read wind spreads beside elevation deltas.
-- **Gust semantics**: `hourMax` and `instant` gusts are grouped separately and
-  never pooled; undeclared gusts appear under `undeclared` with no spread.
-- **No shear comparison**: subsampling a dense model to a 5-level ensemble grid
-  produced a median 0.41× shear ratio over the same hours, so `bandShear` stays
-  in [`analyze`](/docs/briefing/analyze/).
+Compares each window voter's in-window maximum climb-band wind and gust. Every
+entry carries `modelElevationM`: at matched mountain sites, cross-model
+mean-wind ratios ranged from 0.18 to 1.22 when model terrain differed by
+hundreds of metres, so read wind spreads beside elevation deltas. Gusts with
+`hourMax` and `instant` semantics are grouped separately and never pooled;
+undeclared gusts appear under `undeclared` with no spread. Wind shear is not
+compared across models because subsampling a dense model onto a 5-level
+ensemble grid produced a median 0.41× shear ratio over the same hours; keep
+`bandShear` per profile in [`analyze`](/docs/briefing/analyze/).
 
 ### `windDirectionSpread`
 
@@ -208,13 +205,13 @@ voters (ensembles are excluded because degree percentiles are not circular
 statistics; sub-floor vector means are omitted) and reports
 `maxAngularSeparationDeg` alongside `maxSeparation.elevationDeltaM`. Check the
 elevation delta before reading large angles: in live measurements, most daytime
-maximum separations spanned model-terrain differences over 300 m, reflecting
-different flow regimes rather than disagreement on the same wind.
+maximum separations spanned model-terrain differences over 300 m and reflected
+different flow regimes instead of disagreement on the same wind.
 
 ## Multi-site overview (`compareSites`)
 
-`compareSites(inputs, dateKey)` compares multiple sites on one local day,
-returning a `SiteOverview` with per-site summaries (`thermalWindow`,
+`compareSites(inputs, dateKey)` compares multiple sites on one local day. It
+returns a `SiteOverview` with per-site summaries (`thermalWindow`,
 `ridgeWindow`, `launchAlignment`, `ceiling`, `wind`, `storms`, `smoke`, and
 trapped lee-wave `wave` indicators when profiles are passed) and a ranked
 `flyableSiteIds` list. `<meteo-site-overview>` and `<SiteOverviewBoard />`
@@ -231,7 +228,7 @@ circular wind-direction MAE overall and across forecast lead-time buckets
 `rankModelScorecards(scorecards, { metric, minSamples })` orders models from
 lowest error to highest (default `"composite"`, or `"windSpeedRmse"`,
 `"windSpeedMae"`, `"windDirectionMae"`, `"temperatureMae"`, `"irradianceMae"`)
-while disqualifying under-sampled models explicitly instead of guessing.
+and disqualifies under-sampled models explicitly instead of guessing.
 
 ## Versioning
 
@@ -239,6 +236,6 @@ while disqualifying under-sampled models explicitly instead of guessing.
 `schemaVersion`; see
 [`briefing/CHANGELOG.md`](https://github.com/azohra/meteo/blob/main/briefing/CHANGELOG.md).
 Readers follow the
-[tolerant-reader convention](/docs/briefing/analyze/#tolerant-versioning),
-checking the version at runtime and ignoring unrecognized kinds or fields.
-Weighting, display wording, and operational thresholds remain caller choices.
+[tolerant-reader convention](/docs/briefing/analyze/#tolerant-versioning): check
+the version at runtime and ignore unrecognized kinds or fields. Weighting,
+display wording, and operational thresholds remain caller choices.

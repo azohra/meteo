@@ -188,6 +188,7 @@ sources = [
   "grib/src/**",
   "j2k/src/**",
   "station/styles.css",
+  "briefing/styles.css",
   "site/src/**",
   "dist/**",
 ]

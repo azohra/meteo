@@ -1,10 +1,9 @@
 "use client";
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -20,50 +19,32 @@ import type {
 import { localDateKey } from "../derive/day-window.js";
 import type { ObservedStationSeries } from "../observations.js";
 import type { LaunchWindowArc } from "../scene/types.js";
-import {
-  createBriefingStore,
-  type BriefingSnapshot,
-  type BriefingStore,
-  type BriefingStoreError,
-} from "../client/index.js";
+import { createBriefingStore, type BriefingSnapshot, type BriefingStore } from "../client/index.js";
 import type { TransportFetch } from "../transport.js";
 import { resolveDisplayUnits, type DisplayUnits, type ResolvedDisplayUnits } from "../units.js";
+import {
+  BriefingDataContext,
+  BriefingSelectionContext,
+  useBriefing,
+  useBriefingContext,
+  useBriefingDataContext,
+  useBriefingSelectionContext,
+  type BriefingContextValue,
+  type BriefingDataContextValue,
+  type BriefingSelectionContextValue,
+} from "./BriefingContext.js";
 
-export interface BriefingContextValue {
-  status: BriefingSnapshot["status"];
-  refreshing: boolean;
-  error: BriefingStoreError | null;
-  models: ModelCatalogue | null;
-  sites: SitesCatalogue | null;
-  siteContext: SiteContext | null;
-  /** All forecasts available across sites/models (keyed `${model}/${site}`). */
-  forecasts: Readonly<Record<string, SiteForecast>>;
-  /** Forecasts for the active site, keyed by model slug. */
-  forecastsByModel: Readonly<Record<string, SiteForecast>>;
-  /** Active site's currently selected model forecast. */
-  profile: SiteForecast | null;
-  smoke: SmokeDocument | null;
-  observations: ObservationDocument | null;
-  aotObservations: ObservationDocument | null;
-  stationObservations: ObservedStationSeries | null;
-  launch: { name?: string; elevationM: number } | null;
-  launchWindows: ReadonlyArray<LaunchWindowArc> | undefined;
-  timeZone: string;
-  selectedSite: string | null;
-  selectedModel: string | null;
-  selectedDay: string | null;
-  availableDays: ReadonlyArray<string>;
-  selectedValidAt: string | null;
-  units: ResolvedDisplayUnits;
-  selectSite(siteSlug: string): void;
-  selectModel(modelSlug: string): void;
-  selectDay(dateKey: string | null): void;
-  selectValidAt(validAt: string | null): void;
-  setUnits(next: DisplayUnits | ((prev: ResolvedDisplayUnits) => DisplayUnits)): void;
-  refresh(): Promise<void>;
-}
-
-const BriefingContext = createContext<BriefingContextValue | null>(null);
+export {
+  BriefingDataContext,
+  BriefingSelectionContext,
+  useBriefing,
+  useBriefingContext,
+  useBriefingDataContext,
+  useBriefingSelectionContext,
+  type BriefingContextValue,
+  type BriefingDataContextValue,
+  type BriefingSelectionContextValue,
+};
 
 export interface BriefingProviderProps {
   /** Live published dataset root URL — automatically creates and manages a `BriefingStore`. */
@@ -205,8 +186,20 @@ export function BriefingProvider(props: BriefingProviderProps) {
   useEffect(() => {
     if (!ownedStore) return;
     ownedStore.start();
-    return () => ownedStore.destroy();
+    return () => ownedStore.stop();
   }, [ownedStore]);
+
+  useEffect(() => {
+    if (activeStore && controlledSite !== undefined) {
+      activeStore.selectSite(controlledSite);
+    }
+  }, [activeStore, controlledSite]);
+
+  useEffect(() => {
+    if (activeStore && controlledModel !== undefined) {
+      activeStore.selectModel(controlledModel);
+    }
+  }, [activeStore, controlledModel]);
 
   const subscribe = useCallback(
     (listener: () => void) => (activeStore ? activeStore.subscribe(listener) : () => {}),
@@ -318,20 +311,48 @@ export function BriefingProvider(props: BriefingProviderProps) {
     const siteChanged = trackedSite !== null && resolvedSite !== trackedSite;
     setTrackedDay(resolvedDay);
     setTrackedSite(resolvedSite);
-    if ((dayChanged || siteChanged) && uncontrolledValidAt !== null) {
+    if (
+      (dayChanged || siteChanged) &&
+      controlledValidAt === undefined &&
+      uncontrolledValidAt !== null
+    ) {
       setUncontrolledValidAt(null);
     }
   }
 
   const resolvedValidAt = controlledValidAt !== undefined ? controlledValidAt : uncontrolledValidAt;
 
+  const hasControlledUnits = controlledUnits !== undefined;
+  const controlledSpeed = controlledUnits?.speed;
+  const controlledAltitude = controlledUnits?.altitude;
+  const controlledTemperature = controlledUnits?.temperature;
+  const controlledPressure = controlledUnits?.pressure;
+
   const resolvedUnits = useMemo(
-    () => (controlledUnits ? resolveDisplayUnits(controlledUnits) : uncontrolledUnits),
-    [controlledUnits, uncontrolledUnits],
+    () =>
+      hasControlledUnits
+        ? resolveDisplayUnits({
+            speed: controlledSpeed,
+            altitude: controlledAltitude,
+            temperature: controlledTemperature,
+            pressure: controlledPressure,
+          })
+        : uncontrolledUnits,
+    [
+      hasControlledUnits,
+      controlledSpeed,
+      controlledAltitude,
+      controlledTemperature,
+      controlledPressure,
+      uncontrolledUnits,
+    ],
   );
 
+  const resolvedUnitsRef = useRef<ResolvedDisplayUnits>(resolvedUnits);
+  resolvedUnitsRef.current = resolvedUnits;
+
   const resolvedLaunch = useMemo(() => {
-    if (launchProp !== undefined) return launchProp;
+    if (launchProp != null) return launchProp;
     if (resolvedSite && resolvedContext?.sites[resolvedSite]) {
       return {
         name: siteEntry?.name ?? activeProfile?.site.name,
@@ -343,50 +364,67 @@ export function BriefingProvider(props: BriefingProviderProps) {
 
   const selectSite = useCallback(
     (siteSlug: string) => {
-      setUncontrolledSite(siteSlug);
-      setUncontrolledValidAt(null);
+      if (controlledSite === undefined) {
+        setUncontrolledSite(siteSlug);
+      }
+      if (controlledValidAt === undefined) {
+        setUncontrolledValidAt(null);
+      }
       activeStore?.selectSite(siteSlug);
       onSelectSite?.(siteSlug);
     },
-    [activeStore, onSelectSite],
+    [activeStore, controlledSite, controlledValidAt, onSelectSite],
   );
 
   const selectModel = useCallback(
     (modelSlug: string) => {
-      setUncontrolledModel(modelSlug);
+      if (controlledModel === undefined) {
+        setUncontrolledModel(modelSlug);
+      }
       activeStore?.selectModel(modelSlug);
       onSelectModel?.(modelSlug);
     },
-    [activeStore, onSelectModel],
+    [activeStore, controlledModel, onSelectModel],
   );
 
   const selectDay = useCallback(
     (dateKey: string | null) => {
-      setUncontrolledDay(dateKey);
-      setUncontrolledValidAt(null);
+      if (controlledDay === undefined) {
+        setUncontrolledDay(dateKey);
+      }
+      if (controlledValidAt === undefined) {
+        setUncontrolledValidAt(null);
+      }
       onSelectDay?.(dateKey);
     },
-    [onSelectDay],
+    [controlledDay, controlledValidAt, onSelectDay],
   );
 
   const selectValidAt = useCallback(
     (validAt: string | null) => {
-      setUncontrolledValidAt(validAt);
+      if (controlledValidAt === undefined) {
+        setUncontrolledValidAt(validAt);
+      }
       onSelectValidAt?.(validAt);
     },
-    [onSelectValidAt],
+    [controlledValidAt, onSelectValidAt],
   );
 
   const setUnits = useCallback(
     (next: DisplayUnits | ((prev: ResolvedDisplayUnits) => DisplayUnits)) => {
+      const current = resolvedUnitsRef.current;
       const updated = resolveDisplayUnits(
-        typeof next === "function" ? next(resolvedUnits) : next,
-        resolvedUnits,
+        typeof next === "function" ? next(current) : next,
+        current,
       );
-      setUncontrolledUnits(updated);
+      if (!hasControlledUnits) {
+        setUncontrolledUnits((prev) =>
+          resolveDisplayUnits(typeof next === "function" ? next(prev) : next, prev),
+        );
+      }
       onUnitsChange?.(updated);
     },
-    [resolvedUnits, onUnitsChange],
+    [hasControlledUnits, onUnitsChange],
   );
 
   const refresh = useCallback(
@@ -394,7 +432,7 @@ export function BriefingProvider(props: BriefingProviderProps) {
     [activeStore],
   );
 
-  const value = useMemo<BriefingContextValue>(
+  const dataValue = useMemo<BriefingDataContextValue>(
     () => ({
       status: activeStore ? storeSnap.status : "ready",
       refreshing: activeStore ? storeSnap.refreshing : false,
@@ -417,12 +455,10 @@ export function BriefingProvider(props: BriefingProviderProps) {
       selectedModel: resolvedModel,
       selectedDay: resolvedDay,
       availableDays,
-      selectedValidAt: resolvedValidAt,
       units: resolvedUnits,
       selectSite,
       selectModel,
       selectDay,
-      selectValidAt,
       setUnits,
       refresh,
     }),
@@ -446,30 +482,28 @@ export function BriefingProvider(props: BriefingProviderProps) {
       resolvedModel,
       resolvedDay,
       availableDays,
-      resolvedValidAt,
       resolvedUnits,
       selectSite,
       selectModel,
       selectDay,
-      selectValidAt,
       setUnits,
       refresh,
     ],
   );
 
-  return <BriefingContext.Provider value={value}>{children}</BriefingContext.Provider>;
-}
+  const selectionValue = useMemo<BriefingSelectionContextValue>(
+    () => ({
+      selectedValidAt: resolvedValidAt,
+      selectValidAt,
+    }),
+    [resolvedValidAt, selectValidAt],
+  );
 
-/** Nullable context lookup for standalone-capable components. */
-export function useBriefingContext(): BriefingContextValue | null {
-  return useContext(BriefingContext);
-}
-
-/** Returns the ambient `BriefingContextValue`, throwing if called outside `<BriefingProvider>`. */
-export function useBriefing(): BriefingContextValue {
-  const ctx = useContext(BriefingContext);
-  if (ctx === null) {
-    throw new Error("useBriefing must be used inside a <BriefingProvider>.");
-  }
-  return ctx;
+  return (
+    <BriefingDataContext.Provider value={dataValue}>
+      <BriefingSelectionContext.Provider value={selectionValue}>
+        {children}
+      </BriefingSelectionContext.Provider>
+    </BriefingDataContext.Provider>
+  );
 }

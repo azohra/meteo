@@ -1,8 +1,9 @@
 "use client";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { favorableShareScene, favorableShareSource } from "../../scene/index.js";
-import type { FavorableDirection, HistoryPoint, Station } from "../../index.js";
-import type { StationStringOverrides } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { HistoryPoint, Station } from "../../contract.js";
+import type { StationStringOverrides } from "../../strings.js";
 import { renderOptional } from "./SceneTree.js";
 import { resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 

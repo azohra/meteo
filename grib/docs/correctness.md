@@ -22,9 +22,9 @@ decoder bug. The gate forced two refinements.
 
 The golden corpus in
 [`test/fixtures/`](https://github.com/azohra/meteo/tree/main/grib/test/fixtures)
-is twenty real messages harvested from every live feed the forecast engine
-reads: GFS, HRRR, NAM, HRDPS (continental and West 1 km), RDPS, GDPS,
-REPS, GEPS, RAQDPS. Each message is paired with an expectation sidecar
+holds twenty real messages harvested in August 2026 from the provider feeds
+operating then: GFS, HRRR, NAM, HRDPS (continental and West 1 km), RDPS,
+GDPS, REPS, GEPS, and RAQDPS. Each message is paired with an expectation sidecar
 derived from ecCodes (2.48.0). Each sidecar records:
 
 - a sha256 of the decoded Float64Array (serialized as little-endian

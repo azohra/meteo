@@ -43,20 +43,31 @@ export function analyzeProfileJson(text: string): ForecastAnalysis {
 }
 ```
 
-### Launch and default thresholds
+### Launch, site context, and default thresholds
 
 Profiles are launch-agnostic. Supply `options.launch` (matching
-`MeteogramOptions.launch`) to anchor launch-relative numbers; without it,
-`thermalWindow` depth measures from `site.modelElevationM`,
-`peakLiftTopAboveLaunchM` is `null`, `terrainMismatch` is omitted, and the
-envelope records `site.launchAltitudeM: null`.
+`MeteogramOptions.launch`) to anchor launch-relative numbers. If `options.launch`
+is omitted or `null`, `analyzeForecast` falls back to `options.siteContext`
+(`site-context.json` or a single `SiteContextEntry`) for `elevation.elevationM`.
+When neither `launch` nor `siteContext` is supplied, `thermalWindow` depth
+measures from `site.modelElevationM`, `peakLiftTopAboveLaunchM` is `null`,
+`terrainMismatch` is omitted, and the envelope records `site.launchAltitudeM: null`.
+
+Supply `options.launchWindows` (`DirectionArc[]`, meteorological FROM bearings)
+to classify launch wind alignment (`launchWindow`) and ridge-soaring hours
+(`ridgeWindow`). When `launchWindows` is omitted and `siteContext` is provided,
+those findings derive a fallback orientation from `siteContext.terrain.aspectDeg`
+plus/minus `thresholds.launchWindow.aspectHalfWidthDeg` (and set
+`lowConfidenceAspect` on near-summit terrain).
 
 `options.thresholds` merges per kind over `DEFAULT_ANALYZE_THRESHOLDS`
-(accessible resolved via `resolveAnalyzeThresholds(overrides)`):
+(resolved via `resolveAnalyzeThresholds(overrides)`):
 
 | Kind | Default thresholds |
 | --- | --- |
-| `thermalWindow` | W* >= 0.9 m/s, depth >= 300 m above launch, `maxGapHours: 0` |
+| `thermalWindow` | `wstarMinMps: 0.9` m/s, `depthMinM: 300` m above launch, `maxGapHours: 0` |
+| `launchWindow` | `directionFloorMps: 1` m/s, `leeRotorMinSpeedMps: 2.5` m/s, `aspectHalfWidthDeg: 45`° |
+| `ridgeWindow` | `minSpeedMps: 4` m/s, `maxSpeedMps: 9` m/s, `maxGustMps: 12` m/s, `maxGustSpreadMps: 4.5` m/s, `maxPrecipMmHr: 0.2` mm/h |
 | `liftCeiling` | `cloudCapMarginM: 50` m |
 | `capTiming` | `instabilityMinCapeJkg: 100`, `brokenCapMaxAbsCinJkg: 25`, `brokenCapMinCapeJkg: 200`, `precipMinMmHr: 0.2` |
 | `convectiveDay` | `precipMinMmHr: 0.2` mm/h |
@@ -70,17 +81,20 @@ failing steps spanning at most that duration provided every bridged step
 publishes both W* and usable-lift top. Missing data is never bridged, and
 bridged hours remain in `evidence` so dips stay inspectable.
 
-## Smoke and wind ceilings
+## Smoke, `smokeAdjusted`, and wind ceilings
 
-- **`smoke`**: joins a same-site RAQDPS smoke document by `validAt` for
-  smoke-blind profiles, surfacing magnitudes, coverage, and smoke
-  `referenceTime` in `smokeImpact`. Ignored when `hours[].smoke` exists;
-  absence of both emits the `"smoke"` token in `dataCaveats` (unpublished, not
-  clear air).
-- **`windCeilings`**: feeds `windExceedance` with no defaults — safe-wind
-  limits are caller-owned, and omitted ceilings suppress that quantity.
-  Separate `gust.hourMaxMps` and `gust.instantMps` because hour-max and
-  instantaneous gusts differ by ~1.8–2.8× at matched means.
+- `smoke`: joins a same-site RAQDPS smoke document by `validAt` for smoke-blind
+  profiles and surfaces magnitudes, coverage, and smoke `referenceTime` in
+  `smokeImpact`. Ignored when `hours[].smoke` exists; absence of both emits the
+  `"smoke"` token in `dataCaveats` (unpublished, not clear air).
+- `smokeAdjusted`: when `true` and passive profile smoke carries `hours[].smoke.aot`,
+  derates `thermalVelocityMps` by slant-path smoke transmittance and re-derives
+  `usableLiftTopM` before running window findings. No-ops on radiatively coupled
+  profiles (such as HRRR) or when no AOT is present.
+- `windCeilings`: feeds `windExceedance` with no defaults — safe-wind limits are
+  caller-owned, and omitted ceilings suppress that quantity. Separate
+  `gust.hourMaxMps` and `gust.instantMps` because hour-max and instantaneous
+  gusts differ by ~1.8-2.8× at matched means.
 
 ```ts title="analyze-with-inputs.ts"
 import { analyzeForecast } from "@azohra/meteo.briefing/analyze";
@@ -254,8 +268,8 @@ export function dayVerdicts(envelope: ForecastAnalysis) {
 ## Extend over the public frame
 
 `AnalyzeOptions.extensions` runs caller extractors after built-in findings over
-the public `AnalysisFrame` (versioned separately via `ANALYSIS_FRAME_VERSION`),
-receiving finished findings as read-only input. The frame provides resolved
+the public `AnalysisFrame` (versioned separately via `ANALYSIS_FRAME_VERSION`)
+and passes the finished findings as read-only input. The frame provides resolved
 timezone and launch state, `deterministic`, step gaps (`steps`), and bound
 `cite`, `dayOf`, and `leadHours` helpers alongside raw `frame.profile`.
 Throwing extensions fail the call; internal threshold contexts and built-in

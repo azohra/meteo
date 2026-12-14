@@ -53,7 +53,8 @@ export function parseProduct(section4: Uint8Array): ProductDefinition {
     const scaledValue = u32(section4, 24);
     product.scaleFactorOfFirstFixedSurface =
       scaleFactor === allOnes(8) ? undefined : i8sm(section4, 23);
-    product.scaledValueOfFirstFixedSurface = missingAsUndefined(scaledValue, 32);
+    product.scaledValueOfFirstFixedSurface =
+      scaledValue === allOnes(32) ? undefined : i32sm(section4, 24);
   }
   product.typeOfSecondFixedSurface = missingAsUndefined(u8(section4, 28), 8);
   if (product.typeOfSecondFixedSurface !== undefined) {
@@ -61,7 +62,8 @@ export function parseProduct(section4: Uint8Array): ProductDefinition {
     const scaledValue = u32(section4, 30);
     product.scaleFactorOfSecondFixedSurface =
       scaleFactor === allOnes(8) ? undefined : i8sm(section4, 29);
-    product.scaledValueOfSecondFixedSurface = missingAsUndefined(scaledValue, 32);
+    product.scaledValueOfSecondFixedSurface =
+      scaledValue === allOnes(32) ? undefined : i32sm(section4, 30);
   }
 
   if (template === 1 || template === 11) {

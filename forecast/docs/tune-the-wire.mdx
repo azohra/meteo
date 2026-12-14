@@ -63,8 +63,8 @@ runners before copying numbers.
 Connection gates are engine constants: 5 per ECCC Datamart host (conservative
 under MSC's [usage policy](https://eccc-msc.github.io/open-data/usage-policy/readme_en/),
 which caps daily requests rather than HTTP connections; see the
-[feed reference](/docs/forecast/forecast-model-feeds/)), 10 per NOAA S3
-bucket, and 14 for NAM where ~1 s ranged GETs make round trips the constraint.
+[feed reference](/docs/forecast/forecast-model-feeds/)) and 10 per NOAA S3
+bucket (HRRR, RRFS, GFS, and GOES-18).
 
 ## The reference operator
 

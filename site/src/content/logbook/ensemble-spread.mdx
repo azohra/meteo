@@ -28,14 +28,14 @@ Because the published REPS column stopped at 700 hPa (about 3,150 m), every memb
 
 ## Raising the ceiling to 500 hPa
 
-Adding 500 hPa (about 5,700 m) as computational headroom exposed the hidden spread. On the same hour, boundary-layer spread widened from 16 m to 205 m, and usable-lift spread reached 425 m. Hours that already terminated below 700 hPa stayed bit-for-bit identical, confirming the extra level affected only truncated hours. Because an extreme day can still reach 500 hPa, `ceiledMembers` records how many members hit the top of the column so truncated spread cannot be mistaken for tight agreement.
+Adding 500 hPa (about 5,700 m) as computational headroom exposed the hidden spread. On the same hour, boundary-layer spread widened from 16 m to 205 m, and usable-lift spread reached 425 m. Hours that already ended below 700 hPa stayed bit-for-bit identical, which confirmed that the extra level affected only truncated hours. Because an extreme day can still reach 500 hPa, `ceiledMembers` records how many members hit the top of the column so truncated spread cannot be mistaken for tight agreement.
 
-The figure below compares genuine spread with a column-censored profile that flags its truncation.
+The figure below compares tight agreement and wide spread against a column-censored profile that flags its truncation.
 
 <SpreadDiagram />
 
-## Spread is not probability
+## Member counts versus probability
 
-Member fraction measures agreement among model realizations, not calibrated probability. "18 of 21" does not mean an 86% chance of usable lift; probability claims require verification against archived forecasts and observations that this project does not yet have.
+A member fraction such as "18 of 21" reports how many model runs agreed on a condition. Converting that count into an 86% probability requires calibration against archived forecasts and observations, which this project does not yet have.
 
 The [forecast model feed reference](/docs/forecast/forecast-model-feeds/) lists the current pressure levels and provider paths. ECCC documents the underlying ensemble on its [REPS open-data page](https://eccc-msc.github.io/open-data/msc-data/nwp_reps/readme_reps_en/).

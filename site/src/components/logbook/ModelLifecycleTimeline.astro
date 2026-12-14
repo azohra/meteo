@@ -54,12 +54,12 @@ const dateFormat = new Intl.DateTimeFormat("en-CA", {
 
 <Figure
   id="model-lifecycle-timeline"
-  title="Retirement is catalogue data"
-  lesson="A model identity can survive ordinary upgrades, while a true succession gets an explicit date and successor slug."
+  title="Model retirement in models.json"
+  lesson="A model slug survives routine upgrades, while a replacement gets a retirement date and successor slug."
   {description}
   caption={
     cataloguedRetiring.length > 0
-      ? "Every retirement date and successor token is rendered from models.json. A successor absent from the current catalogue remains a future slug, not a selectable model."
+      ? "Every retirement date and successor token is rendered from models.json. A successor absent from the current catalogue is a planned slug and cannot be selected yet."
       : "Recorded NAM retirement schedule (SCN 26-48). Both NAM slugs have since left models.json while their declared successor remains catalogued."
   }
   units="UTC calendar dates · catalogue slugs"

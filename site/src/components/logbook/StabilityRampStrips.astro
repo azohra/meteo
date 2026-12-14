@@ -11,7 +11,7 @@ import Figure from "../figure/Figure.astro";
 
 /* The shipped palette arrives from the package export at build time (the
    same authority pattern as Base.astro's --stab-* generation); the
-   canadarasp palette is the article's cited lineage. Each is drawn as a
+   canadarasp palette is the article's cited source. Each is drawn as a
    contiguous swatch strip on the surface it was designed against, with a
    luminance-matched greyscale row beneath — what a greyscale print or a
    fully desaturated display keeps of each design. */
@@ -56,10 +56,10 @@ const description = ramps
 
 <Figure
   id="stability-ramp-strips"
-  title="A background palette and its lineage"
+  title="Shipped stability ramp compared with canadarasp"
   lesson="Keeping the background ramp pale preserves contrast for wind barbs, isotherms, and height lines drawn on top."
   {description}
-  caption="Comparison of the shipped stability ramp against its canadarasp lineage. Neither greyscale row is strictly monotonic in lightness, so hue, the key, and readouts establish class order."
+  caption="The shipped stability ramp compared with the canadarasp palette it adapts. Neither greyscale row is strictly monotonic in lightness, so hue, the key, and readouts establish class order."
   units="sRGB colours and luminance-matched greyscale"
 >
 

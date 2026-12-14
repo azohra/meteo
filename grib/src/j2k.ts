@@ -1,4 +1,5 @@
-import { decodeJ2k, decodeRegionFromPlan, planDecode } from "@azohra/meteo.j2k";
+import { decodeJ2k, decodeJ2kRegion, parseCodestream } from "@azohra/meteo.j2k";
+import type { J2kRegionDecodeResult } from "@azohra/meteo.j2k";
 import type { DecodeJ2k, DecodeJ2kSampledSync, J2kScaling } from "./decode.js";
 
 /**
@@ -11,14 +12,27 @@ export function decodeSampledRegion(
   scaling: J2kScaling,
   indices: ArrayLike<number>,
 ): Float64Array {
-  const plan = planDecode(codestream);
-  const samples = plan.header.width * plan.header.height;
+  let region: J2kRegionDecodeResult;
+  try {
+    region = decodeJ2kRegion(codestream, indices);
+  } catch (error) {
+    if (error instanceof RangeError) {
+      const header = parseCodestream(codestream);
+      const samples = header.width * header.height;
+      if (samples !== scaling.expectedCount) {
+        throw new Error(
+          `GRIB JPEG 2000 codestream decodes to ${samples} samples but section 5 declares ${scaling.expectedCount}`,
+        );
+      }
+    }
+    throw error;
+  }
+  const samples = region.width * region.height;
   if (samples !== scaling.expectedCount) {
     throw new Error(
       `GRIB JPEG 2000 codestream decodes to ${samples} samples but section 5 declares ${scaling.expectedCount}`,
     );
   }
-  const region = decodeRegionFromPlan(codestream, plan, indices);
   const out = new Float64Array(indices.length);
   for (let i = 0; i < indices.length; i++) {
     out[i] =

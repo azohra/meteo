@@ -74,7 +74,7 @@ A deployment has three moving parts: readers pinning
 (which embeds its own briefing version as the writer), and the published
 dataset between them. Because every reader normalizes earlier schema versions
 up to the current shape while writers emit only the newest, a version bump
-rolls out cleanly in two steps:
+rolls out in two steps:
 
 1. The release that bumps a family ships both sides together: the new
    briefing parses the new version and all earlier ones, and the forecast

@@ -9,9 +9,12 @@ chronological order, then feeds them to `compareRuns` — reusing
 [`@azohra/meteo.briefing/compare`](/docs/briefing/compare/) across runs of one
 model to produce a convergence ladder for each local day.
 
-This is the package's only server-side subpath. It depends on `node:zlib`, so
-it runs in Node, Bun, and Deno but **not in browsers**. All other subpaths run
-in any runtime.
+This is the package's only server-side subpath. Archive reading depends on
+`node:zlib`, so `@azohra/meteo.briefing/history` runs in Node, Bun, and Deno
+and **not in browsers**. The pure run-comparison functions (`compareRuns`,
+`compareRunAnalyses`, and `RUN_COMPARISON_VOCABULARY_VERSION`) are browser-safe
+and are also exported from [`@azohra/meteo.briefing/compare`](/docs/briefing/compare/)
+and the root `@azohra/meteo.briefing` barrel.
 
 ## Why the reader splits gzip members itself
 
@@ -53,7 +56,7 @@ export async function loadRecentRuns(baseUrl: string) {
     since: "2026-07-25T00:00:00Z",
   });
 
-  // "absent" here means EVERY requested month is absent — the site simply
+  // "absent" here means EVERY requested month is absent — the site
   // has no history at this root. Months absent beside present ones stay
   // routine per-month entries in result.misses instead.
   if ("miss" in result) return null;

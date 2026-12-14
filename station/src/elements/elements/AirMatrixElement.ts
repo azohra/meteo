@@ -1,6 +1,6 @@
-import { requireResolved } from "../../index.js";
+import { requireResolved } from "../../display.js";
 import { airMatrixScene } from "../../scene/index.js";
-import type { Station } from "../../index.js";
+import type { Station } from "../../contract.js";
 import { ELEMENTS_AMBIENT_HINT } from "../lib/ambient.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { h } from "../lib/h.js";

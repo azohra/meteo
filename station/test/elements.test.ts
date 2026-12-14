@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  StationCardElement,
   StationFeedElement,
   defineMeteoElements,
   meteoElementTags,
@@ -45,7 +46,7 @@ describe("meteo-station-feed", () => {
     const provider = mount(document.createElement("meteo-station-feed")) as StationFeedElement;
     provider.feed = feedFixture();
     provider.receivedAtMs = BASE_MS + 1_000;
-    provider.setAttribute("unit", "knots");
+    provider.setAttribute("unit", "kt");
     expect(provider.feed?.stations[0]?.id).toBe("test-station");
     expect(provider.receivedAtMs).toBe(BASE_MS + 1_000);
   });
@@ -212,11 +213,11 @@ describe("ambient resolution mechanics", () => {
 
   it("an explicit attribute overrides the ambient default", () => {
     const provider = withProvider(
-      '<meteo-speed></meteo-speed><meteo-speed unit="knots"></meteo-speed>',
+      '<meteo-speed></meteo-speed><meteo-speed unit="kt"></meteo-speed>',
     );
     const [ambient, explicit] = [...provider.querySelectorAll("data.meteo-speed")];
     expect(ambient?.textContent).toContain("km/h");
-    expect(explicit?.textContent).toContain("kn");
+    expect(explicit?.textContent).toContain("kt");
   });
 
   it("station resolution follows stationId → primaryStationId → first", () => {
@@ -296,5 +297,76 @@ describe("upgrade callback order", () => {
       (speed as unknown as Reactions).attributeChangedCallback("station-id", null, "launch"),
     ).not.toThrow();
     expect(speed.textContent ?? "").toBe("");
+  });
+});
+
+describe("StationFeedElement seeded feed, bubbling events, and StationCard parity", () => {
+  it("preserves seeded .feed/.receivedAtMs until first fetch settles and dispatches bubbling composed events", async () => {
+    let resolveFetch!: (response: Response) => void;
+    const seeded = feedFixture([okStation({ name: "Seeded Launch" })]);
+    const fresh = feedFixture([okStation({ name: "Fresh Launch" })]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          }),
+      ),
+    );
+    try {
+      const host = mount(document.createElement("div"));
+      const events: CustomEvent[] = [];
+      host.addEventListener("meteo-feed", (event) => events.push(event as CustomEvent));
+
+      const provider = document.createElement("meteo-station-feed") as StationFeedElement;
+      provider.feed = seeded;
+      provider.receivedAtMs = BASE_MS;
+      provider.setAttribute("src", "/api/wind");
+      provider.innerHTML = "<meteo-station-card></meteo-station-card>";
+      host.appendChild(provider);
+
+      /* Seeded feed renders immediately while the first fetch is still in flight. */
+      expect(provider.feed?.stations[0]?.name).toBe("Seeded Launch");
+      expect(provider.querySelector(".meteo-station-card-name")?.textContent).toContain(
+        "Seeded Launch",
+      );
+      /* Single freshness badge in header, none duplicated in instrument. */
+      expect(provider.querySelectorAll(".meteo-freshness")).toHaveLength(1);
+      expect(provider.querySelector(".meteo-current .meteo-freshness")).toBeNull();
+
+      resolveFetch(new Response(JSON.stringify(fresh), { status: 200 }));
+      await vi.waitFor(() => expect(events).toHaveLength(1));
+      expect(events[0]?.bubbles).toBe(true);
+      expect(events[0]?.composed).toBe(true);
+      expect(provider.querySelector(".meteo-station-card-name")?.textContent).toContain(
+        "Fresh Launch",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("forwards window-hours, compare-offset-days, and night-shading from meteo-station-card-chart", () => {
+    const baseMs = Date.parse("2026-06-20T00:00:00Z");
+    const points = Array.from({ length: 48 }, (_, index) => ({
+      observedAt: new Date(baseMs + index * 3_600_000).toISOString(),
+      windAvgMps: 4,
+      windGustMps: 6,
+      windLullMps: 2,
+      windDirectionDeg: 270,
+      temperatureC: 18,
+    }));
+    const card = document.createElement("meteo-station-card") as StationCardElement;
+    card.station = okStation({
+      latitude: 49.07,
+      longitude: -117.8,
+      history: { periodMinutes: 60, points },
+    });
+    card.innerHTML =
+      '<meteo-station-card-chart window-hours="12" compare-offset-days="1" night-shading></meteo-station-card-chart>';
+    mount(card);
+    expect(card.querySelector(".meteo-wind-compare")).not.toBeNull();
+    expect(card.querySelector(".meteo-night")).not.toBeNull();
   });
 });

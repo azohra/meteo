@@ -7,6 +7,8 @@ import {
   formatAltitude,
   formatSpeed,
   p50,
+  parseSiteContext,
+  parseSiteForecast,
   rankModelScorecards,
   safeParseSiteForecastJson,
   scoreForecastAgainstObservations,
@@ -14,8 +16,10 @@ import {
   type DisplayUnits,
   type ForecastFinding,
   type ObservedStationSeries,
+  type ObservedWindPoint,
   type PressureUnit,
   type ScorecardRankingMetric,
+  type SiteContext,
   type SiteForecast,
   type SpeedUnit,
   type TemperatureUnit,
@@ -36,16 +40,15 @@ import {
   defineMeteoElements,
   type StationCardElement,
   type StationFeedElement,
+  type WindRoseElement,
   type WindSampleStripElement,
 } from "@azohra/meteo.station/elements";
-import type { PlaygroundPayload, PlaygroundScenarioEntry } from "./playground-data";
+import type { PlaygroundDatasetEntry, PlaygroundPayload } from "./playground-data";
 import { buildExhibitFeed } from "./station-exhibit";
 
 const OPENWINDMAP_LIVE_BASE = "https://api.pioupiou.fr/v1/live-with-meta";
 
-function toStationUnit(speed: SpeedUnit): "kmh" | "knots" | "mph" | "mps" {
-  return speed === "kt" ? "knots" : speed;
-}
+type PlaygroundTab = "deck" | "sites" | "station";
 
 function clock(localIso: string): string {
   return localIso.slice(11, 16);
@@ -67,9 +70,12 @@ function formatMetric(value: number | null, unit: string, decimals = 1): string 
   return `${value.toFixed(decimals)} ${unit}`;
 }
 
-function synthesizeStationOverlay(profile: SiteForecast): ObservedStationSeries {
+function synthesizeStationOverlay(
+  profile: SiteForecast,
+  launchElevationM: number,
+): ObservedStationSeries {
   // Deterministic observed surface points anchored to the active profile's
-  // own timestamps so toggling the overlay plots visible markers on every scenario.
+  // own timestamps so toggling the overlay plots visible markers on every dataset.
   const cutoff = Math.max(3, Math.ceil(profile.hours.length * 0.72));
   const points = profile.hours.slice(0, cutoff).map((hour, index) => {
     const fcSpeed = p50(hour.surface.windSpeedMps);
@@ -94,9 +100,99 @@ function synthesizeStationOverlay(profile: SiteForecast): ObservedStationSeries 
 
   return {
     stationId: `${profile.site.id}-obs`,
-    stationName: `${profile.site.name} launch station (simulated)`,
-    elevationM: profile.site.modelElevationM,
+    stationName: "Launch station (simulated)",
+    elevationM: launchElevationM,
     points,
+  };
+}
+
+function buildSyntheticVerificationData(base: SiteForecast): {
+  forecasts: SiteForecast[];
+  observations: ObservedWindPoint[];
+} {
+  // Deterministic 36-hour surface-only fixture across 0-12h, 12-24h, and 24-48h
+  // lead buckets so every bucket has matched samples without bloating inline JSON.
+  const referenceMs = Date.UTC(2026, 6, 15, 6, 0, 0);
+  const referenceTime = new Date(referenceMs).toISOString().replace(".000Z", "Z");
+  const templateHours = base.hours;
+  const hoursCount = 36;
+  const observations: ObservedWindPoint[] = [];
+
+  const makeModelProfile = (
+    modelSlug: string,
+    windBiasMps: number,
+    windJitterMps: number,
+    dirBiasDeg: number,
+    dirJitterDeg: number,
+    tempBiasC: number,
+    tempJitterC: number,
+    leadDriftFactor: number,
+  ): SiteForecast => {
+    const hours = Array.from({ length: hoursCount }, (_, idx) => {
+      const leadHours = idx + 1;
+      const validMs = referenceMs + leadHours * 3_600_000;
+      const validAt = new Date(validMs).toISOString().replace(".000Z", "Z");
+      const src = templateHours[idx % templateHours.length]!;
+      const wave = Math.sin(idx * 0.9 + 0.4);
+      const wave2 = Math.cos(idx * 1.3);
+      const drift = 1 + (leadHours / 36) * leadDriftFactor;
+
+      const baseWind = typeof src.surface.windSpeedMps === "number" ? src.surface.windSpeedMps : 3;
+      const baseDir =
+        typeof src.surface.windDirectionDeg === "number" ? src.surface.windDirectionDeg : 220;
+      const baseTemp = typeof src.surface.temperatureC === "number" ? src.surface.temperatureC : 18;
+
+      const obsWind = Math.max(1.8, Math.round((baseWind + 1.4 + wave * 0.6) * 100) / 100);
+      const obsDir = Math.round(normalizeDegrees(baseDir + wave2 * 14));
+      const obsTemp = Math.round((baseTemp + wave * 0.5) * 100) / 100;
+
+      if (modelSlug === "hrdps-continental") {
+        observations.push({
+          observedAt: validAt,
+          windSpeedMps: obsWind,
+          windDirectionDeg: obsDir,
+          temperatureC: obsTemp,
+        });
+      }
+
+      const fcWind = Math.max(
+        0.5,
+        Math.round((obsWind + (windBiasMps + wave2 * windJitterMps) * drift) * 100) / 100,
+      );
+      const fcDir = Math.round(
+        normalizeDegrees(obsDir + (dirBiasDeg + wave * dirJitterDeg) * drift),
+      );
+      const fcTemp = Math.round((obsTemp + (tempBiasC + wave2 * tempJitterC) * drift) * 100) / 100;
+
+      return {
+        ...src,
+        validAt,
+        surface: {
+          ...src.surface,
+          temperatureC: fcTemp,
+          windSpeedMps: fcWind,
+          windDirectionDeg: fcDir,
+        },
+        levels: [],
+      };
+    });
+
+    return {
+      ...base,
+      model: modelSlug,
+      run: { referenceTime, generatedAt: referenceTime },
+      site: { ...base.site, id: "launch-ridge", name: "Launch Ridge" },
+      hours,
+    };
+  };
+
+  return {
+    forecasts: [
+      makeModelProfile("hrdps-continental", 0.35, 0.45, 7, 6, -0.4, 0.5, 0.35),
+      makeModelProfile("hrrr-conus", -0.55, 0.75, -12, 9, 0.8, 0.7, 0.5),
+      makeModelProfile("rdps", 1.25, 0.95, 19, 14, -1.35, 0.9, 0.7),
+    ],
+    observations,
   };
 }
 
@@ -195,7 +291,57 @@ export function initPlayground(): void {
   const stationFeedEl = document.querySelector<StationFeedElement>("#pg-station-feed");
   const stationCardEl = document.querySelector<StationCardElement>("#pg-station-card");
   const sampleStripEl = document.querySelector<WindSampleStripElement>("#pg-sample-strip");
+  const stationRoseEl = document.querySelector<WindRoseElement>("#pg-station-rose");
   if (!deck || !overviewEl || !stationFeedEl || !stationCardEl || !sampleStripEl) return;
+
+  const profileCache = new Map<string, SiteForecast>(Object.entries(payload.profilesById));
+  let sampleSiteContext: SiteContext | null = null;
+  let sampleLoadPromise: Promise<void> | null = null;
+
+  const loadSampleProfiles = (): Promise<void> => {
+    if (sampleLoadPromise) return sampleLoadPromise;
+    sampleLoadPromise = (async () => {
+      const [ctxRes, ...siteRes] = await Promise.all([
+        fetch(payload.siteOverview.siteContextUrl),
+        ...payload.siteOverview.sites.map((site) => fetch(site.profileUrl)),
+      ]);
+      if (ctxRes.ok) {
+        sampleSiteContext = parseSiteContext(await ctxRes.json());
+      }
+      await Promise.all(
+        payload.siteOverview.sites.map(async (site, idx) => {
+          const res = siteRes[idx];
+          if (!res?.ok) return;
+          const parsed = parseSiteForecast(await res.json());
+          if (parsed) profileCache.set(site.profileId, parsed);
+        }),
+      );
+    })();
+    return sampleLoadPromise;
+  };
+
+  const getCachedProfile = (id: string): SiteForecast => {
+    const profile = profileCache.get(id);
+    if (!profile) throw new Error(`[playground] missing profile ${id}`);
+    return profile;
+  };
+
+  const ensureProfile = async (id: string, url?: string): Promise<SiteForecast | null> => {
+    const existing = profileCache.get(id);
+    if (existing) return existing;
+    if (!url) return null;
+    await loadSampleProfiles();
+    return profileCache.get(id) ?? null;
+  };
+
+  // Tabs & drawers
+  const tabButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-pg-tab]")];
+  const tabPanels = [...document.querySelectorAll<HTMLElement>("[data-pg-panel]")];
+  const deckLayout = document.querySelector<HTMLElement>("#pg-deck-layout");
+  const launchToggleBtn = document.querySelector<HTMLButtonElement>("#pg-launch-toggle");
+  const launchRail = document.querySelector<HTMLElement>("#pg-launch-rail");
+  const loaderToggleBtn = document.querySelector<HTMLButtonElement>("#pg-loader-toggle");
+  const loaderPanel = document.querySelector<HTMLElement>("#pg-loader-panel");
 
   // Controls
   const scenarioSelect = document.querySelector<HTMLSelectElement>("#pg-scenario");
@@ -226,21 +372,23 @@ export function initPlayground(): void {
   const owmInput = document.querySelector<HTMLInputElement>("#pg-owm-id");
   const owmStatus = document.querySelector<HTMLElement>("#pg-owm-status");
   const sampleStripWrap = document.querySelector<HTMLElement>("#pg-sample-strip-wrap");
+  const stationRoseWrap = document.querySelector<HTMLElement>("#pg-station-rose-wrap");
 
   // Verification controls
   const verifyTableBody = document.querySelector<HTMLElement>("#pg-verify-body");
   const verifyBucketsBody = document.querySelector<HTMLElement>("#pg-verify-buckets");
 
   // State
-  let activeScenario: PlaygroundScenarioEntry = payload.scenarios[0]!;
-  let activeProfile: SiteForecast = activeScenario.profile;
-  let activeForecasts: SiteForecast[] | null = activeScenario.forecasts ?? null;
-  let activeTimeZone: string = activeScenario.timeZone;
-  let launchElevationM: number = activeScenario.launchElevationM;
-  let launchArc: DirectionArc = { ...activeScenario.defaultArc };
+  let activeDataset: PlaygroundDatasetEntry = payload.datasets[0]!;
+  let activeProfile: SiteForecast = getCachedProfile(activeDataset.profileId);
+  let activeForecasts: SiteForecast[] | null = activeDataset.forecastIds
+    ? activeDataset.forecastIds.map(getCachedProfile)
+    : null;
+  let activeTimeZone: string = activeDataset.timeZone;
+  let launchElevationM: number = activeDataset.launchElevationM;
+  let launchArc: DirectionArc = { ...activeDataset.defaultArc };
   let overlayStation = false;
   let smokeAdjusted = false;
-  let activeOverviewSetId: "synthetic" | "sample" = "synthetic";
   let activeStationPreset: "launch-ridge" | "summit-logger" | "valley-tempest" | "openwindmap" =
     "launch-ridge";
   let liveOwmFeed: StationFeed | null = null;
@@ -258,7 +406,9 @@ export function initPlayground(): void {
     deck.units = { ...units };
     deck.launch = { name: "Launch", elevationM: launchElevationM };
     deck.launchWindows = [{ fromDeg: launchArc.fromDeg, toDeg: launchArc.toDeg }];
-    deck.stationObservations = overlayStation ? synthesizeStationOverlay(activeProfile) : null;
+    deck.stationObservations = overlayStation
+      ? synthesizeStationOverlay(activeProfile, launchElevationM)
+      : null;
     if (activeForecasts && activeForecasts.length > 1) {
       deck.profile = null;
       deck.forecasts = activeForecasts;
@@ -426,8 +576,8 @@ export function initPlayground(): void {
         badge: { text: smokeFinding.semantics, tone: "warn" },
         body:
           smokeFinding.source === "profile"
-            ? `Peak surface PM2.5 ${smokeFinding.peakSurfaceUgm3 ?? "—"} ug/m3, peak AOT ${smokeFinding.peakAot ?? "—"}.`
-            : `Peak surface PM2.5 ${smokeFinding.peakSurfaceUgm3 ?? "—"} ug/m3.`,
+            ? `Peak surface PM2.5 ${smokeFinding.peakSurfaceUgm3 ?? "—"} µg/m³, peak AOT ${smokeFinding.peakAot ?? "—"}.`
+            : `Peak surface PM2.5 ${smokeFinding.peakSurfaceUgm3 ?? "—"} µg/m³.`,
       });
     }
 
@@ -455,43 +605,49 @@ export function initPlayground(): void {
     );
   };
 
-  const renderOverview = () => {
-    const set =
-      payload.siteOverviewSets.find((s) => s.id === activeOverviewSetId) ??
-      payload.siteOverviewSets[0]!;
-    if (overviewNote) overviewNote.textContent = set.note;
+  const renderOverview = async () => {
+    const { day, note, sites } = payload.siteOverview;
+    if (overviewNote) overviewNote.textContent = note;
+    await loadSampleProfiles();
 
-    const overview = compareSites(
-      set.sites.map((site) => {
-        const launch = { elevationM: site.launchElevationM };
-        return {
+    const inputs = sites.flatMap((site) => {
+      const profile = profileCache.get(site.profileId);
+      if (!profile) return [];
+      const launch = { elevationM: site.launchElevationM };
+      const siteContext = sampleSiteContext?.sites[site.siteId] ?? null;
+      return [
+        {
           siteName: site.siteName,
-          profile: site.profile,
+          profile,
           launchWindows: site.launchWindows,
-          siteContext: site.siteContext ?? null,
-          analysis: analyzeForecast(site.profile, {
+          siteContext,
+          analysis: analyzeForecast(profile, {
             timeZone: site.timeZone,
             launch,
             launchWindows: site.launchWindows,
-            siteContext: site.siteContext ?? null,
+            siteContext,
           }),
-        };
-      }),
-      set.day,
-    );
+        },
+      ];
+    });
+    if (inputs.length === 0) return;
     overviewEl.units = { ...units };
-    overviewEl.overview = overview;
+    overviewEl.overview = compareSites(inputs, day);
   };
 
   const publishStation = () => {
     const now = Date.now();
-    stationFeedEl.setAttribute("unit", toStationUnit(units.speed));
+    stationFeedEl.setAttribute("unit", units.speed);
     if (activeStationPreset === "openwindmap" && liveOwmFeed) {
       stationFeedEl.feed = liveOwmFeed;
       stationFeedEl.receivedAtMs = now;
       const primaryId = liveOwmFeed.primaryStationId ?? liveOwmFeed.stations[0]?.id;
-      if (primaryId) stationCardEl.setAttribute("station-id", primaryId);
+      if (primaryId) {
+        stationCardEl.setAttribute("station-id", primaryId);
+        stationRoseEl?.setAttribute("station-id", primaryId);
+      }
       if (sampleStripWrap) sampleStripWrap.hidden = true;
+      if (stationRoseWrap) stationRoseWrap.hidden = true;
       return;
     }
 
@@ -500,44 +656,48 @@ export function initPlayground(): void {
     stationFeedEl.feed = { ...exhibitFeed, primaryStationId: selectedId };
     stationFeedEl.receivedAtMs = now;
     stationCardEl.setAttribute("station-id", selectedId);
+    stationRoseEl?.setAttribute("station-id", selectedId);
 
     const activeStn = exhibitFeed.stations.find((s) => s.id === selectedId);
     if (sampleStripWrap) sampleStripWrap.hidden = false;
+    if (stationRoseWrap) stationRoseWrap.hidden = false;
     const baseSpeed = activeStn?.status === "ok" ? activeStn.reading.windAvgMps : 5.2;
     const baseDir =
       activeStn?.status === "ok" && activeStn.reading.windDirectionDeg !== null
         ? activeStn.reading.windDirectionDeg
         : 310;
     sampleStripEl.setAttribute("station-name", activeStn?.name ?? "Launch Ridge");
-    sampleStripEl.setAttribute("unit", toStationUnit(units.speed));
+    sampleStripEl.setAttribute("unit", units.speed);
     sampleStripEl.samples = buildSimulatedLiveSamples(now, baseSpeed, baseDir);
   };
 
+  const verificationData = buildSyntheticVerificationData(
+    getCachedProfile(payload.verification.baseProfileId),
+  );
   const verificationResult = scoreForecastAgainstObservations(
-    payload.verification.forecasts,
-    payload.verification.observations,
+    verificationData.forecasts,
+    verificationData.observations,
   );
 
   const renderVerification = () => {
     if (!verifyTableBody || !verifyBucketsBody) return;
     const ranked = rankModelScorecards(verificationResult.scorecards, { metric: verifyMetric });
+    const speedUnitLabel = units.speed === "kmh" ? "km/h" : units.speed;
+    const speedFactor =
+      units.speed === "kmh"
+        ? 3.6
+        : units.speed === "kt"
+          ? 3600 / 1852
+          : units.speed === "mph"
+            ? 1 / 0.44704
+            : 1;
+    const tempFactor = units.temperature === "F" ? 9 / 5 : 1;
+    const tempLabel = units.temperature === "F" ? "°F" : "°C";
 
     verifyTableBody.replaceChildren(
       ...ranked.map((entry) => {
         const tr = document.createElement("tr");
         const m = entry.scorecard.overall;
-        const speedUnitLabel = units.speed === "kmh" ? "km/h" : units.speed;
-        const speedFactor =
-          units.speed === "kmh"
-            ? 3.6
-            : units.speed === "kt"
-              ? 3600 / 1852
-              : units.speed === "mph"
-                ? 1 / 0.44704
-                : 1;
-        const tempFactor = units.temperature === "F" ? 9 / 5 : 1;
-        const tempLabel = units.temperature === "F" ? "°F" : "°C";
-
         const cells = [
           entry.rank !== null ? `#${entry.rank}` : "—",
           entry.model,
@@ -585,17 +745,6 @@ export function initPlayground(): void {
 
     const best = ranked[0]?.scorecard;
     if (best) {
-      const speedUnitLabel = units.speed === "kmh" ? "km/h" : units.speed;
-      const speedFactor =
-        units.speed === "kmh"
-          ? 3.6
-          : units.speed === "kt"
-            ? 3600 / 1852
-            : units.speed === "mph"
-              ? 1 / 0.44704
-              : 1;
-      const tempFactor = units.temperature === "F" ? 9 / 5 : 1;
-      const tempLabel = units.temperature === "F" ? "°F" : "°C";
       verifyBucketsBody.replaceChildren(
         ...best.byLeadBucket
           .filter((b) => b.pairedHours > 0)
@@ -626,31 +775,123 @@ export function initPlayground(): void {
     }
   };
 
-  const applyScenario = (scenario: PlaygroundScenarioEntry) => {
-    activeScenario = scenario;
-    activeProfile = scenario.profile;
-    activeForecasts = scenario.forecasts ?? null;
-    activeTimeZone = scenario.timeZone;
-    launchElevationM = scenario.launchElevationM;
-    launchArc = { ...scenario.defaultArc };
+  const applyDatasetSync = (dataset: PlaygroundDatasetEntry, profile: SiteForecast) => {
+    activeDataset = dataset;
+    activeProfile = profile;
+    activeForecasts = dataset.forecastIds ? dataset.forecastIds.map(getCachedProfile) : null;
+    activeTimeZone = dataset.timeZone;
+    launchElevationM = dataset.launchElevationM;
+    launchArc = { ...dataset.defaultArc };
     smokeAdjusted = false;
 
-    if (scenarioSummary) scenarioSummary.textContent = scenario.summary;
+    if (scenarioSelect && scenarioSelect.value !== dataset.id) {
+      scenarioSelect.value = dataset.id;
+    }
+    if (scenarioSummary) scenarioSummary.textContent = dataset.summary;
     if (elevInput) elevInput.value = String(launchElevationM);
     if (arcFromInput) arcFromInput.value = String(launchArc.fromDeg);
     if (arcToInput) arcToInput.value = String(launchArc.toDeg);
     if (smokeToggle) smokeToggle.checked = false;
-    if (smokeControlWrap) smokeControlWrap.hidden = !scenario.hasPassiveSmoke;
+    if (smokeControlWrap) smokeControlWrap.hidden = !dataset.hasPassiveSmoke;
 
     syncDeck();
     renderLaunchFindings();
   };
 
-  // Seed all element properties BEFORE defining custom elements
-  applyScenario(activeScenario);
-  renderOverview();
+  const applyDataset = async (dataset: PlaygroundDatasetEntry) => {
+    const profile = await ensureProfile(dataset.profileId, dataset.profileUrl);
+    if (!profile) return;
+    applyDatasetSync(dataset, profile);
+  };
+
+  // Tab switching with hash deep-links (#deck, #sites, #verification, #station)
+  const activateTab = (
+    tab: PlaygroundTab,
+    options: { updateHash?: boolean; scrollToId?: string } = {},
+  ) => {
+    for (const btn of tabButtons) {
+      const selected = btn.dataset.pgTab === tab;
+      btn.setAttribute("aria-selected", String(selected));
+      btn.tabIndex = selected ? 0 : -1;
+    }
+    for (const panel of tabPanels) {
+      panel.hidden = panel.dataset.pgPanel !== tab;
+    }
+    if (tab === "sites") {
+      void renderOverview();
+    } else if (tab === "station") {
+      publishStation();
+    }
+    if (options.updateHash && typeof history !== "undefined") {
+      const nextHash = `#${options.scrollToId ?? tab}`;
+      if (window.location.hash !== nextHash) {
+        history.replaceState(null, "", nextHash);
+      }
+    }
+    if (options.scrollToId) {
+      const target = document.getElementById(options.scrollToId);
+      target?.scrollIntoView({ behavior: "auto", block: "start" });
+    }
+  };
+
+  const syncTabFromHash = () => {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash === "sites") {
+      activateTab("sites");
+    } else if (hash === "verification") {
+      activateTab("sites", { scrollToId: "verification" });
+    } else if (hash === "station") {
+      activateTab("station");
+    } else {
+      activateTab("deck");
+    }
+  };
+
+  for (const btn of tabButtons) {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.pgTab as PlaygroundTab | undefined;
+      if (tab) activateTab(tab, { updateHash: true });
+    });
+    btn.addEventListener("keydown", (event) => {
+      const idx = tabButtons.indexOf(btn);
+      let next = -1;
+      if (event.key === "ArrowRight") next = (idx + 1) % tabButtons.length;
+      else if (event.key === "ArrowLeft") next = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabButtons.length - 1;
+      if (next >= 0) {
+        event.preventDefault();
+        const target = tabButtons[next]!;
+        target.focus();
+        const tab = target.dataset.pgTab as PlaygroundTab | undefined;
+        if (tab) activateTab(tab, { updateHash: true });
+      }
+    });
+  }
+  window.addEventListener("hashchange", syncTabFromHash);
+
+  // Collapsible Launch controls side-rail & Load JSON drawer
+  launchToggleBtn?.addEventListener("click", () => {
+    if (!launchRail) return;
+    const nextOpen = launchRail.hidden;
+    launchRail.hidden = !nextOpen;
+    launchToggleBtn.setAttribute("aria-expanded", String(nextOpen));
+    deckLayout?.classList.toggle("pg-deck-layout--no-rail", !nextOpen);
+  });
+
+  loaderToggleBtn?.addEventListener("click", () => {
+    if (!loaderPanel) return;
+    const nextOpen = loaderPanel.hidden;
+    loaderPanel.hidden = !nextOpen;
+    loaderToggleBtn.setAttribute("aria-expanded", String(nextOpen));
+    if (nextOpen) customUrlInput?.focus();
+  });
+
+  // Seed initial element properties synchronously BEFORE defining custom elements
+  applyDatasetSync(activeDataset, activeProfile);
   publishStation();
   renderVerification();
+  syncTabFromHash();
 
   defineMeteoBriefingElements();
   defineMeteoElements();
@@ -667,16 +908,19 @@ export function initPlayground(): void {
     const match = activeForecasts.find((doc) => doc.model === detail.model);
     if (match) {
       activeProfile = match;
+      if (overlayStation) {
+        deck.stationObservations = synthesizeStationOverlay(activeProfile, launchElevationM);
+      }
       renderLaunchFindings();
     }
   });
 
-  // Scenario picker
+  // Unified dataset / scenario picker
   scenarioSelect?.addEventListener("change", () => {
-    const found = payload.scenarios.find((s) => s.id === scenarioSelect.value);
+    const found = payload.datasets.find((d) => d.id === scenarioSelect.value);
     if (found) {
       if (customStatus) customStatus.textContent = "";
-      applyScenario(found);
+      void applyDataset(found);
     }
   });
 
@@ -709,7 +953,7 @@ export function initPlayground(): void {
     units.speed = val as SpeedUnit;
     syncDeck();
     renderLaunchFindings();
-    renderOverview();
+    if (sampleLoadPromise) void renderOverview();
     publishStation();
     renderVerification();
   });
@@ -717,7 +961,7 @@ export function initPlayground(): void {
     units.altitude = val as AltitudeUnit;
     syncDeck();
     renderLaunchFindings();
-    renderOverview();
+    if (sampleLoadPromise) void renderOverview();
   });
   wireSegmented("pg-temp", (val) => {
     units.temperature = val as TemperatureUnit;
@@ -738,7 +982,7 @@ export function initPlayground(): void {
 
     let text = rawJson;
     if (text === "" && url !== "") {
-      customStatus.textContent = "Fetching forecast JSON...";
+      customStatus.textContent = "Fetching forecast JSON…";
       try {
         const res = await fetch(url);
         if (!res.ok) {
@@ -789,7 +1033,7 @@ export function initPlayground(): void {
     if (customUrlInput) customUrlInput.value = "";
     if (customJsonInput) customJsonInput.value = "";
     if (customStatus) customStatus.textContent = "";
-    applyScenario(activeScenario);
+    void applyDataset(activeDataset);
   });
 
   // Launch elevation & arc inputs
@@ -826,33 +1070,17 @@ export function initPlayground(): void {
     renderLaunchFindings();
   });
 
-  // Multi-site overview switcher + row click -> load into deck
-  wireSegmented("pg-overview-set", (val) => {
-    activeOverviewSetId = val === "sample" ? "sample" : "synthetic";
-    renderOverview();
-  });
-
+  // Multi-site overview row click -> load that BC sample site into Tab 1 and sync picker
   overviewEl.addEventListener("meteo-site-select", (event) => {
     const detail = (event as CustomEvent<{ siteId?: string }>).detail;
     if (!detail?.siteId) return;
-    const set = payload.siteOverviewSets.find((s) => s.id === activeOverviewSetId);
-    const match = set?.sites.find((s) => s.siteId === detail.siteId);
-    if (!match) return;
-    activeProfile = match.profile;
-    activeForecasts = null;
-    activeTimeZone = match.timeZone;
-    launchElevationM = Math.round(match.launchElevationM);
-    if (match.launchWindows?.[0]) {
-      launchArc = { ...match.launchWindows[0] };
-      if (arcFromInput) arcFromInput.value = String(launchArc.fromDeg);
-      if (arcToInput) arcToInput.value = String(launchArc.toDeg);
-    }
-    if (elevInput) elevInput.value = String(launchElevationM);
-    if (scenarioSummary) {
-      scenarioSummary.textContent = `Inspecting ${match.siteName} (${match.profile.model}) selected from the multi-site overview.`;
-    }
-    syncDeck();
-    renderLaunchFindings();
+    const siteEntry = payload.siteOverview.sites.find((s) => s.siteId === detail.siteId);
+    if (!siteEntry) return;
+    const dataset = payload.datasets.find((d) => d.id === siteEntry.datasetId);
+    if (!dataset) return;
+    void applyDataset(dataset);
+    activateTab("deck", { updateHash: true });
+    window.scrollTo({ top: 0, behavior: "auto" });
   });
 
   // Station preset switcher
@@ -871,7 +1099,7 @@ export function initPlayground(): void {
       owmStatus.textContent = "Enter a positive numeric OpenWindMap / Pioupiou station ID.";
       return;
     }
-    owmStatus.textContent = `Loading OpenWindMap station #${id}...`;
+    owmStatus.textContent = `Loading OpenWindMap station #${id}…`;
     try {
       const response = await fetch(`${OPENWINDMAP_LIVE_BASE}/${id}`);
       if (!response.ok) {

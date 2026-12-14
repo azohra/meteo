@@ -59,11 +59,13 @@ and 10° average to 180°); the circular mean returns 0°.
 
 ## Units
 
-Speeds are computed in m/s, with km/h as a display conversion.
+Speeds are stored and computed in m/s, with one shared `SpeedUnit` union (`"kmh" | "kt" | "mph" | "mps"`) across `briefing` and `station`.
 
-- `KMH_PER_MPS`: the constant `3.6`.
-- `kmhToMps(value)`: divides by `KMH_PER_MPS`.
-- `msToKmh(value)`: multiplies by `KMH_PER_MPS`.
+- `KMH_PER_MPS` (`3.6`), `KT_PER_MPS` (`3600 / 1852`), `MPH_PER_MPS` (`3600 / 1609.344`).
+- `convertSpeed(speedMps, unit)` and `speedToMps(value, unit)`: convert between m/s and any `SpeedUnit`.
+- `speedUnitLabel(unit)`: returns `"km/h"`, `"kt"`, `"mph"`, or `"m/s"`.
+- `isSpeedUnit(value)`: type guard for `SpeedUnit`.
+- `kmhToMps(value)` and `msToKmh(value)`: direct km/h conversions.
 - `plausibleWindMps(value, subject)`: returns the wind speed unchanged, or
   throws when it is non-finite or falls outside 0–140 m/s. The `subject` string appears in
   the error message so decoders and adapters fail with their source named.
@@ -75,6 +77,8 @@ Speeds are computed in m/s, with km/h as a display conversion.
   conversions.
 - `normalizeDegrees(degrees)`: wraps any degree value, including negative
   values, into `[0, 360)`.
+- `compassDirection(degrees)` and `COMPASS_POINTS`: maps any bearing to its
+  nearest 16-point compass label (`N`, `NNE`, …, `NNW`).
 
 ## Direction arcs
 

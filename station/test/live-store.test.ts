@@ -307,8 +307,76 @@ describe("createStationLiveStore", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().status).toBe("unsupported");
+    /* Permanent 404 cleared the active session, so a subsequent start() can retry. */
+    store.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     store.stop();
     expect(store.getSnapshot().status).toBe("stopped");
+  });
+
+  it("does not record an error or advance backoff when aborted intentionally on tab hide", async () => {
+    let hidden = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("document", {
+      get hidden() {
+        return hidden;
+      },
+      addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
+    });
+    const emitVisibility = () => {
+      for (const fn of [...listeners]) fn();
+    };
+    const { connections, fetchMock } = connectionQueue();
+    vi.stubGlobal("fetch", fetchMock);
+    const store = createStationLiveStore("/wind", "test-station");
+    store.start();
+    await settle();
+    connections[0]?.push(initFrame([samplePoint(0)]));
+    await settle();
+    expect(store.getSnapshot().status).toBe("open");
+    expect(store.getSnapshot().error).toBeNull();
+
+    /* Hide tab -> disconnects cleanly with no network error. */
+    hidden = true;
+    emitVisibility();
+    await settle();
+    expect(store.getSnapshot().error).toBeNull();
+
+    /* Show tab -> reconnects immediately without backoff delay. */
+    hidden = false;
+    emitVisibility();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(store.getSnapshot().error).toBeNull();
+    store.stop();
+  });
+
+  it("composes caller fetchInit.signal with the store's own AbortSignal", async () => {
+    let aborted = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              aborted = true;
+              reject(new DOMException("aborted", "AbortError"));
+            });
+          }),
+      ),
+    );
+    const caller = new AbortController();
+    const store = createStationLiveStore("/wind", "test-station", {
+      fetchInit: { signal: caller.signal },
+    });
+    store.start();
+    await settle();
+    caller.abort();
+    await settle();
+    expect(aborted).toBe(true);
+    store.stop();
   });
 
   it("ages out stale pre-outage samples when init reports unavailable or time advances", async () => {

@@ -13,8 +13,8 @@ describe("scales and layout", () => {
   const scene = buildMeteogramScene(deterministicSceneProfile(), TZ);
 
   it("places the plot below the default four strips", () => {
-    expect(scene.scales.plotTop).toBe(148);
-    expect(scene.scales.plotHeight).toBe(340);
+    expect(scene.scales.plotTop).toBe(122);
+    expect(scene.scales.plotHeight).toBe(290);
   });
 
   it("sizes one 44px column per hour inside 60px margins", () => {
@@ -33,7 +33,7 @@ describe("scales and layout", () => {
       ...TZ,
       overlays: { clouds: false },
     });
-    expect(noClouds.scales.plotTop).toBe(148 - 30);
+    expect(noClouds.scales.plotTop).toBe(122 - 25);
     expect(noClouds.strips.map((strip) => strip.key)).toEqual([
       "pressure",
       "precipitation",
@@ -135,7 +135,7 @@ describe("axes", () => {
   it("draws six altitude gridlines from floor to top", () => {
     expect(scene.axes.altitude).toHaveLength(6);
     expect(scene.axes.altitude[0].altitudeM).toBe(scene.scales.floorM);
-    expect(scene.axes.altitude[0].y).toBeCloseTo(scene.scales.plotTop + 340, 6);
+    expect(scene.axes.altitude[0].y).toBeCloseTo(scene.scales.plotTop + 290, 6);
     expect(scene.axes.altitude[5].altitudeM).toBeCloseTo(scene.scales.topM, 6);
     expect(scene.axes.altitude[0].labelMetres).toBe("1073m");
     expect(scene.axes.altitude[0].labelFeet).toBe("3519ft");
@@ -350,7 +350,7 @@ describe("barbs and markers", () => {
       ...TZ,
       launch: { elevationM: 1485 },
     });
-    expect(withLaunch.launch?.label).toBe("launch 1485 m");
+    expect(withLaunch.launch?.label).toBe("Launch 1485 m");
     expect(withLaunch.launch?.altitudeM).toBe(1485);
     const { plotTop, plotHeight, floorM, topM } = withLaunch.scales;
     expect(withLaunch.launch?.y).toBeCloseTo(
@@ -423,7 +423,7 @@ describe("complete overlay control", () => {
       overlays: { pressure: false, precipitation: false },
     });
     expect(scene.strips.map((strip) => strip.key)).toEqual(["cloudCover", "thermalStrength"]);
-    expect(scene.scales.plotTop).toBe(148 - 2 * 30);
+    expect(scene.scales.plotTop).toBe(122 - 2 * 25);
   });
 
   it("removes each derived-height line — and its selected-hour glyph — per toggle", () => {
@@ -491,8 +491,62 @@ describe("complete overlay control", () => {
     const base = buildMeteogramScene(deterministicSceneProfile(), TZ);
     expect(tall.scales.plotHeight).toBe(480);
     expect(tall.scales.plotTop).toBe(base.scales.plotTop);
-    expect(tall.height).toBe(base.height + (480 - 340));
+    expect(tall.height).toBe(base.height + (480 - 290));
     expect(tall.axes.altitude[0].y - tall.axes.altitude[5].y).toBeCloseTo(480, 6);
+  });
+
+  it("keeps top-row barbs clear of the plot ceiling and avoids gust vs southerly-barb and isotherm collisions", () => {
+    const profile = deterministicSceneProfile();
+    for (const hour of profile.hours) {
+      hour.surface.temperatureC = 20.5;
+      hour.surface.windSpeedMps = 4;
+      hour.surface.windDirectionDeg = 180;
+      hour.surface.windGustMps = 8;
+      hour.levels = [
+        {
+          pressureHpa: 875,
+          heightM: 1220, // low aloft level right above surface with southerly wind
+          temperatureC: 19.5,
+          dewPointC: 8,
+          windSpeedMps: 6,
+          windDirectionDeg: 180,
+        },
+        {
+          pressureHpa: 700,
+          heightM: 3640, // very near plot topM
+          temperatureC: 0,
+          dewPointC: -10,
+          windSpeedMps: 14,
+          windDirectionDeg: 0, // northerly shaft points upward
+        },
+      ];
+    }
+    const scene = buildMeteogramScene(profile, {
+      ...TZ,
+      overlays: { gusts: true, temperature: true, wind: true },
+    });
+    const topSafeY = scene.scales.plotTop + 14;
+    for (const barb of scene.barbs) {
+      expect(barb.y).toBeGreaterThanOrEqual(topSafeY - 1e-6);
+    }
+    // Gust labels stay cleanly separated from isotherm labels (no 20° vs G29 collision).
+    expect(scene.gusts.length).toBeGreaterThan(0);
+    for (const gust of scene.gusts) {
+      const gw = Math.ceil(gust.label.length * 5.6);
+      const gx1 = gust.x - gw / 2;
+      const gx2 = gust.x + gw / 2;
+      const gy1 = gust.y - 8;
+      const gy2 = gust.y + 2;
+      for (const lbl of scene.labels) {
+        const lw = Math.ceil(lbl.text.length * 6.2);
+        const lx1 = lbl.anchor === "end" ? lbl.x - lw : lbl.x;
+        const lx2 = lbl.anchor === "end" ? lbl.x : lbl.x + lw;
+        const ly1 = lbl.y - 10;
+        const ly2 = lbl.y + 3;
+        const overlap = gx1 < lx2 && gx2 > lx1 && gy1 < ly2 && gy2 > ly1;
+        expect(overlap, `gust ${gust.label} overlapped ${lbl.text}`).toBe(false);
+      }
+    }
   });
 
   it("thins pressure ticks against the last kept tick rather than dropping an entire staircase", () => {

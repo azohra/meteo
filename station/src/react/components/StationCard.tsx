@@ -1,7 +1,8 @@
 "use client";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
-import { resolveDisplay, stationFreshnessThresholds } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
+import { stationFreshnessThresholds } from "../../derive.js";
 import {
   STATION_CARD_CLASS,
   cardHeaderNode,
@@ -10,11 +11,13 @@ import {
   cardPartWiringError,
   summaryNode,
 } from "../../scene/index.js";
-import type { FavorableDirection, SpeedUnit, Station } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
 import { useFreshness } from "../hooks/useFreshness.js";
-import { mergeStringOverrides } from "../../index.js";
-import type { FormatTime, StationStringOverrides } from "../../index.js";
-import type { SpeedThresholds } from "../../index.js";
+import { mergeStringOverrides } from "../../strings.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
 import { CurrentConditions } from "./CurrentConditions.js";
 import { renderOptional, renderScene } from "./SceneTree.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
@@ -80,19 +83,21 @@ function StationCardRoot({
     thresholds: thresholdsProp,
     unit: unitProp,
   });
+  const contextValue = useMemo<StationCardContextValue>(
+    () => ({
+      station,
+      servedAt,
+      receivedAtMs,
+      thresholds,
+      favorableDirections,
+      unit,
+      strings,
+      formatTime,
+    }),
+    [station, servedAt, receivedAtMs, thresholds, favorableDirections, unit, strings, formatTime],
+  );
   return (
-    <StationCardContext.Provider
-      value={{
-        station,
-        servedAt,
-        receivedAtMs,
-        thresholds,
-        favorableDirections,
-        unit,
-        strings,
-        formatTime,
-      }}
-    >
+    <StationCardContext.Provider value={contextValue}>
       <article className={STATION_CARD_CLASS} data-status={station.status}>
         {children === undefined ? (
           <>
@@ -147,8 +152,8 @@ export function StationCardInstrument({
         context.favorableDirections,
       )}
       formatTime={formatTime ?? context.formatTime}
-      receivedAtMs={context.receivedAtMs}
-      servedAt={context.servedAt}
+      receivedAtMs={null}
+      servedAt={null}
       station={context.station}
       strings={mergeStringOverrides(context.strings, strings)}
       thresholds={cardPartThresholds(thresholds, context.thresholds)}
@@ -162,6 +167,9 @@ export function StationCardChart({
   favorableDirections,
   unit,
   plotHeight,
+  windowHours,
+  compareOffsetDays,
+  nightShading,
   strings,
   formatTime,
 }: {
@@ -169,22 +177,28 @@ export function StationCardChart({
   favorableDirections?: FavorableDirection[] | null;
   unit?: SpeedUnit;
   plotHeight?: number;
+  windowHours?: number;
+  compareOffsetDays?: 1 | 2 | 3;
+  nightShading?: boolean;
   strings?: StationStringOverrides;
   formatTime?: FormatTime;
 } = {}) {
   const context = useStationCardContext("Chart");
   return (
     <WindHistoryChart
+      compareOffsetDays={compareOffsetDays}
       favorableDirections={cardPartFavorableDirections(
         favorableDirections,
         context.favorableDirections,
       )}
       formatTime={formatTime ?? context.formatTime}
+      nightShading={nightShading}
       plotHeight={plotHeight}
       station={context.station}
       strings={mergeStringOverrides(context.strings, strings)}
       thresholds={cardPartThresholds(thresholds, context.thresholds)}
       unit={unit ?? context.unit}
+      windowHours={windowHours}
     />
   );
 }

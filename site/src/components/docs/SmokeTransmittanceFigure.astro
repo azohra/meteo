@@ -63,16 +63,16 @@ const severeW = Math.cbrt(severeF);
     <path class="curve observed" d={observedPath} />
     <path class="curve wstar" d={wStarPath} />
     <line class="marker" x1={x(severeTau)} y1={y(0)} x2={x(severeTau)} y2={y(1)} />
-    <text class="label naive-label" x={x(1.15)} y={y(Math.exp(-1.15)) - 8}>
+    <text class="label naive-label" x={x(2.14)} y={y(0.24)}>
       exp(−τ) direct-beam Beer–Lambert
     </text>
-    <text class="label observed-label" x={x(2.7)} y={y(smokeTransmittance(2.7)) + 18}>
+    <text class="label observed-label" x={x(2.85)} y={y(smokeTransmittance(2.85)) - 14}>
       total irradiance (k = {SMOKE_TRANSMITTANCE_K_MIDDAY})
     </text>
     <text class="label wstar-label" x={x(2.7)} y={y(Math.cbrt(smokeTransmittance(2.7))) - 10}>
       w* retained (∛ transmittance)
     </text>
-    <text class="label marker-label" x={x(severeTau) + 6} y={y(0.06)}>
+    <text class="label marker-label" x={x(severeTau) - 8} y={y(0.06)} text-anchor="end">
       τ = 2 (severe BC smoke)
     </text>
   </svg>
@@ -80,39 +80,41 @@ const severeW = Math.cbrt(severeF);
 
 <style>
   .smoke-curve {
+    display: block;
     width: 100%;
     height: auto;
+    background: var(--surface);
   }
   .grid line {
-    stroke: var(--sl-color-hairline);
+    stroke: var(--sl-color-hairline, var(--rule, #d0d7de));
   }
   .grid text,
   .label {
     font-size: 12px;
-    fill: var(--sl-color-gray-2);
+    fill: var(--sl-color-gray-2, var(--ink-soft, #3b4a58));
   }
   .curve {
     fill: none;
     stroke-width: 2.4;
   }
   .curve.naive {
-    stroke: var(--sl-color-gray-4);
+    stroke: var(--sl-color-gray-4, var(--ink-mute, #5b6a79));
     stroke-dasharray: 5 4;
   }
   .curve.observed {
-    stroke: #8c5a3c;
+    stroke: light-dark(#8c5a3c, #d9a07b);
   }
   .curve.wstar {
-    stroke: #9a7500;
+    stroke: light-dark(#9a7500, #e8c44a);
   }
   .observed-label {
-    fill: #8c5a3c;
+    fill: light-dark(#8c5a3c, #d9a07b);
   }
   .wstar-label {
-    fill: #9a7500;
+    fill: light-dark(#9a7500, #e8c44a);
   }
   .marker {
-    stroke: var(--sl-color-gray-4);
+    stroke: var(--sl-color-gray-4, var(--rule-strong, #aebbc7));
     stroke-dasharray: 2 4;
   }
 </style>

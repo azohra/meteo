@@ -10,16 +10,16 @@ import type { SpeedThresholds } from "../src/index.js";
 import { downStation, feedFixture, okStation } from "./fixtures.js";
 
 const ambientThresholds: SpeedThresholds = { unit: "kmh", values: [12, 20, 28] };
-const ownThresholds: SpeedThresholds = { unit: "knots", values: [10, 15] };
+const ownThresholds: SpeedThresholds = { unit: "kt", values: [10, 15] };
 
 describe("resolveDisplay", () => {
   it("lets an explicit prop win over the ambient default over the package default", () => {
     const formatTime = () => "now";
     const resolved = resolveDisplay(
       { unit: "mph", formatTime: defaultFormatTime, thresholds: ambientThresholds },
-      { unit: "knots", formatTime },
+      { unit: "kt", formatTime },
     );
-    expect(resolved.unit).toBe("knots");
+    expect(resolved.unit).toBe("kt");
     expect(resolved.formatTime).toBe(formatTime);
     expect(resolved.thresholds).toBe(ambientThresholds);
   });

@@ -11,6 +11,7 @@ import type { MetarStationConfig } from "../config.js";
 import { defineStationAdapter, type StationAdapterOptions } from "../adapter.js";
 import { aggregateArchivePoints, inferArchivePeriodMinutes } from "../archive.js";
 import { fetchUpstreamText, resolveEnvironment } from "../environment.js";
+import { parseVendorTimestampMs } from "./timestamp.js";
 
 export const METAR_API_URL = "https://aviationweather.gov/api/data/metar";
 const CACHE_TTL_SECONDS = 300;
@@ -173,12 +174,12 @@ export function parseMetarObservations(value: string, expectedIcao: string): Met
     if (typeof entry.wspd !== "number" || !Number.isFinite(entry.wspd)) {
       throw new Error(`METAR ${expectedIcao} returned an invalid wind speed`);
     }
-    const windAvgMps = plausibleWindMps(speedToMps(entry.wspd, "knots"), `METAR ${expectedIcao}`);
+    const windAvgMps = plausibleWindMps(speedToMps(entry.wspd, "kt"), `METAR ${expectedIcao}`);
     const windGustMps =
       entry.wgst == null
         ? null
         : typeof entry.wgst === "number" && Number.isFinite(entry.wgst)
-          ? plausibleWindMps(speedToMps(entry.wgst, "knots"), `METAR ${expectedIcao}`)
+          ? plausibleWindMps(speedToMps(entry.wgst, "kt"), `METAR ${expectedIcao}`)
           : (() => {
               throw new Error(`METAR ${expectedIcao} returned an invalid wind gust`);
             })();
@@ -256,13 +257,7 @@ function parseMetarTime(entry: Record<string, unknown>, expectedIcao: string): s
     return new Date(entry.obsTime * 1_000).toISOString();
   }
   if (typeof entry.reportTime === "string" && entry.reportTime.trim() !== "") {
-    const trimmed = entry.reportTime.trim();
-    const isoCandidate = trimmed.includes("T")
-      ? /(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed)
-        ? trimmed
-        : `${trimmed}Z`
-      : `${trimmed.replace(" ", "T")}Z`;
-    const parsed = Date.parse(isoCandidate);
+    const parsed = parseVendorTimestampMs(entry.reportTime);
     if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
   }
   throw new Error(`METAR ${expectedIcao} returned an invalid observation time`);

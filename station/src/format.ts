@@ -1,11 +1,11 @@
 import type { Station } from "./contract.js";
-import { anchoredAgeMs, compassDirection, isCalm, periodSummary, speedFromMps } from "./derive.js";
+import { anchoredAgeMs, compassDirection, convertSpeed, isCalm, periodSummary } from "./derive.js";
 import type { CompassPoint, SpeedUnit } from "./derive.js";
 import { EM_DASH } from "./strings.js";
 import type { FormatTime, StationStrings } from "./strings.js";
 
 export function roundSpeed(mps: number, unit: SpeedUnit): number {
-  return Math.round(speedFromMps(mps, unit));
+  return Math.round(convertSpeed(mps, unit));
 }
 
 export function optionalSpeed(mps: number | null, unit: SpeedUnit): string {

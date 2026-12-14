@@ -124,7 +124,7 @@ throwing.
   use numeric degrees. Display labels, units, and colours belong to the
   client.
 - **SI and conventional units:** Wind speeds are in m/s (converted for display
-  with `speedFromMps`). Other quantities use °C, hPa, mm, km (lightning
+  with `convertSpeed`). Other quantities use °C, hPa, mm, km (lightning
   distance), W/m², and degrees.
 - **Extended `conditions` block:** The `conditions` shape matches WeatherFlow
   (pressure-trend enum, one-hour lightning bucket, and station-local "today"
@@ -175,7 +175,8 @@ opens, a failure emits a terminal `unavailable` frame and closes; clients
 reconnect without SSE event IDs and resynchronize from the next `init` frame.
 The handler does not multiplex upstream streams: each client holds one upstream
 connection. Hosts serving many concurrent viewers should fan out in their own
-infrastructure using `openWindnerdLive` and `encodeStationLiveSse`.
+infrastructure using `openWindnerdLive` or `openTempestLive` with
+`encodeStationLiveSse`.
 
 ## Freshness: the servedAt anchor
 

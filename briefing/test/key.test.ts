@@ -266,4 +266,31 @@ describe("renderKeySvg", () => {
       "; shading ramps for Thermal index, weak → strong; lapse-rate stability ramp.",
     );
   });
+
+  it("never adds swatch gap for note entries and fits long station provenance labels inside maxWidthPx", () => {
+    const longSpec = {
+      ...buildKeySpec(scene),
+      series: [],
+      ramps: [],
+      hatch: null,
+      stability: null,
+      band: null,
+      smokeHaze: null,
+      windWindow: null,
+      smokeAdjusted: { id: "smoke-adjusted", label: "Smoke-adjusted note" },
+      stationObservation: {
+        id: "station-observation",
+        label:
+          "Observed · Dundee Summit Ridge High Elevation Telemetry Station (1520 m) to 2026-08-09 18:00 PDT",
+      },
+    };
+    const svgFit = renderKeySvg(longSpec, { maxWidthPx: 260, stylesheet: null });
+    const vb = svgFit.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+    expect(vb).not.toBeNull();
+    expect(Number(vb![1])).toBeLessThanOrEqual(260);
+    // Note item (swatchWidth=0) starts right at KEY_PAD (x=12) without an extra KEY_LABEL_GAP offset.
+    expect(svgFit).toContain('<text x="12"');
+    // Long station provenance truncates cleanly with ellipsis within the 260 px budget.
+    expect(svgFit).toContain("…");
+  });
 });

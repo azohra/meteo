@@ -215,11 +215,11 @@ describe("parseCampbellCurrent", () => {
     ).toThrow("returned the wrong table");
   });
 
-  it("rejects an incomplete response and a row that lost a value", () => {
+  it("rejects a malformed completion flag and a row that lost a value", () => {
     expect(() =>
       parseCampbellCurrent(
         mutated(campbellCurrentPayload(), (data) => {
-          data.more = true;
+          delete data.more;
         }),
         config,
       ),
@@ -335,6 +335,30 @@ describe("parseCampbellHistory", () => {
     expect(history.points.map((p) => p.temperatureC)).toEqual([null, null, null]);
     expect(history.latestTemperatureC).toBeNull();
     expect(history.latestWindChillC).toBeNull();
+  });
+
+  it("handles CRBasic NAN wind cells gracefully without aborting the table", () => {
+    const payload = mutated(campbellHistoryPayload(), (data) => {
+      /* Row 0: NAN wind average -> skipped; Row 1: NAN gust/lull/direction -> nulled. */
+      data.data[0].vals = [21.5, 20.1, 250, 17.8, "NAN", 6.1];
+      data.data[1].vals = [21.8, 20.4, "NAN", "NAN", 12.6, "NAN"];
+    });
+    const history = parseCampbellHistory(payload, config);
+    expect(history.points).toHaveLength(2);
+    expect(history.points[0]?.observedAt).toBe("2026-08-05T22:05:00.000Z");
+    expect(history.points[0]?.windAvgMps).toBeCloseTo(12.6 / 3.6, 5);
+    expect(history.points[0]?.windGustMps).toBeNull();
+    expect(history.points[0]?.windLullMps).toBeNull();
+    expect(history.points[0]?.windDirectionDeg).toBeNull();
+
+    const currentNanFields = mutated(campbellCurrentPayload(), (data) => {
+      data.data[0].vals = [12.4, "NAN", "NAN", "NAN"];
+    });
+    const reading = parseCampbellCurrent(currentNanFields, config);
+    expect(reading.windAvgMps).toBeCloseTo(12.4 / 3.6, 5);
+    expect(reading.windGustMps).toBeNull();
+    expect(reading.windLullMps).toBeNull();
+    expect(reading.windDirectionDeg).toBeNull();
   });
 
   it("supports custom field and unit mapping overrides for non-default Campbell loggers", () => {
@@ -497,6 +521,34 @@ describe("loadCampbellStation", () => {
     expect(station.longitude).toBe(-117.79);
     expect(station.timeZone).toBe("America/Vancouver");
     expect(station.elevationM).toBe(2020);
+  });
+
+  it("paginates history cleanly via since-record when the logger returns more: true", async () => {
+    const { environment, requests } = stubEnvironment((url) => {
+      const uri = url.searchParams.get("uri");
+      if (uri === "LOGGER01:Wind Station.I3Sec") return campbellCurrentPayload();
+      const mode = url.searchParams.get("mode");
+      if (mode === "backfill") {
+        return mutated(campbellHistoryPayload(), (data) => {
+          data.more = true;
+          data.data = [data.data[0], data.data[1]];
+        });
+      }
+      expect(mode).toBe("since-record");
+      expect(url.searchParams.get("p1")).toBe("3");
+      return mutated(campbellHistoryPayload(), (data) => {
+        data.more = false;
+        data.data = [data.data[2]];
+      });
+    });
+
+    const station = await loadCampbellStation(config, { environment, historyHours: 6 });
+    expect(station.status).toBe("ok");
+    if (station.status !== "ok") return;
+    expect(station.history?.points).toHaveLength(3);
+    expect(requests.filter((url) => url.searchParams.get("uri")?.endsWith(".I5Min"))).toHaveLength(
+      2,
+    );
   });
 });
 

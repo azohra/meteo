@@ -1,6 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { J2kFormatError, UnsupportedJ2kError, parseCodestream } from "../src/index.js";
+import {
+  J2kFormatError,
+  UnsupportedJ2kError,
+  decodeJ2k,
+  parseCodestream,
+  planDecode,
+} from "../src/index.js";
+import { HeaderBitReader } from "../src/packets.js";
 import { fixtureCodestream, fixturesDir } from "./helpers/fixtures.js";
 
 interface ManifestEntry {
@@ -180,5 +187,141 @@ describe.skipIf(j2kFixtures.length === 0)("subset guards", () => {
   it("refuses bytes that are not a codestream", () => {
     rejects(new Uint8Array([0, 1, 2, 3]), J2kFormatError, "SOC");
     rejects(cs.subarray(0, 40), J2kFormatError, "");
+  });
+
+  it("refuses oversized single-tile dimensions with UnsupportedJ2kError", () => {
+    const writeU32 = (buf: Uint8Array, at: number, value: number): void => {
+      buf[at] = (value >>> 24) & 0xff;
+      buf[at + 1] = (value >>> 16) & 0xff;
+      buf[at + 2] = (value >>> 8) & 0xff;
+      buf[at + 3] = value & 0xff;
+    };
+    // Exceed MAX_TILE_DIM (1 << 24) on one axis within a single tile.
+    const wide = cs.slice();
+    writeU32(wide, siz + 6, 1 << 25);
+    writeU32(wide, siz + 22, 1 << 25);
+    rejects(wide, UnsupportedJ2kError, "oversized tile");
+
+    // Exceed MAX_TILE_SAMPLES (1 << 26) with per-axis dims well under MAX_TILE_DIM.
+    const huge = cs.slice();
+    writeU32(huge, siz + 6, 10_000);
+    writeU32(huge, siz + 10, 10_000);
+    writeU32(huge, siz + 22, 10_000);
+    writeU32(huge, siz + 26, 10_000);
+    rejects(huge, UnsupportedJ2kError, "oversized tile");
+  });
+
+  it("accepts QCD before COD in the main header", () => {
+    const codLen = 2 + (cs[cod + 2]! * 0x100 + cs[cod + 3]!);
+    const qcdLen = 2 + (cs[qcd + 2]! * 0x100 + cs[qcd + 3]!);
+    expect(cod + codLen).toBe(qcd);
+    const swapped = new Uint8Array(cs.length);
+    swapped.set(cs.subarray(0, cod), 0);
+    swapped.set(cs.subarray(qcd, qcd + qcdLen), cod);
+    swapped.set(cs.subarray(cod, cod + codLen), cod + qcdLen);
+    swapped.set(cs.subarray(qcd + qcdLen), cod + codLen + qcdLen);
+
+    expect(parseCodestream(swapped)).toEqual(parseCodestream(cs));
+    expect(decodeJ2k(swapped).values).toEqual(decodeJ2k(cs).values);
+  });
+
+  it("accepts QCD in tile-part headers and honours QCC over tile-part QCD", () => {
+    const qcdLen = 2 + (cs[qcd + 2]! * 0x100 + cs[qcd + 3]!);
+    const tileQcd = cs.slice(qcd, qcd + qcdLen);
+    // Change guard bits from 2 to 3 (high 3 bits of Sqcd) and bump first exponent by 1.
+    tileQcd[4] = (3 << 5) | (tileQcd[4]! & 0x1f);
+    tileQcd[5] = ((tileQcd[5]! >> 3) + 1) << 3;
+
+    const tileHeaderAt = sot + 12;
+    const withTileQcd = new Uint8Array(cs.length + tileQcd.length);
+    withTileQcd.set(cs.subarray(0, tileHeaderAt), 0);
+    withTileQcd.set(tileQcd, tileHeaderAt);
+    withTileQcd.set(cs.subarray(tileHeaderAt), tileHeaderAt + tileQcd.length);
+    // Adjust Psot when non-zero.
+    const psot =
+      ((cs[sot + 6]! << 24) >>> 0) + (cs[sot + 7]! << 16) + (cs[sot + 8]! << 8) + cs[sot + 9]!;
+    if (psot !== 0) {
+      const nextPsot = psot + tileQcd.length;
+      withTileQcd[sot + 6] = (nextPsot >>> 24) & 0xff;
+      withTileQcd[sot + 7] = (nextPsot >>> 16) & 0xff;
+      withTileQcd[sot + 8] = (nextPsot >>> 8) & 0xff;
+      withTileQcd[sot + 9] = nextPsot & 0xff;
+    }
+
+    const base = parseCodestream(cs);
+    const parsed = parseCodestream(withTileQcd);
+    expect(parsed.guardBits).toBe(3);
+    expect(parsed.exponents[0]).toBe(base.exponents[0]! + 1);
+
+    // Splice a tile-part QCD ahead of JasPer's tile-part QCC; QCC must still win.
+    const jasper = fixtureCodestream("rdps-cape-sfc-jasper");
+    const jasperBase = parseCodestream(jasper);
+    const jasperSot = markerOffset(jasper, 0xff90);
+    const jasperTileAt = jasperSot + 12;
+    const withBoth = new Uint8Array(jasper.length + tileQcd.length);
+    withBoth.set(jasper.subarray(0, jasperTileAt), 0);
+    withBoth.set(tileQcd, jasperTileAt);
+    withBoth.set(jasper.subarray(jasperTileAt), jasperTileAt + tileQcd.length);
+    const jasperPsot =
+      ((jasper[jasperSot + 6]! << 24) >>> 0) +
+      (jasper[jasperSot + 7]! << 16) +
+      (jasper[jasperSot + 8]! << 8) +
+      jasper[jasperSot + 9]!;
+    if (jasperPsot !== 0) {
+      const nextPsot = jasperPsot + tileQcd.length;
+      withBoth[jasperSot + 6] = (nextPsot >>> 24) & 0xff;
+      withBoth[jasperSot + 7] = (nextPsot >>> 16) & 0xff;
+      withBoth[jasperSot + 8] = (nextPsot >>> 8) & 0xff;
+      withBoth[jasperSot + 9] = nextPsot & 0xff;
+    }
+    const parsedBoth = parseCodestream(withBoth);
+    expect(parsedBoth.guardBits).toBe(jasperBase.guardBits);
+    expect(parsedBoth.exponents).toEqual(jasperBase.exponents);
+  });
+
+  it("throws UnsupportedJ2kError (not J2kFormatError) when valid bit-depths hit Mb > 30", () => {
+    const copy = cs.slice();
+    // 28-bit samples (valid within SIZ ceiling), guardBits = 2, HH exponent = 30 -> Mb = 31.
+    copy[siz + 40] = 27;
+    copy[qcd + 4] = 2 << 5;
+    copy[qcd + 5] = 30 << 3;
+    rejects(copy, UnsupportedJ2kError, "Mb 31");
+  });
+
+  it("rejects multi-precinct position-major progression before walking packets", () => {
+    const jasper = fixtureCodestream("rdps-cape-sfc-jasper");
+    const jasperCod = markerOffset(jasper, 0xff52);
+    for (const order of [3, 4]) {
+      const mutatedOrder = mutated(jasper, jasperCod + 5, order);
+      let thrown: unknown;
+      try {
+        planDecode(mutatedOrder);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(UnsupportedJ2kError);
+      expect((thrown as Error).message).toContain("position-major progression");
+    }
+  });
+});
+
+describe("HeaderBitReader bit-stuffing", () => {
+  it("rejects bytes >= 0x80 immediately following 0xFF", () => {
+    const reader = new HeaderBitReader(new Uint8Array([0xff, 0x80]), 0, 2);
+    expect(() => reader.readBits(9)).toThrow(J2kFormatError);
+
+    const alignReader = new HeaderBitReader(new Uint8Array([0xff, 0x90]), 0, 2);
+    expect(alignReader.readBits(8)).toBe(0xff);
+    expect(() => alignReader.alignToByte()).toThrow(J2kFormatError);
+
+    const eofReader = new HeaderBitReader(new Uint8Array([0xff]), 0, 1);
+    expect(eofReader.readBits(8)).toBe(0xff);
+    expect(() => eofReader.alignToByte()).toThrow(J2kFormatError);
+  });
+
+  it("reads 7 stuffed bits when the byte after 0xFF has MSB 0", () => {
+    const reader = new HeaderBitReader(new Uint8Array([0xff, 0x55]), 0, 2);
+    expect(reader.readBits(8)).toBe(0xff);
+    expect(reader.readBits(7)).toBe(0x55);
   });
 });

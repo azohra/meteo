@@ -58,7 +58,10 @@ export function circularMedian(bearings: readonly number[]): number {
     east += Math.sin(bearing * degToRad);
     north += Math.cos(bearing * degToRad);
   }
-  const anchor = Math.atan2(east, north) * radToDeg;
+  // Guard against antipodal or symmetrically cancelling bearings (matching
+  // core/src/wind.ts) so floating-point trig noise cannot flip the unwrap anchor.
+  const anchor =
+    Math.hypot(east, north) < 1e-12 * bearings.length ? 0 : Math.atan2(east, north) * radToDeg;
   const unwrapped = bearings
     .map((bearing) => anchor + nonNegativeModulo(bearing - anchor + 180, 360) - 180)
     .sort((a, b) => a - b);

@@ -236,4 +236,145 @@ describe("companion Hodograph scene, SVG, and hit-test", () => {
     expect(sheet).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(sheet).not.toContain("var(");
   });
+
+  it("keeps S cardinal >= 14 px clear of the bottom caption across widths, supports showCaption: false, and avoids 2D altitude/ring label collisions", () => {
+    const base = deterministicSceneProfile();
+    const h = base.hours[3];
+    const spiralProfile: SiteForecast = {
+      ...base,
+      hours: [
+        {
+          ...h,
+          surface: { ...h.surface, windSpeedMps: 4, windDirectionDeg: 180 },
+          levels: [
+            {
+              ...h.levels[0],
+              pressureHpa: 900,
+              heightM: 1200,
+              windSpeedMps: 4.5,
+              windDirectionDeg: 185,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 875,
+              heightM: 1450,
+              windSpeedMps: 5.0,
+              windDirectionDeg: 192,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 850,
+              heightM: 1700,
+              windSpeedMps: 5.5,
+              windDirectionDeg: 200,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 825,
+              heightM: 1950,
+              windSpeedMps: 6.2,
+              windDirectionDeg: 210,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 800,
+              heightM: 2200,
+              windSpeedMps: 6.8,
+              windDirectionDeg: 220,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 750,
+              heightM: 2700,
+              windSpeedMps: 10.5,
+              windDirectionDeg: 245,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 700,
+              heightM: 3200,
+              windSpeedMps: 14.0,
+              windDirectionDeg: 265,
+            },
+          ],
+        },
+      ],
+    };
+
+    const boxOf = (
+      x: number,
+      y: number,
+      w: number,
+      hPx: number,
+      anchor: "start" | "middle" | "end",
+    ) => ({
+      x1: anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2,
+      x2: anchor === "start" ? x + w : anchor === "end" ? x : x + w / 2,
+      y1: y - hPx + 2,
+      y2: y + 2,
+    });
+    const overlaps = (
+      a: { x1: number; x2: number; y1: number; y2: number },
+      b: { x1: number; x2: number; y1: number; y2: number },
+    ) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+
+    for (const sizePx of [220, 320, 420]) {
+      const scene = buildHodographScene(spiralProfile, {
+        validAt: h.validAt,
+        sizePx,
+        showCaption: true,
+      })!;
+      const south = scene.cardinals.find((c) => c.label === "S")!;
+      const noteBaselineY = scene.height - 8;
+      expect(noteBaselineY - south.y).toBeGreaterThanOrEqual(14);
+
+      const svg = renderHodographSvg(scene, { stylesheet: null });
+      expect(svg).toContain(`width="${scene.width}" height="${scene.height}"`);
+      expect(svg).toContain('class="meteo-hodo-note"');
+
+      // Verify zero 2D overlap among all placed altitude labels and all speed ring labels, all inside plot bounds.
+      const labeled = scene.points.filter((p) => p.showLabel);
+      expect(labeled.length).toBeGreaterThanOrEqual(2);
+      const labelBoxes = labeled.map((p) => ({
+        label: p.label,
+        box: boxOf(p.labelX, p.labelY, Math.ceil(p.label.length * 5.6), 10, p.labelAnchor),
+      }));
+      const ringBoxes = scene.rings.map((ring) => ({
+        label: `ring ${ring.label}`,
+        box: boxOf(
+          scene.scales.cx + ring.r * 0.707 + 3,
+          scene.scales.cy - ring.r * 0.707 + 3,
+          Math.ceil(ring.label.length * 5.2),
+          10,
+          "start",
+        ),
+      }));
+      for (let i = 0; i < labelBoxes.length; i += 1) {
+        const a = labelBoxes[i];
+        expect(a.box.x1).toBeGreaterThanOrEqual(3);
+        expect(a.box.x2).toBeLessThanOrEqual(scene.width - 3);
+        for (let j = i + 1; j < labelBoxes.length; j += 1) {
+          expect(
+            overlaps(a.box, labelBoxes[j].box),
+            `${a.label} overlapped ${labelBoxes[j].label} at sizePx=${sizePx}`,
+          ).toBe(false);
+        }
+        for (const ring of ringBoxes) {
+          expect(
+            overlaps(a.box, ring.box),
+            `${a.label} overlapped ${ring.label} at sizePx=${sizePx}`,
+          ).toBe(false);
+        }
+      }
+    }
+
+    const noCaption = buildHodographScene(spiralProfile, {
+      validAt: h.validAt,
+      sizePx: 320,
+      showCaption: false,
+    })!;
+    expect(noCaption.showCaption).toBe(false);
+    const noCapSvg = renderHodographSvg(noCaption, { stylesheet: null });
+    expect(noCapSvg).not.toContain("meteo-hodo-note");
+  });
 });

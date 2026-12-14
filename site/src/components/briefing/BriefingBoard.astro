@@ -17,10 +17,10 @@ const windowWords = scene.rows.map((row) => {
   <div class="bf-board-inner section-inner">
     <h2 id="briefing-board-title">Multi-model compare board</h2>
     <p class="bf-section-lede">
-      The compare board aligns each model on a shared local time axis, plotting thermal
-      windows as bars with wind exceedances below and cap-break or rain markers at their
-      forecast hours. Launch wind, aloft wind, lift top, and storm summaries appear beside
-      each row; unavailable values render as a dash rather than a blank cell. See the
+      The compare board aligns models on a shared local time axis, plotting thermal windows as
+      bars with wind exceedances below and cap-break or rain markers at their forecast hours.
+      Launch wind, aloft wind, lift top, and storm summaries sit beside each row, with
+      unavailable values rendered as a dash. See the{" "}
       <a href="/docs/briefing/compare-board/">compare board reference</a> for the scene graph
       and SVG serializer.
     </p>
@@ -38,7 +38,7 @@ const windowWords = scene.rows.map((row) => {
       class="bf-board-figure"
     >
       <div
-        class="bf-board-scroll"
+        class="bf-board-scroll meteo-root"
         tabindex="0"
         role="group"
         aria-label="Scrollable compare board rendered from the timing pair's documents"
@@ -55,7 +55,7 @@ const windowWords = scene.rows.map((row) => {
   }
 
   .bf-board-inner {
-    padding-block: clamp(2.5rem, 5vw, 4rem);
+    padding-block: clamp(2rem, 4vw, 3rem);
   }
 
   .bf-board h2 {

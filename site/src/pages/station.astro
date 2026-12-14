@@ -4,6 +4,7 @@ import "@azohra/meteo.station/styles.css";
 import "../components/station/station.css";
 import StationHero from "../components/station/StationHero.astro";
 import StationPrinciples from "../components/station/StationPrinciples.astro";
+import StationToolbar from "../components/station/StationToolbar.astro";
 import CardsSection from "../components/station/sections/CardsSection.astro";
 import ChartsSection from "../components/station/sections/ChartsSection.astro";
 import RosesSection from "../components/station/sections/RosesSection.astro";
@@ -20,13 +21,21 @@ import RosesSection from "../components/station/sections/RosesSection.astro";
 
 <Base
   title="Station — live weather-station components — meteo by Azohra"
-  description="Live wind from launch weather stations. Vendor adapters read each station into one documented contract, and framework-free components draw it live as dials, history charts, roses, and daily patterns."
+  description="Live wind from launch weather stations. Vendor adapters read each station into one documented contract, and framework-free components draw those readings live as dials, history charts, roses, and daily patterns."
   activeNav="station"
 >
   <main id="main-content" class="station-main">
     <StationHero />
 
     <StationPrinciples />
+
+    <StationToolbar
+      sections={[
+        { id: "cards", nav: "Cards" },
+        { id: "charts", nav: "History" },
+        { id: "roses", nav: "Roses" },
+      ]}
+    />
 
     <div class="meteo-root station-gallery" id="station-exhibits">
       <meteo-station-feed
@@ -76,11 +85,11 @@ import RosesSection from "../components/station/sections/RosesSection.astro";
 
 <style>
   .station-main {
-    padding-block-end: 72px;
+    padding-block-end: 56px;
   }
 
   .station-closing {
-    padding-block: clamp(2.5rem, 5vw, 4rem) clamp(1rem, 2vw, 1.5rem);
+    padding-block: clamp(2rem, 4vw, 3rem) clamp(1rem, 2vw, 1.5rem);
   }
 
   .station-closing + .station-closing {

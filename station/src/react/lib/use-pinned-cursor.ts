@@ -1,16 +1,23 @@
 "use client";
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   useState,
 } from "react";
-import { activeChartIndex, chartIndexAtClient, togglePinnedAt } from "../../scene/index.js";
+import {
+  activeChartIndex,
+  chartIndexAtClient,
+  stepPinnedIndex,
+  togglePinnedAt,
+} from "../../scene/index.js";
 import type { ChartFrame, ChartScales } from "../../geometry.js";
 
 /* The pin/preview cursor shell every inspectable chart shares: hover
- * previews (touch never does — a tap pins), click toggles the pin, and
- * leaving clears the preview. Internal — the element bindings carry the
- * same shell in elements/lib/pinned-cursor.ts. */
+ * previews (touch never does — a tap pins), click toggles the pin,
+ * arrow/Home/End/Escape keys step or clear the pin, and leaving clears the
+ * preview. Internal — the element bindings carry the same shell in
+ * elements/lib/pinned-cursor.ts. */
 export function usePinnedCursor(scene: {
   points: ReadonlyArray<{ observedAt: string }>;
   frame: ChartFrame;
@@ -19,6 +26,7 @@ export function usePinnedCursor(scene: {
   activeIndex: number | null;
   previewIndex: number | null;
   handleClick: (event: ReactMouseEvent<SVGRectElement>) => void;
+  handleKeyDown: (event: ReactKeyboardEvent<SVGRectElement>) => void;
   handlePointerLeave: () => void;
   handlePointerMove: (event: ReactPointerEvent<SVGRectElement>) => void;
 } {
@@ -37,8 +45,10 @@ export function usePinnedCursor(scene: {
     );
   };
 
+  const activeIndex = activeChartIndex(scene.points, pinnedAt, previewIndex);
+
   return {
-    activeIndex: activeChartIndex(scene.points, pinnedAt, previewIndex),
+    activeIndex,
     previewIndex,
     handleClick: (event) => {
       const index = indexAtPoint(event.clientX, event.currentTarget);
@@ -46,6 +56,13 @@ export function usePinnedCursor(scene: {
       const observedAt = scene.points[index]?.observedAt;
       if (observedAt == null) return;
       setPinnedAt((current) => togglePinnedAt(current, observedAt));
+      setPreviewIndex(null);
+    },
+    handleKeyDown: (event) => {
+      const step = stepPinnedIndex(scene.points, activeIndex, event.key);
+      if (!step.handled) return;
+      event.preventDefault();
+      setPinnedAt(step.pinnedAt);
       setPreviewIndex(null);
     },
     handlePointerLeave: () => setPreviewIndex(null),

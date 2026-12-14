@@ -1,9 +1,10 @@
 "use client";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { sparklineScene } from "../../scene/index.js";
-import type { SpeedUnit, Station } from "../../index.js";
-import type { StationStringOverrides } from "../../index.js";
-import type { SpeedThresholds } from "../../index.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
+import type { StationStringOverrides } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 import { renderScene } from "./SceneTree.js";
 

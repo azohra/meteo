@@ -43,11 +43,12 @@ const references = [
       >
         <p class="home-data__terminal-title">build and inspect · meteo.azohra.com/data-sample</p>
         <pre><code><span class="t-comment"># fetch latest runs and write static JSON for sites.json</span>
-<span class="t-prompt">$</span> meteo forecast build</code></pre>
+<span class="t-prompt">$</span> meteo forecast build --model hrdps-continental \
+  --sites ./sites.json --output ./public/data</code></pre>
         <pre><code><span class="t-comment"># inspect derived values for one site</span>
 <span class="t-prompt">$</span> curl -sS \
-    https://meteo.azohra.com/data-sample/hrdps-continental/sites/test-hill.json \
-    | jq '.hours[] | {"{"}validAt{"}"} + .derived'</code></pre>
+  https://meteo.azohra.com/data-sample/hrdps-continental/sites/test-hill.json \
+  | jq '.hours[] | {"{"}validAt{"}"} + .derived'</code></pre>
         <pre><code><span class="t-comment"># output layout under any hosting root</span>
 &lt;root&gt;/models.json
 &lt;root&gt;/&lt;model&gt;/manifest.json
@@ -60,7 +61,6 @@ const references = [
             <a href={reference.href}>
               <strong>{reference.title}</strong>
               <span>{reference.detail}</span>
-              <small>Read the reference</small>
             </a>
           </li>
         ))}
@@ -75,7 +75,7 @@ const references = [
      toward the accent, so the two bands read as different registers and
      the theme-invariant terminal bezel pops on it in either arm. */
   .home-data {
-    padding-block: clamp(5rem, 9vw, 8.5rem);
+    padding-block: clamp(2.25rem, 4vw, 3.5rem);
     background: var(--surface-accent);
     border-block: 1px solid var(--rule-strong);
   }
@@ -111,9 +111,9 @@ const references = [
 
   .home-data__terminal pre {
     margin: 0;
-    padding-inline: 1.2rem;
+    padding-inline: 1rem;
     overflow-x: auto;
-    font: 0.8rem/1.7 var(--mono);
+    font: 0.75rem/1.7 var(--mono);
   }
 
   .home-data__terminal pre + pre {

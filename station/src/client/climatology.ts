@@ -17,6 +17,8 @@ export type StationClimatologyStore = {
   load(): Promise<void>;
   /** Forces a refetch — e.g. after the served document's cache lifetime. */
   refresh(): Promise<void>;
+  /** Aborts any in-flight request without recording a network error. */
+  stop(): void;
 };
 
 type FetchInitOption = RequestInit | (() => RequestInit | undefined);
@@ -43,41 +45,67 @@ export function createStationClimatologyStore(
   };
 
   let inFlight: Promise<void> | null = null;
-  const fetchDocument = async (): Promise<void> => {
+  let controller: AbortController | null = null;
+
+  const fetchDocument = (): Promise<void> => {
+    const requestController = new AbortController();
+    controller = requestController;
     setSnapshot({ ...snapshot, loading: true });
-    try {
-      const init =
-        typeof options.fetchInit === "function" ? options.fetchInit() : options.fetchInit;
-      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-      const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
-      const response = await fetch(url, {
-        ...init,
-        signal,
-      });
-      if (!response.ok) {
-        setSnapshot({
-          ...snapshot,
-          loading: false,
-          error: { kind: "network", status: response.status },
+    let request: Promise<void> | null = null;
+    request = (async () => {
+      try {
+        const init =
+          typeof options.fetchInit === "function" ? options.fetchInit() : options.fetchInit;
+        const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        const signals = init?.signal
+          ? [init.signal, timeout, requestController.signal]
+          : [timeout, requestController.signal];
+        const response = await fetch(url, {
+          ...init,
+          signal: AbortSignal.any(signals),
         });
-        return;
+        if (requestController.signal.aborted) return;
+        if (!response.ok) {
+          setSnapshot({
+            ...snapshot,
+            loading: false,
+            error: { kind: "network", status: response.status },
+          });
+          return;
+        }
+        const document = parseStationClimatologyJson(await response.text());
+        if (requestController.signal.aborted) return;
+        if (document == null) {
+          setSnapshot({ ...snapshot, loading: false, error: { kind: "contract" } });
+          return;
+        }
+        setSnapshot({ document, receivedAtMs: Date.now(), loading: false, error: null });
+      } catch {
+        if (!requestController.signal.aborted) {
+          setSnapshot({ ...snapshot, loading: false, error: { kind: "network" } });
+        }
+      } finally {
+        if (controller === requestController) controller = null;
+        if (inFlight === request) inFlight = null;
       }
-      const document = parseStationClimatologyJson(await response.text());
-      if (document == null) {
-        setSnapshot({ ...snapshot, loading: false, error: { kind: "contract" } });
-        return;
-      }
-      setSnapshot({ document, receivedAtMs: Date.now(), loading: false, error: null });
-    } catch {
-      setSnapshot({ ...snapshot, loading: false, error: { kind: "network" } });
-    } finally {
-      inFlight = null;
-    }
+    })();
+    return request;
   };
 
   const refresh = (): Promise<void> => {
     inFlight ??= fetchDocument();
     return inFlight;
+  };
+
+  const stop = (): void => {
+    const active = controller;
+    if (active == null) return;
+    controller = null;
+    inFlight = null;
+    active.abort();
+    if (snapshot.loading) {
+      setSnapshot({ ...snapshot, loading: false });
+    }
   };
 
   return {
@@ -88,5 +116,6 @@ export function createStationClimatologyStore(
     },
     load: () => (snapshot.document != null ? Promise.resolve() : refresh()),
     refresh,
+    stop,
   };
 }

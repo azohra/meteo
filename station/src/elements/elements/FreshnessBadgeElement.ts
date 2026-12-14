@@ -1,4 +1,4 @@
-import type { FreshnessStatus } from "../../index.js";
+import type { FreshnessStatus } from "../../derive.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { freshnessBadgeSpan } from "../lib/fragments.js";
 

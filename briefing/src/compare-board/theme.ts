@@ -1,12 +1,11 @@
-import { chartTokenVar, PALETTE, SHARED_BASE_TOKENS } from "../palette.js";
+import { chartTokenVar, PALETTE, palettePair, SHARED_BASE_TOKENS } from "../palette.js";
 
 /**
  * Default values for every `--meteo-board-*` token the board stylesheet
  * declares — the one home for which token wears which value, following
  * the platform's `meteo-<family>-*` token convention (the Meteogram's
  * `meteo-gram-*` is the sibling); values the charts share come from the
- * palette module. Keys are the token suffixes; restyle by setting the
- * custom properties, never by editing serialized output.
+ * palette module with WCAG AA light/dark pairs.
  */
 export const BOARD_TOKEN_DEFAULTS = {
   font: PALETTE.fontSans,
@@ -16,17 +15,17 @@ export const BOARD_TOKEN_DEFAULTS = {
   "text-cell": "10px",
   "text-note": "8.5px",
   "text-hour": "9px",
-  surface: PALETTE.surface,
-  lane: PALETTE.panel,
-  rule: PALETTE.rule,
-  ink: PALETTE.ink,
-  "ink-soft": PALETTE.inkSoft,
-  "ink-mute": PALETTE.inkMute,
-  window: PALETTE.usable,
-  limit: PALETTE.limit,
-  cap: PALETTE.cap,
-  rain: PALETTE.rain,
-  selection: PALETTE.temp,
+  surface: palettePair("surface"),
+  lane: palettePair("panel"),
+  rule: palettePair("rule"),
+  ink: palettePair("ink"),
+  "ink-soft": palettePair("inkSoft"),
+  "ink-mute": palettePair("inkMute"),
+  window: palettePair("usable"),
+  limit: palettePair("limit"),
+  cap: palettePair("cap"),
+  rain: palettePair("rain"),
+  selection: palettePair("temp"),
 } as const;
 
 /** Shared `--meteo-*` base token fallback per compare-board chrome token. */

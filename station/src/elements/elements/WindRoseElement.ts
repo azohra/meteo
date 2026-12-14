@@ -1,6 +1,6 @@
-import { resolveStation } from "../../index.js";
+import { resolveStation } from "../../display.js";
 import { windRoseScene, windRoseSource } from "../../scene/index.js";
-import type { HistoryPoint } from "../../index.js";
+import type { HistoryPoint } from "../../contract.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { renderScene } from "../lib/render.js";

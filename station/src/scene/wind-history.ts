@@ -22,6 +22,7 @@ import {
   gapHatchPattern,
   gapHatchRect,
   gradedMeanTrace,
+  placeableVanes,
   speedGridLines,
   stretchedChartFrame,
   nightRects,
@@ -29,11 +30,12 @@ import {
   vaneGuideLines,
   vaneTickTexts,
   windRowLabels,
-  windThresholdGuides,
+  windThresholdLabels,
+  windThresholdLines,
   windZoneRects,
 } from "./wind-plot.js";
 import { plotLine } from "./wind-plot.js";
-import { el, type SceneAttrValue, type SceneChild, type SceneNode } from "./node.js";
+import { el, keyed, type SceneAttrValue, type SceneChild, type SceneNode } from "./node.js";
 
 export const WIND_CHART_CLASS = "meteo-wind-chart";
 
@@ -107,7 +109,7 @@ export function windChartScene(input: {
   const frame = stretchedChartFrame(width, plotHeight);
   const scales = displaySpeedScales(points, frame, unit);
   const band = bandPoints(points, scales);
-  const vanes = thinVanes(points);
+  const vanes = placeableVanes(thinVanes(points), scales);
   const vaneCellList = vaneCells(
     vanes,
     frame,
@@ -169,7 +171,7 @@ export function windChartScene(input: {
         windZoneRects(boundsMps, frame, scales),
         nightRects(points, frame, scales, input.night),
         speedGridLines(frame, scales, shown),
-        windThresholdGuides(thresholds, boundsMps, unit, frame, scales, shown),
+        windThresholdLines(thresholds, boundsMps, unit, frame, scales, shown),
         vaneGuideLines(vanes, frame, scales),
         gaps.map(([startMs, endMs]) =>
           gapHatchRect(
@@ -189,19 +191,20 @@ export function windChartScene(input: {
               points: compareTrace,
             }),
         gradedMeanTrace(points, scales, boundsMps),
+        windThresholdLabels(thresholds, boundsMps, unit, frame, scales, shown),
         isCalmHistory(points) ? calmNoteText(frame, words) : null,
         windRowLabels(frame, words)[0],
-        vaneCellList.map((vane) => ({ ...vane.mark, key: String(vane.key) })),
+        vaneCellList.map((vane) => ({ ...vane.mark, key: `vm-${vane.key}` })),
         vaneCellList.flatMap((vane) =>
-          vane.label == null ? [] : [{ ...vane.label, key: String(vane.key) }],
+          vane.label == null ? [] : [{ ...vane.label, key: `vl-${vane.key}` }],
         ),
         windRowLabels(frame, words)[1],
         vaneCellList.flatMap((vane) =>
-          vane.value == null ? [] : [{ ...vane.value, key: String(vane.key) }],
+          vane.value == null ? [] : [{ ...vane.value, key: `vv-${vane.key}` }],
         ),
         vaneTickTexts(vanes, frame, scales, (timeMs) => formatTime(new Date(timeMs))),
         cursor,
-        el("rect", {
+        keyed("hit", "rect", {
           class: "meteo-hit",
           fill: "transparent",
           height: frame.height,
@@ -243,8 +246,11 @@ export function windChartScene(input: {
       return {
         readout: { strong: formatTime(new Date(active.observedAt)), span },
         cursor: [
-          plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.vaneRow + 9),
-          el("circle", {
+          {
+            ...plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.vaneRow + 9),
+            key: "cursor-line",
+          },
+          keyed("cursor-dot", "circle", {
             class: "meteo-cursor-dot",
             cx: x,
             cy: scales.yAt(active.windAvgMps),

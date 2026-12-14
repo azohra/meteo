@@ -53,6 +53,42 @@ describe("parseProduct", () => {
     expect(product.forecastTime).toBeUndefined();
     expect(product.typeOfFirstFixedSurface).toBeUndefined();
   });
+
+  it("decodes negative sign-and-magnitude fixed surface values (e.g. -10°C) and treats 0xFFFFFFFF as missing", () => {
+    const product = parseProduct(
+      new Uint8Array(
+        section4({
+          parameterCategory: 0,
+          parameterNumber: 0,
+          typeOfFirstFixedSurface: 20, // isothermal level
+          scaleFactorOfFirstFixedSurface: 0,
+          scaledValueOfFirstFixedSurface: -10,
+          typeOfSecondFixedSurface: 20,
+          scaleFactorOfSecondFixedSurface: 0,
+          scaledValueOfSecondFixedSurface: -25,
+        }),
+      ),
+    );
+    expect(product.scaledValueOfFirstFixedSurface).toBe(-10);
+    expect(product.scaledValueOfSecondFixedSurface).toBe(-25);
+
+    const missing = parseProduct(
+      new Uint8Array(
+        section4({
+          parameterCategory: 0,
+          parameterNumber: 0,
+          typeOfFirstFixedSurface: 20,
+          scaleFactorOfFirstFixedSurface: 0,
+          scaledValueOfFirstFixedSurface: 0xffffffff,
+          typeOfSecondFixedSurface: 20,
+          scaleFactorOfSecondFixedSurface: 0,
+          scaledValueOfSecondFixedSurface: 0xffffffff,
+        }),
+      ),
+    );
+    expect(missing.scaledValueOfFirstFixedSurface).toBeUndefined();
+    expect(missing.scaledValueOfSecondFixedSurface).toBeUndefined();
+  });
 });
 
 describe("parseGrid", () => {

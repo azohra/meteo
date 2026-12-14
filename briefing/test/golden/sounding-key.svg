@@ -1,48 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" id="sounding-key" viewBox="0 0 179.5 38" role="img" aria-label="Sounding key: Model's published levels." class="meteo-sounding meteo-sounding-key">
+<svg xmlns="http://www.w3.org/2000/svg" id="sounding-key" viewBox="0 0 179.5 38" width="179.5" height="38" role="img" aria-label="Sounding key: Model's published levels." class="meteo-sounding meteo-sounding-key">
 <style>
 .meteo-sounding text { font-family: var(--meteo-sounding-font, var(--meteo-font, "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif)); }
 .meteo-sounding .meteo-sounding-mono { font-family: var(--meteo-sounding-font-mono, "IBM Plex Mono", ui-monospace, monospace); }
-.meteo-sounding-frame { fill: var(--meteo-sounding-surface, var(--meteo-surface, #fffdf8)); stroke: var(--meteo-sounding-rule, var(--meteo-border, #776956)); }
-.meteo-sounding-gridline { stroke: var(--meteo-sounding-rule, var(--meteo-border, #776956)); }
-.meteo-sounding-tick { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-tick, 10.5px); }
-.meteo-sounding-unit { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-unit, 9.5px); }
-.meteo-sounding-trace-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, #2f454a)); font-size: var(--meteo-sounding-text-trace-label, 10.5px); font-weight: 600; }
-.meteo-sounding-mark-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, #2f454a)); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 600; }
-.meteo-sounding-note { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-note, 9.5px); font-style: italic; }
-.meteo-sounding-haloed-text { stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); paint-order: stroke; }
-.meteo-sounding-temp { stroke: var(--meteo-sounding-temp, #913b0c); }
-.meteo-sounding-temp-dot { fill: var(--meteo-sounding-temp, #913b0c); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-temp-band { fill: var(--meteo-sounding-temp, #913b0c); opacity: 0.14; }
-.meteo-sounding-dewpoint { stroke: var(--meteo-sounding-dewpoint, #3a7d4f); }
-.meteo-sounding-dewpoint-dot { fill: var(--meteo-sounding-dewpoint, #3a7d4f); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-dewpoint-band { fill: var(--meteo-sounding-dewpoint, #3a7d4f); opacity: 0.14; }
-.meteo-sounding-parcel { stroke: var(--meteo-sounding-parcel, #7b5ea7); }
-.meteo-sounding-parcel-dot { fill: var(--meteo-sounding-parcel, #7b5ea7); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-parcel-band { fill: var(--meteo-sounding-parcel, #7b5ea7); opacity: 0.14; }
-.meteo-sounding-mark-boundary { stroke: var(--meteo-sounding-boundary, #a46b10); }
-.meteo-sounding-mark-boundary-band { fill: var(--meteo-sounding-boundary, #a46b10); opacity: 0.14; }
-.meteo-sounding-mark-cloud-base { stroke: var(--meteo-sounding-cloud-base, #355963); }
-.meteo-sounding-mark-cloud-base-band { fill: var(--meteo-sounding-cloud-base, #355963); opacity: 0.14; }
-.meteo-sounding-mark-usable { stroke: var(--meteo-sounding-usable, #2179ad); }
-.meteo-sounding-mark-usable-band { fill: var(--meteo-sounding-usable, #2179ad); opacity: 0.14; }
-.meteo-sounding-mark-launch { stroke: var(--meteo-sounding-launch, var(--meteo-ink, #152529)); }
-.meteo-sounding-mark-launch-band { fill: var(--meteo-sounding-launch, var(--meteo-ink, #152529)); opacity: 0.14; }
-.meteo-sounding-lcl { fill: var(--meteo-sounding-lcl, #7b5ea7); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-lcl-line { stroke: var(--meteo-sounding-lcl, #7b5ea7); }
-.meteo-sounding-dry-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, #776956)); fill: none; opacity: 0.22; }
-.meteo-sounding-moist-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, #776956)); fill: none; opacity: 0.24; stroke-dasharray: 4 3; }
-.meteo-sounding-buoyancy-pos { fill: var(--meteo-sounding-buoyancy-pos, #d95f52); opacity: 0.16; }
-.meteo-sounding-buoyancy-neg { fill: var(--meteo-sounding-buoyancy-neg, #5670a6); opacity: 0.14; }
-.meteo-sounding-trigger { fill: var(--meteo-sounding-trigger, #b3402e); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-trigger-line { stroke: var(--meteo-sounding-trigger, #b3402e); fill: none; stroke-dasharray: 3 3; opacity: 0.72; }
-.meteo-sounding-trigger-label { fill: var(--meteo-sounding-trigger, #b3402e); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 700; }
-.meteo-sounding-selection-line { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, #913b0c)); }
-.meteo-sounding-selection-ring { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, #913b0c)); fill: none; }
-.meteo-sounding-barb { stroke: var(--meteo-sounding-wind, #355963); }
-.meteo-sounding-barb-fill { fill: var(--meteo-sounding-wind, #355963); stroke: var(--meteo-sounding-wind, #355963); }
-.meteo-sounding-key-label { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-key-label, 10.5px); }
-.meteo-sounding-key-band { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); opacity: 0.16; }
-.meteo-sounding-key-frame { fill: none; stroke: var(--meteo-sounding-rule, var(--meteo-border, #776956)); }
+.meteo-sounding-frame { fill: var(--meteo-sounding-surface, var(--meteo-surface, light-dark(#fffdf8, #10161d))); stroke: var(--meteo-sounding-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
+.meteo-sounding-gridline { stroke: var(--meteo-sounding-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
+.meteo-sounding-tick { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-tick, 10.5px); }
+.meteo-sounding-unit { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-unit, 9.5px); }
+.meteo-sounding-trace-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, light-dark(#2f454a, #c8d5e1))); font-size: var(--meteo-sounding-text-trace-label, 10.5px); font-weight: 600; }
+.meteo-sounding-mark-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, light-dark(#2f454a, #c8d5e1))); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 600; }
+.meteo-sounding-note { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-note, 9.5px); font-style: italic; }
+.meteo-sounding-haloed-text { stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); paint-order: stroke; }
+.meteo-sounding-temp { stroke: var(--meteo-sounding-temp, light-dark(#913b0c, #ff9b6a)); }
+.meteo-sounding-temp-dot { fill: var(--meteo-sounding-temp, light-dark(#913b0c, #ff9b6a)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-temp-band { fill: var(--meteo-sounding-temp, light-dark(#913b0c, #ff9b6a)); opacity: 0.14; }
+.meteo-sounding-dewpoint { stroke: var(--meteo-sounding-dewpoint, light-dark(#3a7d4f, #6bd48c)); }
+.meteo-sounding-dewpoint-dot { fill: var(--meteo-sounding-dewpoint, light-dark(#3a7d4f, #6bd48c)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-dewpoint-band { fill: var(--meteo-sounding-dewpoint, light-dark(#3a7d4f, #6bd48c)); opacity: 0.14; }
+.meteo-sounding-parcel { stroke: var(--meteo-sounding-parcel, light-dark(#6c4f96, #c0a3ef)); }
+.meteo-sounding-parcel-dot { fill: var(--meteo-sounding-parcel, light-dark(#6c4f96, #c0a3ef)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-parcel-band { fill: var(--meteo-sounding-parcel, light-dark(#6c4f96, #c0a3ef)); opacity: 0.14; }
+.meteo-sounding-mark-boundary { stroke: var(--meteo-sounding-boundary, light-dark(#945f0c, #e8b349)); }
+.meteo-sounding-mark-boundary-band { fill: var(--meteo-sounding-boundary, light-dark(#945f0c, #e8b349)); opacity: 0.14; }
+.meteo-sounding-mark-cloud-base { stroke: var(--meteo-sounding-cloud-base, light-dark(#355963, #8ec5d4)); }
+.meteo-sounding-mark-cloud-base-band { fill: var(--meteo-sounding-cloud-base, light-dark(#355963, #8ec5d4)); opacity: 0.14; }
+.meteo-sounding-mark-usable { stroke: var(--meteo-sounding-usable, light-dark(#1d6f9e, #66c2f5)); }
+.meteo-sounding-mark-usable-band { fill: var(--meteo-sounding-usable, light-dark(#1d6f9e, #66c2f5)); opacity: 0.14; }
+.meteo-sounding-mark-launch { stroke: var(--meteo-sounding-launch, var(--meteo-ink, light-dark(#152529, #e7edf3))); }
+.meteo-sounding-mark-launch-band { fill: var(--meteo-sounding-launch, var(--meteo-ink, light-dark(#152529, #e7edf3))); opacity: 0.14; }
+.meteo-sounding-lcl { fill: var(--meteo-sounding-lcl, light-dark(#6c4f96, #c0a3ef)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-lcl-line { stroke: var(--meteo-sounding-lcl, light-dark(#6c4f96, #c0a3ef)); }
+.meteo-sounding-dry-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, light-dark(#776956, #5a6b7a))); fill: none; opacity: 0.22; }
+.meteo-sounding-moist-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, light-dark(#776956, #5a6b7a))); fill: none; opacity: 0.24; stroke-dasharray: 4 3; }
+.meteo-sounding-buoyancy-pos { fill: var(--meteo-sounding-buoyancy-pos, light-dark(#d95f52, #f0857a)); opacity: 0.16; }
+.meteo-sounding-buoyancy-neg { fill: var(--meteo-sounding-buoyancy-neg, light-dark(#5670a6, #7c9ad4)); opacity: 0.14; }
+.meteo-sounding-trigger { fill: var(--meteo-sounding-trigger, light-dark(#b3402e, #ff7b6b)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-trigger-line { stroke: var(--meteo-sounding-trigger, light-dark(#b3402e, #ff7b6b)); fill: none; stroke-dasharray: 3 3; opacity: 0.72; }
+.meteo-sounding-trigger-label { fill: var(--meteo-sounding-trigger, light-dark(#b3402e, #ff7b6b)); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 700; }
+.meteo-sounding-selection-line { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, light-dark(#913b0c, #ff9b6a))); }
+.meteo-sounding-selection-ring { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, light-dark(#913b0c, #ff9b6a))); fill: none; }
+.meteo-sounding-barb { stroke: var(--meteo-sounding-wind, light-dark(#355963, #8ec5d4)); }
+.meteo-sounding-barb-fill { fill: var(--meteo-sounding-wind, light-dark(#355963, #8ec5d4)); stroke: var(--meteo-sounding-wind, light-dark(#355963, #8ec5d4)); }
+.meteo-sounding-key-label { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-key-label, 10.5px); }
+.meteo-sounding-key-band { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); opacity: 0.16; }
+.meteo-sounding-key-frame { fill: none; stroke: var(--meteo-sounding-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
 </style>
 <circle cx="16.75" cy="19" r="2.75" class="meteo-sounding-temp-dot" stroke-width="1"/>
 <text x="27.5" y="22.5" class="meteo-sounding-key-label">Model's published levels</text>

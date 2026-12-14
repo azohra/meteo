@@ -156,11 +156,11 @@ test.describe("the docs component gallery exhibits the custom-elements binding",
     const explicitDial = page.locator("#explicit-conditions .meteo-wind-dial");
     await expect(speed).toContainText("km/h");
     await expect(explicitDial).toContainText("km/h");
-    await page.getByRole("button", { name: "kn", exact: true }).click();
-    await expect(speed).toContainText("kn");
+    await page.getByRole("button", { name: "kt", exact: true }).click();
+    await expect(speed).toContainText("kt");
     await expect(speed).not.toContainText("km/h");
     // The provider-less instrument follows the same control.
-    await expect(explicitDial).toContainText("kn");
+    await expect(explicitDial).toContainText("kt");
     // The wire value is unchanged: the unit is display-only.
     await expect(speed).toHaveAttribute("value", /\d/);
   });

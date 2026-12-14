@@ -128,6 +128,16 @@ describe("cycle stamps", () => {
     expect(() => parseCycleStamp("2026-08-07T06:00:00Z", ["12", "00"], "GEPS")).toThrow(
       /not a GEPS cycle \(12\/00\)/,
     );
+    expect(() => parseCycleStamp("2026-02-30T00:00:00Z", ["12", "00"], "GEPS")).toThrow(
+      /not a valid calendar UTC date/,
+    );
+    expect(() => parseCycleStamp("2026-02-29T12:00:00Z", ["12", "00"], "GEPS")).toThrow(
+      /not a valid calendar UTC date/,
+    );
+    expect(parseCycleStamp("2024-02-29T12:00:00Z", ["12", "00"], "GEPS")).toEqual({
+      date: "20240229",
+      hour: "12",
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import { SPEED_UNITS } from "../../derive.js";
+import { isSpeedUnit } from "../../derive.js";
 import type { SpeedThresholds, SpeedUnit } from "../../derive.js";
 import type { FavorableDirection } from "../../instruments.js";
 
@@ -9,9 +9,7 @@ export function numberAttribute(value: string | null): number | undefined {
 }
 
 export function unitAttribute(value: string | null): SpeedUnit | undefined {
-  return value != null && (SPEED_UNITS as readonly string[]).includes(value)
-    ? (value as SpeedUnit)
-    : undefined;
+  return isSpeedUnit(value) ? value : undefined;
 }
 
 export function parseThresholdsAttribute(value: string | null): SpeedThresholds | null | undefined {
@@ -22,7 +20,7 @@ export function parseThresholdsAttribute(value: string | null): SpeedThresholds 
     if (
       typeof parsed === "object" &&
       parsed != null &&
-      (SPEED_UNITS as readonly string[]).includes((parsed as { unit?: unknown }).unit as string) &&
+      isSpeedUnit((parsed as { unit?: unknown }).unit) &&
       Array.isArray((parsed as { values?: unknown }).values) &&
       ((parsed as { values: unknown[] }).values as unknown[]).every(
         (bound) => typeof bound === "number" && Number.isFinite(bound),

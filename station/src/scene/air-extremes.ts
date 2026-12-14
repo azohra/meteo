@@ -12,12 +12,22 @@ const PRESSURE_DELTA_WINDOW_HOURS = 3;
  * additionally stays absent when its own inputs are (no coordinates, no
  * night; no carried pressure, no delta). */
 export function airExtremesScene(input: {
-  nowMs: number;
+  nowMs?: number | null | undefined;
+  servedAt?: string | null | undefined;
   station: Station | undefined;
   words: StationStrings;
 }): SceneNode | null {
-  const { nowMs, station, words } = input;
+  const { nowMs, servedAt, station, words } = input;
   if (station == null || station.status !== "ok" || station.history == null) return null;
+
+  const parsedServed = servedAt != null ? Date.parse(servedAt) : Number.NaN;
+  const parsedObserved = Date.parse(station.reading.observedAt);
+  const anchorMs =
+    nowMs != null && Number.isFinite(nowMs)
+      ? nowMs
+      : Number.isFinite(parsedServed)
+        ? parsedServed
+        : parsedObserved;
 
   const points = station.history.points;
   const tile = (key: string, label: string, value: string) =>
@@ -30,7 +40,7 @@ export function airExtremesScene(input: {
     );
 
   const tiles: SceneNode[] = [];
-  const night = lastNightLowC(points, station.latitude, station.longitude, nowMs);
+  const night = lastNightLowC(points, station.latitude, station.longitude, anchorMs);
   if (night != null) {
     tiles.push(
       tile(

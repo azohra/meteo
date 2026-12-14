@@ -9,35 +9,75 @@ const fixture = parseSiteForecast(
 );
 
 describe("parameterized usable-lift top", () => {
-  it("reproduces published values on well-behaved hours and catches updraft falloff before cloud base", () => {
+  it("never exceeds boundaryLayerTopM or cloudBaseM across pipeline-parity.json and solves the exact analytical crossing", () => {
     expect(fixture).not.toBeNull();
     const { site, hours } = fixture!;
     expect(hours).toHaveLength(15);
     let nonNull = 0;
     for (const hour of hours) {
+      const blTop = p50(hour.derived.boundaryLayerTopM);
+      const cloudBase = p50(hour.derived.cloudBaseM)!;
+      const wStar = p50(hour.derived.thermalVelocityMps)!;
       const rederived = usableLiftTopM({
         modelElevationM: site.modelElevationM,
-        boundaryLayerTopM: p50(hour.derived.boundaryLayerTopM),
-        thermalVelocityMps: p50(hour.derived.thermalVelocityMps)!,
-        cloudBaseM: p50(hour.derived.cloudBaseM)!,
+        boundaryLayerTopM: blTop,
+        thermalVelocityMps: wStar,
+        cloudBaseM: cloudBase,
         levels: hour.levels.map((level) => ({ heightM: p50(level.heightM)! })),
       });
       const published = p50(hour.derived.usableLiftTopM);
       if (published === null) {
         expect(rederived, hour.validAt).toBeNull();
-      } else if (hour.validAt === "2026-08-08T21:00:00Z") {
-        // Legacy fixture exited early on level.heightM >= cloudBaseM (4407.8 >= 4173.5)
-        // before noticing the core updraft fell below 1.0 m/s at 4045.86 m.
-        expect(rederived!).toBeCloseTo(4045.8630023845326, 6);
-        expect(rederived!).toBeLessThan(p50(hour.derived.cloudBaseM)!);
-        nonNull += 1;
       } else {
         expect(rederived, hour.validAt).not.toBeNull();
-        expect(rederived!, hour.validAt).toBeCloseTo(published, 9);
+        expect(rederived!, hour.validAt).toBeLessThanOrEqual(blTop!);
+        expect(rederived!, hour.validAt).toBeLessThanOrEqual(cloudBase);
+        expect(rederived!, hour.validAt).toBeGreaterThan(site.modelElevationM);
+        if (hour.validAt === "2026-08-08T16:00:00Z") {
+          // Exact analytical crossing below BL top for marginal w* = 1.06 m/s (no coarse-grid lag).
+          expect(rederived!).toBeCloseTo(1497.0838, 3);
+          expect(rederived!).toBeLessThan(blTop!);
+        } else {
+          // Strong afternoon thermals (0.8 * w* >= 1.0 m/s) cap cleanly at min(cloudBaseM, boundaryLayerTopM).
+          expect(rederived!, hour.validAt).toBeCloseTo(Math.min(cloudBase, blTop!), 6);
+        }
         nonNull += 1;
       }
     }
     expect(nonNull).toBe(10);
+  });
+
+  it("never exceeds boundaryLayerTopM and is invariant to coarse pressure-level discretization", () => {
+    const baseInputs = {
+      modelElevationM: 1200,
+      boundaryLayerTopM: 1700, // shallow 500 m mountain BL
+      thermalVelocityMps: 0.9, // core peaks ~1.83 m/s, BL top = 0.72 m/s < 1.0 m/s
+      cloudBaseM: 3500,
+    };
+    const noLevels = usableLiftTopM({ ...baseInputs, levels: [] });
+    const coarseLevels = usableLiftTopM({
+      ...baseInputs,
+      levels: [{ heightM: 1500 }, { heightM: 3000 }],
+    });
+    const denseLevels = usableLiftTopM({
+      ...baseInputs,
+      levels: Array.from({ length: 20 }, (_, i) => ({ heightM: 1225 + i * 25 })),
+    });
+    expect(noLevels).not.toBeNull();
+    expect(coarseLevels).toBe(noLevels);
+    expect(denseLevels).toBe(noLevels);
+    expect(noLevels!).toBeGreaterThan(1200 + 0.3125 * 500);
+    expect(noLevels!).toBeLessThan(1700);
+
+    // Even with very strong W* = 4 m/s and high cloud base, usableLiftTopM never exceeds boundaryLayerTopM.
+    const strong = usableLiftTopM({
+      modelElevationM: 1200,
+      boundaryLayerTopM: 2400,
+      thermalVelocityMps: 4.0,
+      cloudBaseM: 5000,
+      levels: [{ heightM: 1500 }, { heightM: 4500 }],
+    });
+    expect(strong).toBe(2400);
   });
 
   it("caps at cloudBaseM when the updraft core still beats sink rate at cloud base", () => {

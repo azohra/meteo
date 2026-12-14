@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createStationStore } from "../../client/index.js";
 import type { PollError } from "../../client/index.js";
-import type { Station, StationFeed } from "../../index.js";
+import type { Station, StationFeed } from "../../contract.js";
 
 export function useStation(
   url: string,
@@ -27,9 +27,11 @@ export function useStation(
   const { pollSeconds, currentPollSeconds, enabled = true, fetchInit, initialData } = options;
   const live = options.live === true;
   const fetchInitRef = useRef(fetchInit);
-  fetchInitRef.current = fetchInit;
-  const initialRef = useRef(initialData);
-  const mountUrlRef = useRef(url);
+  const [mountSeed] = useState(() => ({ url, initialData }));
+
+  useEffect(() => {
+    fetchInitRef.current = fetchInit;
+  });
 
   const store = useMemo(
     () =>
@@ -37,12 +39,12 @@ export function useStation(
         ...(pollSeconds != null ? { pollSeconds } : {}),
         ...(currentPollSeconds != null ? { currentPollSeconds } : {}),
         fetchInit: () => fetchInitRef.current,
-        ...(url === mountUrlRef.current && initialRef.current != null
-          ? { initialData: initialRef.current }
+        ...(url === mountSeed.url && mountSeed.initialData != null
+          ? { initialData: mountSeed.initialData }
           : {}),
         live,
       }),
-    [url, stationId, pollSeconds, currentPollSeconds, live],
+    [url, stationId, pollSeconds, currentPollSeconds, live, mountSeed],
   );
   useEffect(() => {
     if (!enabled) return;
@@ -50,11 +52,12 @@ export function useStation(
     return () => store.stop();
   }, [store, enabled]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const refresh = useCallback(() => store.refresh(), [store]);
   return {
     feed: snapshot.feed,
     station: snapshot.station,
     receivedAtMs: snapshot.receivedAtMs,
     error: snapshot.error,
-    refresh: () => store.refresh(),
+    refresh,
   };
 }

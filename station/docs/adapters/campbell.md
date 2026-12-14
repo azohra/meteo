@@ -50,13 +50,13 @@ export const summit: StationConfigInput = {
 
 ## Capabilities
 
-`{ gustLull: true, temperature: true, conditions: false, history: true }`
+`{ gustLull: true, temperature: fields?.history?.temperature !== null, conditions: false, history: true }`
 (`live`, `battery`, and `recentSummaries` are undeclared and read as `false`
 per [evolution rules](/docs/station/wire-contract/#evolution-rules)).
 
-The pinned table schemas provide wind, temperature, and wind chill without a
-barometer, so `conditions` stays `false`
-([the rulebook](/docs/station/adapters/#the-rulebook)).
+The pinned table schemas provide wind, temperature (unless opted out with
+`fields.history.temperature: null`), and wind chill without a barometer, so
+`conditions` stays `false` ([the rulebook](/docs/station/adapters/#the-rulebook)).
 `samplingWindowSeconds` equals `currentIntervalSeconds`, and
 `recommendedPollSeconds` is `max(currentIntervalSeconds,
 currentCacheTtlSeconds)`. See
@@ -85,9 +85,14 @@ history table.
   custom logger program while preserving strict contract validation. Any
   unexpected change in column name, process, type, or units throws so a
   reprogrammed logger degrades to `unavailable` rather than misreading columns.
-- **Header checks:** Every response's `station_name` (after the colon in
-  `source`), `table_name`, and record interval must match config, and `more`
-  must be `false`.
+- **Header checks and pagination:** Every response's `station_name` (after the
+  colon in `source`), `table_name`, and record interval must match config, and
+  `more` must be a boolean. When a history backfill returns `more: true`, the
+  adapter follows up with `mode=since-record` (or `since-time` when record
+  numbers are absent) to fetch subsequent pages.
+- **CRBasic `NAN` scans:** A `"NAN"` or `null` cell in temperature, wind chill,
+  gust, lull, or direction becomes `null` instead of discarding the table;
+  history rows whose average wind speed is `"NAN"` are skipped cleanly.
 - **DST disambiguation:** Naive local timestamps convert through `timeZone`.
   Across a fall-back hour, history points pick the instant strictly after the
   preceding point and the current reading picks the candidate nearest `now`;

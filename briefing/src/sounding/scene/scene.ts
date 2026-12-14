@@ -14,7 +14,7 @@ import {
   resolveDisplayUnits,
   temperatureUnitLabel,
 } from "../../units.js";
-import { windBarbParts, windBarbPaths } from "../../scene/barbs.js";
+import { BARB_GLYPH_HEIGHT, windBarbParts, windBarbPaths } from "../../scene/barbs.js";
 import { interpolateVertical, type FieldNode } from "../../scene/field.js";
 import { short } from "../../scene/path.js";
 import { bandOf, resolveHour, type Band, type ResolvedHour } from "../../scene/resolve.js";
@@ -25,7 +25,7 @@ import {
   yForAltitude,
 } from "../../scene/altitude-axis.js";
 import { resolveSoundingSelection } from "./hit-test.js";
-import { solveLabelRows, solveTriggerLabel, solveVerticalLabels, type LabelBox } from "./labels.js";
+import { solveTriggerLabel, solveVerticalLabels, type LabelBox } from "./labels.js";
 import {
   DEFAULT_SOUNDING_OVERLAYS,
   type SoundingAdiabatCurve,
@@ -48,24 +48,28 @@ const DEFAULT_HEIGHT = 560;
 const MARGIN_LEFT = 48;
 const PRESSURE_GUTTER = 34;
 const BARB_GUTTER = 46;
-const MARGIN_TOP = 20;
+const MARGIN_TOP_BASE = 20;
 const AXIS_ROW = 34;
 const NOTE_ROW = 16;
 const TEMPERATURE_PAD_C = 2;
 
-/* Trace identity labels: a colored line-chip, then the word in ink. */
+/* Inline trace legend: a colored line-chip and word in ink, laid out cleanly
+   in a dedicated header row above the plot so labels never cut across curves
+   or the launch line. */
 const TRACE_CHIP_W = 12;
 const TRACE_CHIP_GAP = 4;
 const TRACE_LABEL_CHAR_PX = 6.1;
-const TRACE_LABEL_ROW_H = 13;
+const TRACE_LABEL_ROW_H = 14;
 const TRACE_LABEL_BASE_OFFSET = 8;
+const TRACE_LEGEND_GAP_PX = 14;
 
 /* Mark labels: stacked apart when marks coincide, leader tick when nudged. */
-const MARK_LABEL_MIN_GAP = 12;
+const MARK_LABEL_MIN_GAP = 14;
 const MARK_LABEL_EDGE_PAD = 6;
 const MARK_LEADER_EDGE_PAD = 2.5;
 const MARK_LABEL_CHAR_PX = 6.0;
 const TRIGGER_LABEL_CHAR_PX = 6.4;
+const DEFAULT_SOUNDING_BARB_MIN_GAP_PX = 20;
 
 interface TraceBands {
   temperature: Band;
@@ -426,10 +430,57 @@ export function buildSoundingScene(
   const width = options.widthPx ?? DEFAULT_WIDTH;
   const height = options.heightPx ?? DEFAULT_HEIGHT;
   const plotLeft = MARGIN_LEFT;
-  const plotTop = MARGIN_TOP;
   const plotWidth = Math.max(40, width - MARGIN_LEFT - PRESSURE_GUTTER - BARB_GUTTER);
-  const plotHeight = Math.max(40, height - MARGIN_TOP - AXIS_ROW - NOTE_ROW);
   const barbX = plotLeft + plotWidth + PRESSURE_GUTTER + BARB_GUTTER / 2;
+
+  // Lay out the inline trace legend cleanly above the plot frame (wrapping to 2 rows
+  // on narrow widths) so trace names never cut across the curves or launch line.
+  const activeTraceEntries: Array<{ key: SoundingTrace["key"]; text: string; widthPx: number }> =
+    [];
+  if (overlays.temperature) {
+    activeTraceEntries.push({
+      key: "temperature",
+      text: "Temperature",
+      widthPx:
+        TRACE_CHIP_W + TRACE_CHIP_GAP + Math.ceil("Temperature".length * TRACE_LABEL_CHAR_PX),
+    });
+  }
+  if (overlays.dewPoint) {
+    activeTraceEntries.push({
+      key: "dewPoint",
+      text: "Dew point",
+      widthPx: TRACE_CHIP_W + TRACE_CHIP_GAP + Math.ceil("Dew point".length * TRACE_LABEL_CHAR_PX),
+    });
+  }
+  if (overlays.parcel && ascent !== null) {
+    activeTraceEntries.push({
+      key: "parcel",
+      text: "Parcel",
+      widthPx: TRACE_CHIP_W + TRACE_CHIP_GAP + Math.ceil("Parcel".length * TRACE_LABEL_CHAR_PX),
+    });
+  }
+  const legendRows: Array<Array<{ key: SoundingTrace["key"]; x: number; widthPx: number }>> = [];
+  {
+    let currentRow: Array<{ key: SoundingTrace["key"]; x: number; widthPx: number }> = [];
+    let cursor = plotLeft;
+    const legendMaxX = plotLeft + plotWidth;
+    for (const entry of activeTraceEntries) {
+      if (currentRow.length > 0 && cursor + entry.widthPx > legendMaxX) {
+        legendRows.push(currentRow);
+        currentRow = [];
+        cursor = plotLeft;
+      }
+      currentRow.push({ key: entry.key, x: cursor, widthPx: entry.widthPx });
+      cursor += entry.widthPx + TRACE_LEGEND_GAP_PX;
+    }
+    if (currentRow.length > 0) legendRows.push(currentRow);
+  }
+  const plotTop =
+    legendRows.length > 0
+      ? MARGIN_TOP_BASE + 4 + legendRows.length * TRACE_LABEL_ROW_H
+      : MARGIN_TOP_BASE;
+  const plotHeight = Math.max(40, height - plotTop - AXIS_ROW - NOTE_ROW);
+  const surfaceWindY = plotTop + plotHeight - BARB_GLYPH_HEIGHT / 2;
 
   const altitudeScale = { plotTop, plotHeight, floorM, topM };
   const y = (altitudeM: number) => yForAltitude(altitudeScale, altitudeM);
@@ -536,52 +587,23 @@ export function buildSoundingScene(
     if (trace) traces.push(trace);
   }
 
-  // Identity labels sit at the surface end, where the traces separate
-  // widest: each wants the spot just beside its own trace at the base
-  // row's height, and the row solver climbs a colliding label one row up —
-  // the parcel starts on the temperature trace, so those two always stack.
+  // Place the inline trace legend in the reserved top header above plotTop so
+  // trace labels never cross the environment curves, parcel curve, or launch line.
   {
-    const plotBottom = plotTop + plotHeight;
-    const minX = plotLeft + 4;
-    const maxX = plotLeft + plotWidth - 4;
-    // The trace's x where the base row sits, interpolated on its own
-    // straight segments, so the label hugs the line rather than the
-    // surface dot when the trace kinks off the surface.
-    const traceXAtY = (samples: ReadonlyArray<SoundingTraceSample>, yPx: number): number => {
-      for (let index = 0; index + 1 < samples.length; index += 1) {
-        const below = samples[index];
-        const above = samples[index + 1];
-        if (yPx <= below.y && yPx >= above.y) {
-          const t = below.y === above.y ? 0 : (below.y - yPx) / (below.y - above.y);
-          return below.x + t * (above.x - below.x);
-        }
+    legendRows.forEach((row, rowIndex) => {
+      const labelY = 14 + rowIndex * TRACE_LABEL_ROW_H;
+      for (const item of row) {
+        const trace = traces.find((entry) => entry.key === item.key);
+        if (trace === undefined) continue;
+        trace.label = {
+          x: item.x + TRACE_CHIP_W + TRACE_CHIP_GAP,
+          y: labelY,
+          text: trace.label.text,
+          anchor: "start",
+          chip: { x1: item.x, x2: item.x + TRACE_CHIP_W, y: labelY - 3.5 },
+        };
       }
-      return yPx > samples[0].y ? samples[0].x : samples[samples.length - 1].x;
-    };
-    const chipRowY = plotBottom - TRACE_LABEL_BASE_OFFSET - 3.5;
-    const placements = solveLabelRows(
-      traces.map((trace) => {
-        const widthPx =
-          TRACE_CHIP_W + TRACE_CHIP_GAP + Math.ceil(trace.label.text.length * TRACE_LABEL_CHAR_PX);
-        // Just right of the trace; the solver's clamp slides an edge label
-        // back into the lane and its rows keep any resulting collisions
-        // stacked instead of overprinted.
-        return { id: trace.key, naturalX: traceXAtY(trace.samples, chipRowY) + 8, widthPx };
-      }),
-      { minX, maxX, gapPx: 10 },
-    );
-    for (const placement of placements) {
-      const trace = traces.find((entry) => entry.key === placement.id);
-      if (trace === undefined) continue;
-      const labelY = plotBottom - TRACE_LABEL_BASE_OFFSET - placement.row * TRACE_LABEL_ROW_H;
-      trace.label = {
-        x: placement.x + TRACE_CHIP_W + TRACE_CHIP_GAP,
-        y: labelY,
-        text: trace.label.text,
-        anchor: "start",
-        chip: { x1: placement.x, x2: placement.x + TRACE_CHIP_W, y: labelY - 3.5 },
-      };
-    }
+    });
   }
 
   const lcl =
@@ -645,7 +667,7 @@ export function buildSoundingScene(
     );
   }
   if (overlays.launch) {
-    markOf("launch", "meteo-sounding-mark-launch", "launch", "2 4", launchElevationM, null);
+    markOf("launch", "meteo-sounding-mark-launch", "Launch", "2 4", launchElevationM, null);
   }
 
   const temperatureNodes: FieldNode[] = [
@@ -658,19 +680,21 @@ export function buildSoundingScene(
   ];
 
   // Mark and LCL labels: each anchors on the half of the plot farthest
-  // from the traces at its altitude, and within each side the vertical
-  // solver stacks coincident labels apart, leaving a leader tick back to
-  // the true height when a label had to move.
+  // from the traces at its altitude; within each side the vertical solver
+  // stacks coincident labels apart, and cross-side horizontal overlaps on
+  // narrow viewports resolve into a unified collision-free stack.
   const markLabels: SoundingMarkLabel[] = [];
   {
     const plotBottom = plotTop + plotHeight;
     const plotRight = plotLeft + plotWidth;
+    const labelBottomY = triggerData !== null ? plotBottom - 20 : plotBottom - 6;
     const entries: Array<{
       key: SoundingMarkLabel["key"];
       className: string;
       text: string;
       lineY: number;
       altitudeM: number;
+      widthPx: number;
     }> = [
       ...marks.map((mark) => ({
         key: mark.key as SoundingMarkLabel["key"],
@@ -678,6 +702,7 @@ export function buildSoundingScene(
         text: mark.label,
         lineY: mark.y,
         altitudeM: mark.altitudeM,
+        widthPx: Math.ceil(mark.label.length * MARK_LABEL_CHAR_PX),
       })),
       ...(lcl !== null
         ? [
@@ -689,6 +714,7 @@ export function buildSoundingScene(
               text: lcl.label,
               lineY: lcl.y,
               altitudeM: lcl.altitudeM,
+              widthPx: Math.ceil(lcl.label.length * MARK_LABEL_CHAR_PX),
             },
           ]
         : []),
@@ -703,48 +729,94 @@ export function buildSoundingScene(
       const rightFree = plotRight - Math.max(...xs);
       return rightFree > leftFree ? "right" : "left";
     };
-    for (const side of ["left", "right"] as const) {
-      const group = entries.filter((entry) => sideOf(entry.altitudeM) === side);
-      if (group.length === 0) continue;
-      const placements = solveVerticalLabels(
-        // The natural baseline hangs just above the mark's own line.
-        group.map((entry) => ({ id: entry.key, trueY: entry.lineY - 4 })),
-        { minGapPx: MARK_LABEL_MIN_GAP, topY: plotTop + 12, bottomY: plotBottom - 6 },
-      );
-      for (const placement of placements) {
-        const entry = group.find((candidate) => candidate.key === placement.id);
-        if (entry === undefined) continue;
-        markLabels.push({
-          key: entry.key,
-          className: entry.className,
-          text: entry.text,
-          x: side === "left" ? plotLeft + MARK_LABEL_EDGE_PAD : plotRight - MARK_LABEL_EDGE_PAD,
-          y: placement.y,
-          anchor: side === "left" ? "start" : "end",
-          trueY: entry.lineY,
-          leader: placement.leader
-            ? {
-                x:
-                  side === "left"
-                    ? plotLeft + MARK_LEADER_EDGE_PAD
-                    : plotRight - MARK_LEADER_EDGE_PAD,
-                y1: entry.lineY,
-                y2: placement.y - 3.5,
-              }
-            : null,
-        });
+
+    const assignedSide = new Map<SoundingMarkLabel["key"], "left" | "right">();
+    for (const entry of entries) {
+      assignedSide.set(entry.key, sideOf(entry.altitudeM));
+    }
+
+    const solveSides = (): SoundingMarkLabel[] => {
+      const built: SoundingMarkLabel[] = [];
+      for (const side of ["left", "right"] as const) {
+        const group = entries.filter((entry) => assignedSide.get(entry.key) === side);
+        if (group.length === 0) continue;
+        const placements = solveVerticalLabels(
+          group.map((entry) => ({ id: entry.key, trueY: entry.lineY - 4 })),
+          { minGapPx: MARK_LABEL_MIN_GAP, topY: plotTop + 12, bottomY: labelBottomY },
+        );
+        for (const placement of placements) {
+          const entry = group.find((candidate) => candidate.key === placement.id);
+          if (entry === undefined) continue;
+          built.push({
+            key: entry.key,
+            className: entry.className,
+            text: entry.text,
+            x: side === "left" ? plotLeft + MARK_LABEL_EDGE_PAD : plotRight - MARK_LABEL_EDGE_PAD,
+            y: placement.y,
+            anchor: side === "left" ? "start" : "end",
+            trueY: entry.lineY,
+            leader: placement.leader
+              ? {
+                  x:
+                    side === "left"
+                      ? plotLeft + MARK_LEADER_EDGE_PAD
+                      : plotRight - MARK_LEADER_EDGE_PAD,
+                  y1: entry.lineY,
+                  y2: placement.y - 3.5,
+                }
+              : null,
+          });
+        }
+      }
+      return built;
+    };
+
+    let solved = solveSides();
+    // Detect cross-side horizontal+vertical collisions (common on narrow plots when
+    // LCL, cloud base, and usable lift sit close in altitude on opposite sides) and
+    // collapse colliding peers onto the wider side so vertical stacking clears them.
+    const markBox = (ml: SoundingMarkLabel): LabelBox => {
+      const w = Math.ceil(ml.text.length * MARK_LABEL_CHAR_PX);
+      return {
+        x1: ml.anchor === "start" ? ml.x : ml.x - w,
+        x2: ml.anchor === "start" ? ml.x + w : ml.x,
+        y1: ml.y - 10,
+        y2: ml.y + 3,
+      };
+    };
+    let movedAny = false;
+    const lefts = solved.filter((m) => m.anchor === "start");
+    const rights = solved.filter((m) => m.anchor === "end");
+    for (const l of lefts) {
+      const lb = markBox(l);
+      for (const r of rights) {
+        const rb = markBox(r);
+        if (lb.x1 < rb.x2 + 6 && lb.x2 + 6 > rb.x1 && lb.y1 < rb.y2 + 2 && lb.y2 + 2 > rb.y1) {
+          assignedSide.set(r.key, "left");
+          movedAny = true;
+        }
       }
     }
+    if (movedAny) solved = solveSides();
+    markLabels.push(...solved);
   }
 
   const barbs: SoundingBarb[] = [];
   if (overlays.wind) {
-    const place = (altitudeM: number, speedMps: number, directionDeg: number, surface: boolean) => {
+    const barbMinGap = options.barbMinGapPx ?? DEFAULT_SOUNDING_BARB_MIN_GAP_PX;
+    const topBarbMinY = Math.min(surfaceWindY, plotTop + BARB_GLYPH_HEIGHT);
+    const place = (
+      barbY: number,
+      altitudeM: number,
+      speedMps: number,
+      directionDeg: number,
+      surface: boolean,
+    ) => {
       const speedKmh = msToKmh(speedMps);
       const barbSpeed = convertSpeed(speedMps, units.speed);
       const paths = windBarbPaths(barbSpeed);
       barbs.push({
-        y: y(altitudeM),
+        y: barbY,
         altitudeM,
         directionDeg,
         speedKmh,
@@ -754,10 +826,20 @@ export function buildSoundingScene(
         surface,
       });
     };
-    place(floorM, hour.surface.windSpeedMps, hour.surface.windDirectionDeg, true);
-    for (const level of levels) {
-      place(level.heightM, level.windSpeedMps, level.windDirectionDeg, false);
-    }
+    place(surfaceWindY, floorM, hour.surface.windSpeedMps, hour.surface.windDirectionDeg, true);
+    const topIndex = levels.length - 1;
+    const rawTopY = topIndex >= 0 ? Math.max(topBarbMinY, y(levels[topIndex].heightM)) : null;
+    const keepTop = rawTopY !== null && surfaceWindY - rawTopY >= barbMinGap;
+    let lastY = surfaceWindY;
+    levels.forEach((level, levelIndex) => {
+      const isTop = levelIndex === topIndex;
+      const levelY = isTop && rawTopY !== null ? rawTopY : y(level.heightM);
+      if (levelY < topBarbMinY) return;
+      if (lastY - levelY < barbMinGap) return;
+      if (!isTop && keepTop && rawTopY !== null && levelY - rawTopY < barbMinGap) return;
+      place(levelY, level.heightM, level.windSpeedMps, level.windDirectionDeg, false);
+      lastY = levelY;
+    });
   }
 
   const altitudeTicks: SoundingAltitudeTick[] = altitudeAxisTicks(floorM, topM, y);
@@ -884,6 +966,7 @@ export function buildSoundingScene(
       temperatureMinC,
       temperatureMaxC,
       barbX,
+      surfaceWindY,
     },
     axes: { altitude: altitudeTicks, pressureAltitude, temperature: temperatureTicks },
     adiabats,

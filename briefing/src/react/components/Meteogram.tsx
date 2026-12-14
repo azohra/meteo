@@ -19,7 +19,6 @@ import type {
 import type { ObservedStationSeries } from "../../observations.js";
 import {
   activeSelection,
-  activeValidAt,
   clearPin,
   createMeteogramSelectionState,
   pointerLeave,
@@ -47,6 +46,13 @@ import {
   type OverlayName,
 } from "../../scene/index.js";
 import {
+  BRIEFING_STRINGS,
+  briefingEmptyMessage,
+  briefingEmptyRole,
+  meteogramStageAriaLabel,
+} from "../../strings.js";
+import {
+  compassDirection,
   formatAltitude,
   formatSpeed,
   formatTemperature,
@@ -56,8 +62,8 @@ import {
   type ResolvedDisplayUnits,
   type SpeedUnit,
 } from "../../units.js";
-import { useBriefingContext } from "../BriefingProvider.js";
-import { compassDirection, formatLocalTime } from "../lib/format.js";
+import { useBriefingDataContext, useBriefingSelectionContext } from "../BriefingContext.js";
+import { formatLocalTime } from "../lib/format.js";
 import { MeteogramSvg } from "../lib/svg-views.js";
 import { useMeasuredWidth } from "../lib/use-measured-width.js";
 import { MeteogramKey } from "./MeteogramKey.js";
@@ -123,42 +129,94 @@ const TOGGLEABLE_OVERLAYS: ReadonlyArray<{ key: OverlayName; label: string }> = 
 ];
 
 export function Meteogram(props: MeteogramProps) {
-  const ctx = useBriefingContext();
-  const profile = props.profile !== undefined ? props.profile : (ctx?.profile ?? null);
-  const timeZone = props.timeZone ?? ctx?.timeZone ?? profile?.site.timeZone ?? "UTC";
-  const dateKey = props.dateKey !== undefined ? props.dateKey : (ctx?.selectedDay ?? null);
-  const launch = props.launch !== undefined ? props.launch : (ctx?.launch ?? null);
-  const launchWindows = props.launchWindows ?? ctx?.launchWindows;
-  const smoke = props.smoke !== undefined ? props.smoke : (ctx?.smoke ?? null);
+  const dataCtx = useBriefingDataContext();
+  const selectionCtx = useBriefingSelectionContext();
+  const profile = props.profile !== undefined ? props.profile : (dataCtx?.profile ?? null);
+  const timeZone = props.timeZone ?? dataCtx?.timeZone ?? profile?.site.timeZone ?? "UTC";
+  const dateKey = props.dateKey !== undefined ? props.dateKey : (dataCtx?.selectedDay ?? null);
+  const launch = props.launch !== undefined ? props.launch : (dataCtx?.launch ?? null);
+  const launchWindows = props.launchWindows ?? dataCtx?.launchWindows;
+  const smoke = props.smoke !== undefined ? props.smoke : (dataCtx?.smoke ?? null);
   const observations =
-    props.observations !== undefined ? props.observations : (ctx?.observations ?? null);
+    props.observations !== undefined ? props.observations : (dataCtx?.observations ?? null);
   const aotObservations =
-    props.aotObservations !== undefined ? props.aotObservations : (ctx?.aotObservations ?? null);
+    props.aotObservations !== undefined
+      ? props.aotObservations
+      : (dataCtx?.aotObservations ?? null);
   const stationObservations =
     props.stationObservations !== undefined
       ? props.stationObservations
-      : (ctx?.stationObservations ?? null);
+      : (dataCtx?.stationObservations ?? null);
 
-  const [localUnits, setLocalUnits] = useState<ResolvedDisplayUnits>(() =>
-    resolveDisplayUnits(props.units),
-  );
+  const hasUnitsProp = props.units !== undefined;
+  const isControlledUnits = hasUnitsProp && props.onUnitsChange !== undefined;
+  const propSpeed = props.units?.speed;
+  const propAltitude = props.units?.altitude;
+  const propTemperature = props.units?.temperature;
+  const propPressure = props.units?.pressure;
+  const propUnitsKey = `${propSpeed ?? ""}|${propAltitude ?? ""}|${propTemperature ?? ""}|${propPressure ?? ""}`;
+
+  const [localUnits, setLocalUnits] = useState<DisplayUnits>({});
+  const [trackedPropUnitsKey, setTrackedPropUnitsKey] = useState(propUnitsKey);
+  if (propUnitsKey !== trackedPropUnitsKey) {
+    setTrackedPropUnitsKey(propUnitsKey);
+    if (Object.keys(localUnits).length > 0) {
+      setLocalUnits({});
+    }
+  }
+
+  const ctxUnits = dataCtx?.units;
   const resolvedUnits: ResolvedDisplayUnits = useMemo(() => {
-    if (props.units) return resolveDisplayUnits(props.units, ctx?.units);
-    if (ctx) return ctx.units;
-    return localUnits;
-  }, [props.units, ctx, localUnits]);
+    if (isControlledUnits) {
+      return resolveDisplayUnits(
+        {
+          speed: propSpeed,
+          altitude: propAltitude,
+          temperature: propTemperature,
+          pressure: propPressure,
+        },
+        ctxUnits,
+      );
+    }
+    if (hasUnitsProp) {
+      return resolveDisplayUnits(
+        {
+          speed: localUnits.speed ?? propSpeed,
+          altitude: localUnits.altitude ?? propAltitude,
+          temperature: localUnits.temperature ?? propTemperature,
+          pressure: localUnits.pressure ?? propPressure,
+        },
+        ctxUnits,
+      );
+    }
+    if (ctxUnits) return ctxUnits;
+    return resolveDisplayUnits(localUnits);
+  }, [
+    isControlledUnits,
+    hasUnitsProp,
+    propSpeed,
+    propAltitude,
+    propTemperature,
+    propPressure,
+    ctxUnits,
+    localUnits,
+  ]);
 
   const updateUnits = useCallback(
     (patch: DisplayUnits) => {
       const updated = resolveDisplayUnits(patch, resolvedUnits);
-      if (ctx && !props.units) {
-        ctx.setUnits(updated);
+      if (isControlledUnits) {
+        props.onUnitsChange?.(updated);
+        return;
+      }
+      if (dataCtx && !hasUnitsProp) {
+        dataCtx.setUnits(updated);
       } else {
-        setLocalUnits(updated);
+        setLocalUnits((prev) => ({ ...prev, ...patch }));
       }
       props.onUnitsChange?.(updated);
     },
-    [ctx, props.units, props.onUnitsChange, resolvedUnits],
+    [dataCtx, hasUnitsProp, isControlledUnits, props.onUnitsChange, resolvedUnits],
   );
 
   const [overlayToggles, setOverlayToggles] = useState<Partial<Record<OverlayName, boolean>>>({});
@@ -251,35 +309,47 @@ export function Meteogram(props: MeteogramProps) {
     props.stripLabels,
   ]);
 
+  const inboundValidAt = selectionCtx?.selectedValidAt ?? null;
   const [selState, setSelState] = useState<MeteogramSelectionState>(() =>
-    createMeteogramSelectionState({ validAt: ctx?.selectedValidAt ?? null }),
+    createMeteogramSelectionState({ validAt: inboundValidAt }),
   );
   const selStateRef = useRef<MeteogramSelectionState>(selState);
   const prevDateKeyRef = useRef<string | null>(dateKey);
+  const prevInboundValidAtRef = useRef<string | null | undefined>(selectionCtx?.selectedValidAt);
 
   // Reset local selection when switching days so stale pins do not carry onto another day.
   useEffect(() => {
     if (prevDateKeyRef.current !== null && dateKey !== prevDateKeyRef.current) {
-      const reset = createMeteogramSelectionState({ validAt: ctx?.selectedValidAt ?? null });
+      const reset = createMeteogramSelectionState({ validAt: inboundValidAt });
       selStateRef.current = reset;
       setSelState(reset);
     }
     prevDateKeyRef.current = dateKey;
-  }, [dateKey, ctx?.selectedValidAt]);
+  }, [dateKey, inboundValidAt]);
 
-  // Sync inbound validAt changes from provider (e.g. external control)
+  // Sync inbound validAt changes from provider (including explicit clears to null).
   useEffect(() => {
-    if (!baseScene || !ctx?.selectedValidAt) return;
+    const prevInbound = prevInboundValidAtRef.current;
+    prevInboundValidAtRef.current = selectionCtx?.selectedValidAt;
+    if (!baseScene || !selectionCtx) return;
     const prev = selStateRef.current;
-    if (prev.validAt === ctx.selectedValidAt) return;
-    const next = selectValidAtState(prev, baseScene, ctx.selectedValidAt);
+    if (inboundValidAt === null) {
+      if (prevInbound != null && (prev.pin !== null || prev.validAt !== null)) {
+        const cleared: MeteogramSelectionState = { hover: prev.hover, pin: null, validAt: null };
+        selStateRef.current = cleared;
+        setSelState(cleared);
+      }
+      return;
+    }
+    if (prev.validAt === inboundValidAt) return;
+    const next = selectValidAtState(prev, baseScene, inboundValidAt);
     if (next !== prev) {
       selStateRef.current = next;
       setSelState(next);
     }
-  }, [baseScene, ctx?.selectedValidAt]);
+  }, [baseScene, selectionCtx, inboundValidAt]);
 
-  // Reconcile pin across day/model changes
+  // Reconcile pin across day/model changes.
   useEffect(() => {
     if (!baseScene) return;
     const prev = selStateRef.current;
@@ -306,14 +376,24 @@ export function Meteogram(props: MeteogramProps) {
     );
   }, [baseScene, resolvedSel, activeSel]);
 
+  const syncContextValidAt = useCallback(
+    (next: MeteogramSelectionState) => {
+      if (!baseScene || !selectionCtx) return;
+      const sel = activeSelection(next);
+      const nextValidAt = sel ? (baseScene.hourValidAts[sel.hourIndex] ?? null) : null;
+      if (selectionCtx.selectedValidAt !== nextValidAt) {
+        selectionCtx.selectValidAt(nextValidAt);
+      }
+    },
+    [baseScene, selectionCtx],
+  );
+
   const notifySelection = useCallback(
     (next: MeteogramSelectionState, pinned: boolean) => {
       if (!baseScene) return;
+      syncContextValidAt(next);
       const sel = activeSelection(next);
-      const validAt = activeValidAt(next, baseScene);
-      if (validAt && ctx && ctx.selectedValidAt !== validAt) {
-        ctx.selectValidAt(validAt);
-      }
+      const validAt = sel ? (baseScene.hourValidAts[sel.hourIndex] ?? null) : null;
       if (validAt && props.onSelect && sel) {
         const altM = sel.altitudeM ?? baseScene.scales.floorM;
         const reading = cursorReading(
@@ -330,7 +410,7 @@ export function Meteogram(props: MeteogramProps) {
         });
       }
     },
-    [baseScene, ctx, props.onSelect],
+    [baseScene, syncContextValidAt, props.onSelect],
   );
 
   const handlePointerMove = useCallback(
@@ -356,12 +436,13 @@ export function Meteogram(props: MeteogramProps) {
 
   const handlePointerLeave = useCallback(() => {
     const prev = selStateRef.current;
-    const next = pointerLeave(prev);
+    const next = pointerLeave(prev, baseScene ?? undefined);
     if (next !== prev) {
       selStateRef.current = next;
       setSelState(next);
+      syncContextValidAt(next);
     }
-  }, []);
+  }, [baseScene, syncContextValidAt]);
 
   const handleClick = useCallback(
     (event: MouseEvent<SVGSVGElement>) => {
@@ -405,6 +486,7 @@ export function Meteogram(props: MeteogramProps) {
         if (cleared !== prev) {
           selStateRef.current = cleared;
           setSelState(cleared);
+          syncContextValidAt(cleared);
         }
         return;
       }
@@ -414,13 +496,16 @@ export function Meteogram(props: MeteogramProps) {
         notifySelection(next, true);
       }
     },
-    [baseScene, notifySelection],
+    [baseScene, notifySelection, syncContextValidAt],
   );
 
   if (!profile || !dataModel || !baseScene) {
     return (
-      <div className={`meteo-briefing-empty ${props.className ?? ""}`.trim()} role="note">
-        No forecast profile loaded for Meteogram.
+      <div
+        className={`meteo-briefing-empty ${props.className ?? ""}`.trim()}
+        role={briefingEmptyRole(dataCtx)}
+      >
+        {briefingEmptyMessage(dataCtx, BRIEFING_STRINGS.emptyMeteogram)}
       </div>
     );
   }
@@ -437,7 +522,7 @@ export function Meteogram(props: MeteogramProps) {
         <div className="meteo-briefing-toolbar" role="toolbar" aria-label="Meteogram controls">
           <div className="meteo-briefing-group" role="group" aria-label="Overlays">
             {TOGGLEABLE_OVERLAYS.map(({ key, label }) => {
-              const active = Boolean(mergedOverlays[key]);
+              const active = Boolean(mergedOverlays[key] ?? DEFAULT_OVERLAYS[key]);
               return (
                 <button
                   key={key}
@@ -457,7 +542,7 @@ export function Meteogram(props: MeteogramProps) {
                 aria-pressed={stationEnabled}
                 onClick={() => toggleOverlay("stationObservations")}
               >
-                Live station
+                {BRIEFING_STRINGS.liveStation}
               </button>
             )}
           </div>
@@ -503,7 +588,9 @@ export function Meteogram(props: MeteogramProps) {
         >
           {currentReading ? (
             <>
-              {isPinned && <span className="meteo-briefing-readout-pin">Pinned</span>}
+              {isPinned && (
+                <span className="meteo-briefing-readout-pin">{BRIEFING_STRINGS.pinned}</span>
+              )}
               <strong>{formatLocalTime(currentReading.validAt, timeZone)}</strong>
               <span className="meteo-briefing-readout-item">
                 <span className="meteo-briefing-readout-label">Alt</span>
@@ -553,9 +640,7 @@ export function Meteogram(props: MeteogramProps) {
               )}
             </>
           ) : (
-            <span>
-              Move pointer or use arrow keys to inspect hours and altitudes; click to pin.
-            </span>
+            <span>{BRIEFING_STRINGS.meteogramHint}</span>
           )}
         </output>
       )}
@@ -565,7 +650,7 @@ export function Meteogram(props: MeteogramProps) {
         className="meteo-briefing-stage"
         tabIndex={0}
         role="application"
-        aria-label={`Interactive Meteogram for ${profile.site.name}. Use Left and Right arrows to change hour, Up and Down arrows to step wind levels, Escape to unpin.`}
+        aria-label={meteogramStageAriaLabel(profile.site.name)}
         onKeyDown={handleKeyDown}
       >
         <MeteogramSvg

@@ -919,4 +919,62 @@ describe("buildGoesProduct", () => {
     expect(lines.join("\n")).toMatch(/No valid GOES-18 DSR retrievals in 1 granules/);
     expect(existsSync(join(outputRoot, "goes18-dsr", "manifest.json"))).toBe(false);
   });
+
+  it("lists only sites with written documents in manifest.sites and seeds remote history index in O(1)", async () => {
+    process.env["METEO_GOES_BACKFILL_HOURS"] = "1";
+    const wire = stubFetch([
+      { status: 200, body: listingXml([]) },
+      { status: 200, body: listingXml([granuleKey("AODF", 222, "06", "20262220610213")]) },
+    ]);
+    const outputRoot = mkdtempSync(join(tmpdir(), "goes-written-sites-"));
+    const priorArchive = new Uint8Array(48).fill(0x42);
+    const priorIndex = new TextEncoder().encode(
+      JSON.stringify({
+        schemaVersion: 1,
+        archive: "2026-08.jsonl.gz",
+        archiveLength: priorArchive.byteLength,
+        members: [
+          {
+            byteOffset: 0,
+            byteLength: priorArchive.byteLength,
+            lines: 1,
+            firstObservedAt: "2026-08-10T05:00:00Z",
+            lastObservedAt: "2026-08-10T05:00:00Z",
+          },
+        ],
+      }),
+    );
+
+    await buildGoesProduct(PRODUCTS["goes18-aod"], {
+      fetch: wire.fetch,
+      sleep: noSleep,
+      now: () => new Date("2026-08-10T06:30:00Z"),
+      sites: SITES,
+      outputRoot,
+      publishedManifest: async () => null,
+      fetchPublished: async (path) => (path.endsWith(".index.json") ? priorIndex : null),
+      publishedHistory: async () => priorArchive,
+      granuleSamples: scriptedSampler([], {
+        // Only dundee gets a valid retrieval; erie stays empty.
+        "20262220610213": { dundee: 0.42 },
+      }),
+      log: () => {},
+    });
+
+    const manifest = JSON.parse(
+      readFileSync(join(outputRoot, "goes18-aod", "manifest.json"), "utf-8"),
+    ) as { sites: Array<{ slug: string }> };
+    expect(manifest.sites.map((site) => site.slug)).toEqual(["dundee"]);
+    expect(existsSync(join(outputRoot, "goes18-aod", "sites", "erie.json"))).toBe(false);
+
+    const updatedIndex = JSON.parse(
+      readFileSync(
+        join(outputRoot, "goes18-aod", "history", "dundee", "2026-08.index.json"),
+        "utf-8",
+      ),
+    ) as { members: Array<{ byteOffset: number; lastObservedAt?: string }> };
+    expect(updatedIndex.members).toHaveLength(2);
+    expect(updatedIndex.members[1]!.byteOffset).toBe(priorArchive.byteLength);
+    expect(updatedIndex.members[1]!.lastObservedAt).toBe("2026-08-10T06:10:21Z");
+  });
 });

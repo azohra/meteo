@@ -4,7 +4,7 @@ summary: "Replacing the 121 m/°C cloud-base rule of thumb with Bolton's LCL rai
 section: "Derivation evolution"
 kind: "case-study"
 published: 2026-08-08
-updated: 2026-08-08
+updated: 2026-12-14
 status: "current"
 order: 6
 scenarios:
@@ -16,7 +16,7 @@ import CloudBaseDeltas from "../../components/logbook/CloudBaseDeltas.astro";
 
 # Retiring 121 metres per degree
 
-Until this change, the forecast engine estimated cloud base at 121 m per degree of surface dew-point depression, ported from canadarasp. Replacing it with Bolton's lifted condensation level (LCL) and a saturated-column floor — the engine's first science change since the TypeScript migration — raised warm-day cloud bases by 35–58 m and dropped cloud-capped afternoon usable lift by up to 480 m where the scan reached the next pressure level and found the sink crossing below.
+The forecast engine originally estimated cloud base at 121 m per degree of surface dew-point depression, ported from canadarasp. Replacing that rule with Bolton's lifting condensation level (LCL) and a saturated-column floor was the engine's first science change after the TypeScript migration. On warm dry columns, the change raised cloud bases by 35–58 m and dropped cloud-capped afternoon usable lift by up to 480 m where the upward scan reached the next pressure level and found the sink crossing below.
 
 ## Why 121 m/°C was there
 
@@ -24,9 +24,9 @@ Fixed-slope condensation estimates go back to James Espy's nineteenth-century ob
 
 ## Choosing Bolton's LCL
 
-A parcel LCL needs only surface temperature and dew point, which every builder already publishes — ECCC deterministic models, NOAA models including the NAM pair, and REPS/GEPS ensemble members. Updating the shared derivation function updated every model and ensemble without touching any builder.
+A parcel LCL needs only surface temperature and dew point, which every builder already publishes: ECCC deterministic models, NOAA models (including the NAM pair, active at the time of this change), and REPS/GEPS ensemble members. Updating the shared derivation function updated every model and ensemble without touching any builder.
 
-Romps (2017) gives an exact closed-form LCL, but requires the Lambert W function, adding a dependency to a standard-library-only pipeline. Bolton (1980, eq. 15) gives LCL temperature explicitly to 0.1 K and agrees with Romps within ~1% in height across the meteorological range. The code cites both and implements Bolton (see [derivation reference](/docs/forecast/derivation-science/) and `forecast/src/derive.ts`).
+Romps (2017) gives an exact closed-form LCL, but it requires the Lambert W function, which would add a dependency to zero-dependency derivation math. Bolton (1980, eq. 15) gives LCL temperature directly to 0.1 K and agrees with Romps within about 1% in height across the meteorological range. The implementation uses Bolton in `briefing/src/derive/soaring.ts` (called by `forecast/src/derive.ts`), and the [derivation reference](/docs/forecast/derivation-science/) compares it against Romps.
 
 ## Adding a saturated-layer floor
 
@@ -34,7 +34,7 @@ A surface parcel LCL estimates where lifted surface air would condense, whereas 
 
 ## Measured shifts
 
-I re-derived two real dry columns old-versus-new: the 15-hour HRDPS parity fixture and the 10-hour HRRR site example. Neither triggers the saturated-layer floor (covered by synthetic tests), isolating Bolton against 121 m/°C:
+I re-derived two real dry columns old-versus-new: the 15-hour HRDPS parity fixture and the 10-hour HRRR site example. Neither triggers the saturated-layer floor (which synthetic tests cover), so the table below isolates Bolton against 121 m/°C:
 
 | Column | Hours | Cloud-base shift, new − old (min / median / max) |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Because the usable-lift scan stops and publishes the cloud cap upon reaching a l
 | 08-08 21:00 | HRDPS | 4,118.2 m (cloud-capped) | 4,173.5 m (cloud-capped) | +55.3 m |
 | 08-08 22:00 | HRRR | 3,037.1 m (cloud-capped) | 3,086.5 m (cloud-capped) | +49.4 m |
 
-In the two de-capped hours, the old cloud base fell just below 650 hPa, stopping the scan before evaluating the core at that level. Raising cloud base by ~56 m let the scan reach 650 hPa, find the core already below the sink threshold, and interpolate the sink crossing 480 m lower at 19:00.
+In the two de-capped hours, the old cloud base fell just below 650 hPa and stopped the scan before it evaluated the core at that level. Raising cloud base by about 56 m let the scan reach 650 hPa, find the core already below the sink threshold, and interpolate the sink crossing 480 m lower at 19:00.
 
 The usable-lift formula itself did not change ([Why usable lift can sit above the boundary layer](/logbook/usable-lift-and-boundary-layer/)); every shift came from cloud base alone. Boundary-layer top and thermal velocity are moisture-free and did not move.
 

@@ -1,10 +1,10 @@
 "use client";
 import { useId, useState } from "react";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { airMatrixScene } from "../../scene/index.js";
 import { renderChildren } from "./SceneTree.js";
-import type { Station } from "../../index.js";
-import type { FormatTime, StationStringOverrides } from "../../index.js";
+import type { Station } from "../../contract.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
 import { requireResolved, useStationFeedContext } from "./StationFeedProvider.js";
 
 export function AirMatrix({

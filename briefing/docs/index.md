@@ -46,11 +46,12 @@ The package has three layers:
   (`/compare-board`).
 - **Interactive UI tier**: framework-free polling and selection store
   (`/client`), React components (`/react`: `BriefingProvider`, `ForecastDeck`,
-  `Meteogram`, `Sounding`, `Hodograph`, `CompareBoard`, `SiteOverviewBoard`),
-  matching light-DOM custom elements (`/elements`, `/elements/register`:
-  `<meteo-briefing>`, `<meteo-forecast-deck>`, `<meteo-meteogram>`,
-  `<meteo-sounding>`, `<meteo-hodograph>`, `<meteo-compare-board>`,
-  `<meteo-site-overview>`), and the shared stylesheet (`/styles.css`).
+  `Meteogram`, `MeteogramKey`, `Sounding`, `Hodograph`, `CompareBoard`,
+  `SiteOverviewBoard`), matching light-DOM custom elements (`/elements`,
+  `/elements/register`: `<meteo-briefing>`, `<meteo-forecast-deck>`,
+  `<meteo-meteogram>`, `<meteo-meteogram-key>`, `<meteo-sounding>`,
+  `<meteo-hodograph>`, `<meteo-compare-board>`, `<meteo-site-overview>`), and
+  the shared stylesheet (`/styles.css`).
 
 Start with [Render a first Meteogram](/docs/briefing/render-first-meteogram/)
 for a complete working script.
@@ -89,7 +90,17 @@ for a complete working script.
 | [Render SVG and a scene-derived key](/docs/briefing/svg/) | Deterministic SVG serialization, `--meteo-gram-*` tokens, and keys |
 | [Reading a Meteogram](/docs/briefing/reading-a-meteogram/) | Meteorological reading guide for strips, stability, heights, and barbs |
 | [The sounding](/docs/briefing/sounding/) | Single-hour vertical profile of published levels, lifted parcel, and wind ladder |
-| [Compare board](/docs/briefing/compare-board/) | Shared-clock daily comparison scene and reference SVG |
+| [Polar hodograph](/docs/briefing/hodograph/) | Single-hour polar wind spiral, climb-band shear vector, hit-testing, and SVG |
+| [Compare board](/docs/briefing/compare-board/) | Shared-clock daily comparison scene, hit-testing, and reference SVG |
+
+## Interactive UI and theming
+
+| Page | Covers |
+| --- | --- |
+| [Live client store and selection](/docs/briefing/client/) | Framework-free `createBriefingStore` polling store and pure Meteogram selection reducer |
+| [React components](/docs/briefing/react/) | `BriefingProvider`, split selection context, `ForecastDeck`, charts, and `MeteogramKey` |
+| [Custom elements](/docs/briefing/elements/) | Light-DOM `<meteo-*>` elements, attributes, properties, and bubbling events |
+| [Theming and dark mode](/docs/briefing/theming/) | `@azohra/meteo.briefing/styles.css`, `--meteo-*` base tokens, and chart token families |
 
 ## Recipes
 

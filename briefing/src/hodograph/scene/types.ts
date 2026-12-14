@@ -17,6 +17,8 @@ export interface HodographSceneOptions {
   units?: DisplayUnits;
   /** Optional selected point by altitude (snaps to nearest level) or index. */
   selection?: { altitudeM?: number | null; pointIndex?: number | null } | null;
+  /** Whether to draw the bottom caption inside the SVG. Defaults to `true` for standalone SVGs; set `false` when an outer card readout already prints it. */
+  showCaption?: boolean;
 }
 
 export interface HodographScales {
@@ -66,8 +68,14 @@ export interface HodographPoint {
   inClimbBand: boolean;
   /** Formatted altitude label (e.g. "SFC", "1.5 km", "5000 ft"). */
   label: string;
-  /** Whether the serializer should print the altitude tag next to this point (thinned to avoid overlap). */
+  /** Whether the serializer should print the altitude tag next to this point (2D collision-solved). */
   showLabel: boolean;
+  /** Collision-solved label anchor x, px. */
+  labelX: number;
+  /** Collision-solved label baseline y, px. */
+  labelY: number;
+  /** Collision-solved label text-anchor. */
+  labelAnchor: "start" | "middle" | "end";
 }
 
 export interface HodographShearSegment {
@@ -127,6 +135,8 @@ export interface HodographScene {
   climbBand: HodographClimbBand | null;
   selection: HodographSelection | null;
   capNote: string;
+  /** Whether renderers emit the bottom caption text inside the SVG. */
+  showCaption: boolean;
 }
 
 export interface HodographHitResult {

@@ -33,12 +33,21 @@ Alongside `cells`, the document includes three metadata fields:
 
 ## Building it
 
-The WindNerd adapter builds the cube with one 180-minute records request per
-calendar year. Each year caches as raw records for 6 hours (bounding how long
-deleted historical records persist), so one cache serves consumers with
-different speed thresholds; folding into the cube runs per request. If any
-year fails upstream, the entire load fails so a missing year is not mistaken
-for an outage.
+Three sources can back `loadStationClimatology` and `/climatology`:
+
+- **WindNerd:** fetches one 180-minute records request per calendar year. Each
+  year caches as raw records for 6 hours (bounding how long deleted historical
+  records persist), so one cache serves consumers with different speed
+  thresholds; folding into the cube runs per request. If any year fails
+  upstream, the entire load fails so a missing year is not mistaken for an
+  outage.
+- **Any station with `archive` (`StationArchive`):** folds archived samples
+  through `buildArchiveClimatology` using the station's standard UTC offset
+  (`standardOffsetForTimeZone(config.timeZone)`). This gives Campbell,
+  Tempest, Ecowitt, Holfuy, OpenWindMap, METAR, and custom stations multi-year
+  climatology once they accumulate records in an archive.
+- **Custom adapters:** supply `loadClimatology` on `vendor: "custom"` to fold
+  directly from your own database or warehouse.
 
 ```ts
 import { loadStationClimatology } from "@azohra/meteo.station/server";

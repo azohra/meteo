@@ -17,9 +17,9 @@ takes:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `stationKey` | string, required | Station key (`bluff-launch`) or full page URL (`https://windnerd.net/en/bluff-launch`), normalized to the key. Sets the default `pageUrl` (`https://windnerd.net/en/<stationKey>`). |
+| `stationKey` | string, required | Station key (`bluff-launch`) or full page URL (`https://windnerd.net/<en\|fr\|de\|it\|es>/bluff-launch`), normalized to the key. Sets the default `pageUrl` (`https://windnerd.net/en/<stationKey>`). |
 | `locationId` | positive integer, required | Numeric location id queried against the records API (distinct from `stationKey`). |
-| `hasTemperature` | boolean, default `true` | Declares `temperature`. When `false`, temperature stays `null` even if upstream sends numbers. |
+| `hasTemperature` | boolean, default `true` | Declares `temperature`. When `false`, the adapter tolerates absent temperature series and keeps `temperatureC` `null`. |
 | `hasPressure` | boolean, default `false` | Declares `conditions` and requires `elevationM`. |
 | `hasBattery` | boolean, default `false` | Declares `battery` (supported on OnSpot units). When `false`, `telemetry` stays `null`. |
 | `elevationM` | number, optional | Sensor elevation in metres (not launch elevation). Required when `hasPressure: true` for sea-level pressure reduction. |

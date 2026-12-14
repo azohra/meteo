@@ -1,11 +1,17 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { fromUrl } from "geotiff";
+import { BaseClient, BaseResponse, fromCustomClient } from "geotiff";
 import proj4 from "proj4";
 
 import { SITE_CONTEXT_SCHEMA_VERSION } from "@azohra/meteo.briefing/contract";
 import { roundContract, roundDocument, writeJson } from "./publish.js";
-import { REQUEST_TIMEOUT_S, USER_AGENT, type TransportFetch } from "./providers/transport.js";
+import {
+  REQUEST_TIMEOUT_S,
+  USER_AGENT,
+  cancelResponseBody,
+  type TransportFetch,
+  type TransportResponse,
+} from "./providers/transport.js";
 
 export const RELIEF_RADII_M: readonly number[] = [1_000, 3_000, 10_000];
 export const LAND_COVER_RADII_M: readonly number[] = [1_000, 3_000];
@@ -132,18 +138,20 @@ function hemisphere(degrees: number, positive: string, negative: string, width: 
 }
 
 export function glo30Url(latitude: number, longitude: number): string {
+  const lon = wrapLongitudeDeg(longitude);
   const stem =
     "Copernicus_DSM_COG_10_" +
     `${hemisphere(Math.floor(latitude), "N", "S", 2)}_00_` +
-    `${hemisphere(Math.floor(longitude), "E", "W", 3)}_00_DEM`;
+    `${hemisphere(Math.floor(lon), "E", "W", 3)}_00_DEM`;
   return `https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com/${stem}/${stem}.tif`;
 }
 
 export function worldcoverUrl(latitude: number, longitude: number): string {
+  const lon = wrapLongitudeDeg(longitude);
   const stem =
     "ESA_WorldCover_10m_2021_v200_" +
     `${hemisphere(3 * Math.floor(latitude / 3), "N", "S", 2)}` +
-    `${hemisphere(3 * Math.floor(longitude / 3), "E", "W", 3)}_Map`;
+    `${hemisphere(3 * Math.floor(lon / 3), "E", "W", 3)}_Map`;
   return `https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/${stem}.tif`;
 }
 
@@ -478,10 +486,10 @@ export function landCoverFromWindow(
   const { latitude, longitude } = site;
   const row = roundContract((latitude - lats[0]) / (lats[1] - lats[0]), 0);
   const col = roundContract((longitude - lons[0]) / (lons[1] - lons[0]), 0);
-  const launch = window.values[row * window.cols + col];
-  if (launch === undefined) {
+  if (row < 0 || row >= window.rows || col < 0 || col >= window.cols) {
     throw new Error(`${site.slug}: the launch pixel lies outside the WorldCover window`);
   }
+  const launch = window.values[row * window.cols + col]!;
   const code = isMasked(window, row, col) ? 0 : launch;
   if (code === 0) {
     throw new Error(
@@ -658,8 +666,82 @@ export interface CogDataset {
   ): Promise<Float32Array | Float64Array | Uint8Array>;
 }
 
-export async function openCog(url: string): Promise<CogDataset> {
-  const tiff = await fromUrl(url, { headers: { "user-agent": USER_AGENT } });
+/** Typed HTTP error raised by the COG client so geotiff cannot discard the status code. */
+export class CogHttpError extends Error {
+  readonly status: number;
+  readonly url: string;
+
+  constructor(url: string, status: number) {
+    super(`COG request ${url} returned HTTP ${status}`);
+    this.name = "CogHttpError";
+    this.status = status;
+    this.url = url;
+  }
+}
+
+class CogFetchResponse extends BaseResponse {
+  private readonly response: TransportResponse;
+
+  constructor(response: TransportResponse) {
+    super();
+    this.response = response;
+  }
+
+  override get status(): number {
+    return this.response.status;
+  }
+
+  override getHeader(name: string): string | undefined {
+    return this.response.headers.get(name) ?? undefined;
+  }
+
+  override async getData(): Promise<ArrayBuffer> {
+    return this.response.arrayBuffer();
+  }
+}
+
+function normalizeHeaders(headers: HeadersInit | undefined): Record<string, string> {
+  if (headers === undefined) return {};
+  if (headers instanceof Headers) {
+    return Object.fromEntries(headers.entries());
+  }
+  if (Array.isArray(headers)) {
+    return Object.fromEntries(headers);
+  }
+  return { ...headers };
+}
+
+class CogHttpClient extends BaseClient {
+  private readonly fetchImpl: TransportFetch;
+
+  constructor(url: string, fetchImpl: TransportFetch = globalThis.fetch) {
+    super(url);
+    this.fetchImpl = fetchImpl;
+  }
+
+  override async request(options: RequestInit = {}): Promise<BaseResponse> {
+    const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000);
+    const signal =
+      options.signal != null ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+    const response = await this.fetchImpl(this.url, {
+      headers: normalizeHeaders(options.headers),
+      signal,
+    });
+    if (response.status < 200 || response.status >= 300) {
+      await cancelResponseBody(response);
+      throw new CogHttpError(this.url, response.status);
+    }
+    return new CogFetchResponse(response);
+  }
+}
+
+export async function openCog(
+  url: string,
+  fetchImpl: TransportFetch = globalThis.fetch,
+): Promise<CogDataset> {
+  const tiff = await fromCustomClient(new CogHttpClient(url, fetchImpl), {
+    headers: { "user-agent": USER_AGENT },
+  });
   const image = await tiff.getImage(0);
   let [originX, originY] = image.getOrigin();
   const [resX, resY] = image.getResolution(); // already negative for north-up
@@ -756,6 +838,9 @@ function tileUrlsInBox(
 }
 
 function isMissingTileError(error: unknown): boolean {
+  if (error instanceof CogHttpError) {
+    return error.status === 404;
+  }
   if (!(error instanceof Error)) return false;
   return /\b404\b|Not Found|NoSuchKey/i.test(error.message);
 }
@@ -869,7 +954,7 @@ export async function stitchedCogWindow(
           if (sameScale && Math.abs(rf - ri) > 1e-3) {
             exactAligned = false;
           }
-          if (sameScale && (ri < 0 || ri >= tile.height)) continue;
+          if (exactAligned && (ri < 0 || ri >= tile.height)) continue;
           targetRows.push(i);
           minSrcRow = Math.min(minSrcRow, Math.floor(rf));
           maxSrcRow = Math.max(maxSrcRow, Math.ceil(rf));
@@ -883,7 +968,7 @@ export async function stitchedCogWindow(
           if (sameScale && Math.abs(cf - ci) > 1e-3) {
             exactAligned = false;
           }
-          if (sameScale && (ci < 0 || ci >= tile.width)) continue;
+          if (exactAligned && (ci < 0 || ci >= tile.width)) continue;
           targetCols.push(j);
           minSrcCol = Math.min(minSrcCol, Math.floor(cf));
           maxSrcCol = Math.max(maxSrcCol, Math.ceil(cf));
@@ -1125,6 +1210,7 @@ export async function lidarbcUrls(
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000),
   });
   if (response.status !== 200) {
+    await cancelResponseBody(response);
     throw new Error(`LidarBC tile index query returned HTTP ${response.status}`);
   }
   const payload = JSON.parse(
@@ -1150,7 +1236,7 @@ export async function generate(
   outputPath: string,
   {
     fetch = globalThis.fetch,
-    openDataset = openCog,
+    openDataset = (url) => openCog(url, fetch),
     generatedAt,
     log = console.log,
     warn = console.error,

@@ -65,9 +65,13 @@ export function createJsonPoller<T>(url: string, options: JsonPollerOptions<T>):
     current.controller = requestController;
     const deadline = setTimeout(() => requestController.abort(), REQUEST_TIMEOUT_MS);
     try {
+      const init = fetchInitFor();
+      const signal = init?.signal
+        ? AbortSignal.any([init.signal, requestController.signal])
+        : requestController.signal;
       const response = await fetch(url, {
-        ...fetchInitFor(),
-        signal: requestController.signal,
+        ...init,
+        signal,
       });
       const body = await response.text();
       if (current.disposed) return;
@@ -90,8 +94,17 @@ export function createJsonPoller<T>(url: string, options: JsonPollerOptions<T>):
     }
   };
 
+  const clearTimer = (current: Loop) => {
+    if (current.timer != null) {
+      clearTimeout(current.timer);
+      current.timer = undefined;
+    }
+  };
+
   const schedule = (current: Loop) => {
+    clearTimer(current);
     current.timer = setTimeout(async () => {
+      current.timer = undefined;
       if (!hidden()) await run(current);
       if (!current.disposed) schedule(current);
     }, intervalMsFor(snapshot.data));
@@ -105,7 +118,11 @@ export function createJsonPoller<T>(url: string, options: JsonPollerOptions<T>):
       controller: null,
       inFlight: false,
       onVisibilityChange: () => {
-        if (!hidden()) void run(current);
+        if (hidden() || current.disposed) return;
+        clearTimer(current);
+        void run(current).then(() => {
+          if (!current.disposed) schedule(current);
+        });
       },
     };
     loop = current;

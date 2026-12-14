@@ -9,8 +9,9 @@ import {
   type CompareBoardRow,
   type CompareBoardScene,
 } from "../../compare-board/index.js";
+import { BRIEFING_STRINGS, briefingEmptyMessage, briefingEmptyRole } from "../../strings.js";
 import type { DisplayUnits } from "../../units.js";
-import { useBriefingContext } from "../BriefingProvider.js";
+import { useBriefingDataContext } from "../BriefingContext.js";
 import { formatDayLabel } from "../lib/format.js";
 import { CompareBoardSvg } from "../lib/svg-views.js";
 
@@ -35,23 +36,44 @@ export interface CompareBoardProps {
 }
 
 export function CompareBoard(props: CompareBoardProps) {
-  const ctx = useBriefingContext();
-  const timeZone = props.timeZone ?? ctx?.timeZone ?? "UTC";
-  const launch = props.launch !== undefined ? props.launch : (ctx?.launch ?? null);
-  const units = props.units ?? ctx?.units;
-  const selectedModel =
-    props.selectedModel !== undefined ? props.selectedModel : (ctx?.selectedModel ?? null);
+  const dataCtx = useBriefingDataContext();
+  const timeZone = props.timeZone ?? dataCtx?.timeZone ?? "UTC";
+  const launch = props.launch !== undefined ? props.launch : (dataCtx?.launch ?? null);
+  const siteContext = dataCtx?.siteContext ?? null;
 
+  const unitSpeed = props.units?.speed ?? dataCtx?.units.speed;
+  const unitAltitude = props.units?.altitude ?? dataCtx?.units.altitude;
+  const unitTemperature = props.units?.temperature ?? dataCtx?.units.temperature;
+  const unitPressure = props.units?.pressure ?? dataCtx?.units.pressure;
+  const hasUnits = props.units !== undefined || dataCtx !== null;
+
+  const units = useMemo<DisplayUnits | undefined>(
+    () =>
+      hasUnits
+        ? {
+            speed: unitSpeed,
+            altitude: unitAltitude,
+            temperature: unitTemperature,
+            pressure: unitPressure,
+          }
+        : undefined,
+    [hasUnits, unitSpeed, unitAltitude, unitTemperature, unitPressure],
+  );
+
+  const selectedModel =
+    props.selectedModel !== undefined ? props.selectedModel : (dataCtx?.selectedModel ?? null);
+
+  const forecastsByModel = dataCtx?.forecastsByModel;
   const sourceForecasts = useMemo(() => {
     if (props.forecasts) return props.forecasts;
-    if (ctx) return Object.values(ctx.forecastsByModel);
+    if (forecastsByModel) return Object.values(forecastsByModel);
     return [];
-  }, [props.forecasts, ctx]);
+  }, [props.forecasts, forecastsByModel]);
 
   const resolvedDateKey = useMemo(() => {
     if (props.scene) return props.scene.dateKey;
     if (props.dateKey) return props.dateKey;
-    if (ctx?.selectedDay) return ctx.selectedDay;
+    if (dataCtx?.selectedDay) return dataCtx.selectedDay;
     const first = props.analyses?.[0];
     if (first && first.coveredDays.length > 0) return first.coveredDays[0];
     const firstProfile = sourceForecasts[0];
@@ -59,7 +81,7 @@ export function CompareBoard(props: CompareBoardProps) {
       return localDateKey(firstProfile.hours[0].validAt, timeZone);
     }
     return null;
-  }, [props.scene, props.dateKey, ctx?.selectedDay, props.analyses, sourceForecasts, timeZone]);
+  }, [props.scene, props.dateKey, dataCtx?.selectedDay, props.analyses, sourceForecasts, timeZone]);
 
   const boardScene = useMemo<CompareBoardScene | null>(() => {
     if (props.scene) return props.scene;
@@ -70,6 +92,7 @@ export function CompareBoard(props: CompareBoardProps) {
         analyzeForecast(profile, {
           timeZone,
           launch,
+          siteContext,
         }),
       );
     if (analyses.length === 0) return null;
@@ -91,11 +114,12 @@ export function CompareBoard(props: CompareBoardProps) {
     resolvedDateKey,
     timeZone,
     launch,
+    siteContext,
     units,
   ]);
 
   const resolvedModelLabels = useMemo<Readonly<Record<string, string>> | undefined>(() => {
-    const catalogueModels = ctx?.models?.models;
+    const catalogueModels = dataCtx?.models?.models;
     if (!catalogueModels && !props.modelLabels) return undefined;
     const merged: Record<string, string> = {};
     if (catalogueModels) {
@@ -107,7 +131,7 @@ export function CompareBoard(props: CompareBoardProps) {
       Object.assign(merged, props.modelLabels);
     }
     return merged;
-  }, [ctx?.models, props.modelLabels]);
+  }, [dataCtx?.models, props.modelLabels]);
 
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const idPrefix = `meteo-board-${reactId}`;
@@ -120,14 +144,17 @@ export function CompareBoard(props: CompareBoardProps) {
 
   const handleSelectModel = (model: string, row: CompareBoardRow) => {
     if (!canSelectRow(row)) return;
-    ctx?.selectModel(model);
+    dataCtx?.selectModel(model);
     props.onSelectModel?.(model, row);
   };
 
   if (!boardScene) {
     return (
-      <div className={`meteo-briefing-empty ${props.className ?? ""}`.trim()} role="note">
-        No multi-model forecasts available to compare.
+      <div
+        className={`meteo-briefing-empty ${props.className ?? ""}`.trim()}
+        role={briefingEmptyRole(dataCtx)}
+      >
+        {briefingEmptyMessage(dataCtx, BRIEFING_STRINGS.emptyCompare)}
       </div>
     );
   }
@@ -139,9 +166,9 @@ export function CompareBoard(props: CompareBoardProps) {
       className={`meteo-briefing-compare-board meteo-briefing-card ${props.className ?? ""}`.trim()}
     >
       <div className="meteo-briefing-header">
-        <span className="meteo-briefing-microlabel">Model comparison</span>
+        <span className="meteo-briefing-microlabel">{BRIEFING_STRINGS.compareTitle}</span>
         <span className="meteo-briefing-subtitle">
-          {`${formatDayLabel(boardScene.dateKey)} · ${boardScene.rows.length} ${boardScene.rows.length === 1 ? "model" : "models"}${hasSelectableRow ? " — click a row to switch" : ""}`}
+          {`${formatDayLabel(boardScene.dateKey)} · ${boardScene.rows.length} ${boardScene.rows.length === 1 ? "model" : "models"}${hasSelectableRow ? ` · ${BRIEFING_STRINGS.compareHint}` : ""}`}
         </span>
       </div>
       <div className="meteo-briefing-compare-scroll">

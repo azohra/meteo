@@ -1,8 +1,10 @@
 "use client";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { recentSummariesScene } from "../../scene/index.js";
-import type { FavorableDirection, RecentSummary, Station } from "../../index.js";
-import type { SpeedUnit, StationStringOverrides } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { RecentSummary, Station } from "../../contract.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { StationStringOverrides } from "../../strings.js";
 import { renderOptional } from "./SceneTree.js";
 import { resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 

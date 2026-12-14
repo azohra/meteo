@@ -1,13 +1,13 @@
-import { chartTokenVar, PALETTE, SHARED_BASE_TOKENS } from "../../palette.js";
+import { chartTokenVar, PALETTE, palettePair, SHARED_BASE_TOKENS } from "../../palette.js";
 
 /**
  * Default values for every `--meteo-sounding-*` token the sounding
  * stylesheet declares — the one home for which token wears which value,
  * following the Meteogram theme module's generated-stylesheet pattern.
  * Keys are the token suffixes (`temp` maps to `--meteo-sounding-temp`).
- * Shared meanings read the shared palette — the same cloud base is the
- * same colour on both charts — but the sounding is themed only through
- * its own family.
+ * Shared meanings read the shared light/dark palette — the same cloud base is
+ * the same colour on both charts — while the sounding is themed through its
+ * own family.
  */
 export const SOUNDING_TOKEN_DEFAULTS = {
   font: PALETTE.fontSans,
@@ -18,26 +18,26 @@ export const SOUNDING_TOKEN_DEFAULTS = {
   "text-note": "9.5px",
   "text-unit": "9.5px",
   "text-key-label": "10.5px",
-  surface: PALETTE.surface,
-  rule: PALETTE.rule,
-  ink: PALETTE.ink,
-  "ink-soft": PALETTE.inkSoft,
-  "ink-mute": PALETTE.inkMute,
-  halo: PALETTE.surface,
-  temp: PALETTE.temp,
-  dewpoint: PALETTE.dewpoint,
-  parcel: PALETTE.parcel,
-  lcl: PALETTE.parcel,
-  boundary: PALETTE.boundary,
-  "cloud-base": PALETTE.cloudBase,
-  usable: PALETTE.usable,
-  launch: PALETTE.ink,
-  wind: PALETTE.cloudBase,
-  adiabat: PALETTE.rule,
-  "buoyancy-pos": PALETTE.buoyancyPos,
-  "buoyancy-neg": PALETTE.buoyancyNeg,
-  trigger: PALETTE.limit,
-  selection: PALETTE.temp,
+  surface: palettePair("surface"),
+  rule: palettePair("rule"),
+  ink: palettePair("ink"),
+  "ink-soft": palettePair("inkSoft"),
+  "ink-mute": palettePair("inkMute"),
+  halo: palettePair("surface"),
+  temp: palettePair("temp"),
+  dewpoint: palettePair("dewpoint"),
+  parcel: palettePair("parcel"),
+  lcl: palettePair("parcel"),
+  boundary: palettePair("boundary"),
+  "cloud-base": palettePair("cloudBase"),
+  usable: palettePair("usable"),
+  launch: palettePair("ink"),
+  wind: palettePair("cloudBase"),
+  adiabat: palettePair("rule"),
+  "buoyancy-pos": palettePair("buoyancyPos"),
+  "buoyancy-neg": palettePair("buoyancyNeg"),
+  trigger: palettePair("limit"),
+  selection: palettePair("temp"),
 } as const;
 
 /** Shared `--meteo-*` base token fallback per sounding chrome token. */

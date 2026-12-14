@@ -234,6 +234,22 @@ describe("parseEcowittPush", () => {
     expect(pushed.reading.conditions?.seaLevelPressureHpa).toBeNull();
     expect(pushed.telemetry).toBeNull();
   });
+
+  it("does not double-append Z when dateutc already carries Z or an explicit offset", () => {
+    const withZ = parseEcowittPush({
+      dateutc: "2026-08-05 22:13:00Z",
+      windspeedmph: "5",
+      winddir: "270",
+    });
+    expect(withZ.reading.observedAt).toBe("2026-08-05T22:13:00.000Z");
+
+    const withOffset = parseEcowittPush({
+      dateutc: "2026-08-05 15:13:00-07:00",
+      windspeedmph: "5",
+      winddir: "270",
+    });
+    expect(withOffset.reading.observedAt).toBe("2026-08-05T22:13:00.000Z");
+  });
 });
 
 describe("parseEcowittHistory & loadEcowittHistory", () => {
@@ -307,6 +323,43 @@ describe("parseEcowittHistory & loadEcowittHistory", () => {
     expect(requests[0]?.searchParams.get("cycle_type")).toBe("5min");
     expect(requests[0]?.searchParams.get("wind_speed_unitid")).toBe("6");
   });
+
+  it("selects the coarsest native cycle <= requested period and aggregates intermediate periods", async () => {
+    const fromMs = 1785963600 * 1_000;
+    const toMs = 1785964800 * 1_000;
+
+    for (const [periodMinutes, expectedCycle] of [
+      [5, "5min"],
+      [10, "5min"],
+      [15, "5min"],
+      [30, "30min"],
+      [60, "30min"],
+      [180, "30min"],
+      [240, "4hour"],
+      [360, "4hour"],
+      [1440, "1day"],
+    ] as const) {
+      const { environment, requests } = stubEnvironment(() => historyPayload());
+      const history = await loadEcowittHistory(
+        config,
+        { fromMs, toMs, periodMinutes },
+        { environment },
+      );
+      expect(requests[0]?.searchParams.get("cycle_type")).toBe(expectedCycle);
+      expect(history.periodMinutes).toBe(periodMinutes);
+    }
+
+    /* 15 min aggregates the three 5 min points into one bucket. */
+    const { environment } = stubEnvironment(() => historyPayload());
+    const aggregated = await loadEcowittHistory(
+      config,
+      { fromMs, toMs, periodMinutes: 15 },
+      { environment },
+    );
+    expect(aggregated.periodMinutes).toBe(15);
+    expect(aggregated.points).toHaveLength(1);
+    expect(aggregated.points[0]?.windAvgMps).toBeCloseTo((3.2 + 4.5 + 0.3) / 3, 5);
+  });
 });
 
 describe("loadEcowittStation", () => {
@@ -321,7 +374,7 @@ describe("loadEcowittStation", () => {
       gustLull: true,
       temperature: true,
       conditions: true,
-      history: false,
+      history: true,
       battery: true,
     });
     expect(station.telemetry).toEqual({ batteryVoltage: 2.78 });

@@ -1,139 +1,140 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 560" role="img" aria-label="Sounding for Synthetic Ridge, model convective-cycle, 2000-01-01 15:00 UTC: temperature, dew point, and a lifted parcel over the flyable band, with a wind-barb ladder and derived-height marks. Dots mark the model's published levels, ending at the model's highest published level rather than a full skew-T." class="meteo-sounding">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 560" width="420" height="560" role="img" aria-label="Sounding for Synthetic Ridge, model convective-cycle, 2000-01-01 15:00 UTC: temperature, dew point, and a lifted parcel over the flyable band, with a wind-barb ladder and derived-height marks. Dots mark the model's published levels, ending at the model's highest published level rather than a full skew-T." class="meteo-sounding">
 <style>
 .meteo-sounding text { font-family: var(--meteo-sounding-font, var(--meteo-font, "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif)); }
 .meteo-sounding .meteo-sounding-mono { font-family: var(--meteo-sounding-font-mono, "IBM Plex Mono", ui-monospace, monospace); }
-.meteo-sounding-frame { fill: var(--meteo-sounding-surface, var(--meteo-surface, #fffdf8)); stroke: var(--meteo-sounding-rule, var(--meteo-border, #776956)); }
-.meteo-sounding-gridline { stroke: var(--meteo-sounding-rule, var(--meteo-border, #776956)); }
-.meteo-sounding-tick { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-tick, 10.5px); }
-.meteo-sounding-unit { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-unit, 9.5px); }
-.meteo-sounding-trace-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, #2f454a)); font-size: var(--meteo-sounding-text-trace-label, 10.5px); font-weight: 600; }
-.meteo-sounding-mark-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, #2f454a)); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 600; }
-.meteo-sounding-note { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-note, 9.5px); font-style: italic; }
-.meteo-sounding-haloed-text { stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); paint-order: stroke; }
-.meteo-sounding-temp { stroke: var(--meteo-sounding-temp, #913b0c); }
-.meteo-sounding-temp-dot { fill: var(--meteo-sounding-temp, #913b0c); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-temp-band { fill: var(--meteo-sounding-temp, #913b0c); opacity: 0.14; }
-.meteo-sounding-dewpoint { stroke: var(--meteo-sounding-dewpoint, #3a7d4f); }
-.meteo-sounding-dewpoint-dot { fill: var(--meteo-sounding-dewpoint, #3a7d4f); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-dewpoint-band { fill: var(--meteo-sounding-dewpoint, #3a7d4f); opacity: 0.14; }
-.meteo-sounding-parcel { stroke: var(--meteo-sounding-parcel, #7b5ea7); }
-.meteo-sounding-parcel-dot { fill: var(--meteo-sounding-parcel, #7b5ea7); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-parcel-band { fill: var(--meteo-sounding-parcel, #7b5ea7); opacity: 0.14; }
-.meteo-sounding-mark-boundary { stroke: var(--meteo-sounding-boundary, #a46b10); }
-.meteo-sounding-mark-boundary-band { fill: var(--meteo-sounding-boundary, #a46b10); opacity: 0.14; }
-.meteo-sounding-mark-cloud-base { stroke: var(--meteo-sounding-cloud-base, #355963); }
-.meteo-sounding-mark-cloud-base-band { fill: var(--meteo-sounding-cloud-base, #355963); opacity: 0.14; }
-.meteo-sounding-mark-usable { stroke: var(--meteo-sounding-usable, #2179ad); }
-.meteo-sounding-mark-usable-band { fill: var(--meteo-sounding-usable, #2179ad); opacity: 0.14; }
-.meteo-sounding-mark-launch { stroke: var(--meteo-sounding-launch, var(--meteo-ink, #152529)); }
-.meteo-sounding-mark-launch-band { fill: var(--meteo-sounding-launch, var(--meteo-ink, #152529)); opacity: 0.14; }
-.meteo-sounding-lcl { fill: var(--meteo-sounding-lcl, #7b5ea7); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-lcl-line { stroke: var(--meteo-sounding-lcl, #7b5ea7); }
-.meteo-sounding-dry-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, #776956)); fill: none; opacity: 0.22; }
-.meteo-sounding-moist-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, #776956)); fill: none; opacity: 0.24; stroke-dasharray: 4 3; }
-.meteo-sounding-buoyancy-pos { fill: var(--meteo-sounding-buoyancy-pos, #d95f52); opacity: 0.16; }
-.meteo-sounding-buoyancy-neg { fill: var(--meteo-sounding-buoyancy-neg, #5670a6); opacity: 0.14; }
-.meteo-sounding-trigger { fill: var(--meteo-sounding-trigger, #b3402e); stroke: var(--meteo-sounding-halo, var(--meteo-surface, #fffdf8)); }
-.meteo-sounding-trigger-line { stroke: var(--meteo-sounding-trigger, #b3402e); fill: none; stroke-dasharray: 3 3; opacity: 0.72; }
-.meteo-sounding-trigger-label { fill: var(--meteo-sounding-trigger, #b3402e); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 700; }
-.meteo-sounding-selection-line { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, #913b0c)); }
-.meteo-sounding-selection-ring { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, #913b0c)); fill: none; }
-.meteo-sounding-barb { stroke: var(--meteo-sounding-wind, #355963); }
-.meteo-sounding-barb-fill { fill: var(--meteo-sounding-wind, #355963); stroke: var(--meteo-sounding-wind, #355963); }
-.meteo-sounding-key-label { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); font-size: var(--meteo-sounding-text-key-label, 10.5px); }
-.meteo-sounding-key-band { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, #40565a)); opacity: 0.16; }
-.meteo-sounding-key-frame { fill: none; stroke: var(--meteo-sounding-rule, var(--meteo-border, #776956)); }
+.meteo-sounding-frame { fill: var(--meteo-sounding-surface, var(--meteo-surface, light-dark(#fffdf8, #10161d))); stroke: var(--meteo-sounding-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
+.meteo-sounding-gridline { stroke: var(--meteo-sounding-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
+.meteo-sounding-tick { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-tick, 10.5px); }
+.meteo-sounding-unit { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-unit, 9.5px); }
+.meteo-sounding-trace-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, light-dark(#2f454a, #c8d5e1))); font-size: var(--meteo-sounding-text-trace-label, 10.5px); font-weight: 600; }
+.meteo-sounding-mark-label { fill: var(--meteo-sounding-ink-soft, var(--meteo-ink, light-dark(#2f454a, #c8d5e1))); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 600; }
+.meteo-sounding-note { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-note, 9.5px); font-style: italic; }
+.meteo-sounding-haloed-text { stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); paint-order: stroke; }
+.meteo-sounding-temp { stroke: var(--meteo-sounding-temp, light-dark(#913b0c, #ff9b6a)); }
+.meteo-sounding-temp-dot { fill: var(--meteo-sounding-temp, light-dark(#913b0c, #ff9b6a)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-temp-band { fill: var(--meteo-sounding-temp, light-dark(#913b0c, #ff9b6a)); opacity: 0.14; }
+.meteo-sounding-dewpoint { stroke: var(--meteo-sounding-dewpoint, light-dark(#3a7d4f, #6bd48c)); }
+.meteo-sounding-dewpoint-dot { fill: var(--meteo-sounding-dewpoint, light-dark(#3a7d4f, #6bd48c)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-dewpoint-band { fill: var(--meteo-sounding-dewpoint, light-dark(#3a7d4f, #6bd48c)); opacity: 0.14; }
+.meteo-sounding-parcel { stroke: var(--meteo-sounding-parcel, light-dark(#6c4f96, #c0a3ef)); }
+.meteo-sounding-parcel-dot { fill: var(--meteo-sounding-parcel, light-dark(#6c4f96, #c0a3ef)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-parcel-band { fill: var(--meteo-sounding-parcel, light-dark(#6c4f96, #c0a3ef)); opacity: 0.14; }
+.meteo-sounding-mark-boundary { stroke: var(--meteo-sounding-boundary, light-dark(#945f0c, #e8b349)); }
+.meteo-sounding-mark-boundary-band { fill: var(--meteo-sounding-boundary, light-dark(#945f0c, #e8b349)); opacity: 0.14; }
+.meteo-sounding-mark-cloud-base { stroke: var(--meteo-sounding-cloud-base, light-dark(#355963, #8ec5d4)); }
+.meteo-sounding-mark-cloud-base-band { fill: var(--meteo-sounding-cloud-base, light-dark(#355963, #8ec5d4)); opacity: 0.14; }
+.meteo-sounding-mark-usable { stroke: var(--meteo-sounding-usable, light-dark(#1d6f9e, #66c2f5)); }
+.meteo-sounding-mark-usable-band { fill: var(--meteo-sounding-usable, light-dark(#1d6f9e, #66c2f5)); opacity: 0.14; }
+.meteo-sounding-mark-launch { stroke: var(--meteo-sounding-launch, var(--meteo-ink, light-dark(#152529, #e7edf3))); }
+.meteo-sounding-mark-launch-band { fill: var(--meteo-sounding-launch, var(--meteo-ink, light-dark(#152529, #e7edf3))); opacity: 0.14; }
+.meteo-sounding-lcl { fill: var(--meteo-sounding-lcl, light-dark(#6c4f96, #c0a3ef)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-lcl-line { stroke: var(--meteo-sounding-lcl, light-dark(#6c4f96, #c0a3ef)); }
+.meteo-sounding-dry-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, light-dark(#776956, #5a6b7a))); fill: none; opacity: 0.22; }
+.meteo-sounding-moist-adiabat { stroke: var(--meteo-sounding-adiabat, var(--meteo-border, light-dark(#776956, #5a6b7a))); fill: none; opacity: 0.24; stroke-dasharray: 4 3; }
+.meteo-sounding-buoyancy-pos { fill: var(--meteo-sounding-buoyancy-pos, light-dark(#d95f52, #f0857a)); opacity: 0.16; }
+.meteo-sounding-buoyancy-neg { fill: var(--meteo-sounding-buoyancy-neg, light-dark(#5670a6, #7c9ad4)); opacity: 0.14; }
+.meteo-sounding-trigger { fill: var(--meteo-sounding-trigger, light-dark(#b3402e, #ff7b6b)); stroke: var(--meteo-sounding-halo, var(--meteo-surface, light-dark(#fffdf8, #10161d))); }
+.meteo-sounding-trigger-line { stroke: var(--meteo-sounding-trigger, light-dark(#b3402e, #ff7b6b)); fill: none; stroke-dasharray: 3 3; opacity: 0.72; }
+.meteo-sounding-trigger-label { fill: var(--meteo-sounding-trigger, light-dark(#b3402e, #ff7b6b)); font-size: var(--meteo-sounding-text-mark-label, 10px); font-weight: 700; }
+.meteo-sounding-selection-line { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, light-dark(#913b0c, #ff9b6a))); }
+.meteo-sounding-selection-ring { stroke: var(--meteo-sounding-selection, var(--meteo-cursor, light-dark(#913b0c, #ff9b6a))); fill: none; }
+.meteo-sounding-barb { stroke: var(--meteo-sounding-wind, light-dark(#355963, #8ec5d4)); }
+.meteo-sounding-barb-fill { fill: var(--meteo-sounding-wind, light-dark(#355963, #8ec5d4)); stroke: var(--meteo-sounding-wind, light-dark(#355963, #8ec5d4)); }
+.meteo-sounding-key-label { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); font-size: var(--meteo-sounding-text-key-label, 10.5px); }
+.meteo-sounding-key-band { fill: var(--meteo-sounding-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); opacity: 0.16; }
+.meteo-sounding-key-frame { fill: none; stroke: var(--meteo-sounding-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
 </style>
-<defs><clipPath id="sounding-convective-cycle-plot-clip"><rect x="48" y="20" width="292" height="490"/></clipPath></defs>
-<rect x="48" y="20" width="292" height="490" class="meteo-sounding-frame"/>
+<defs><clipPath id="sounding-convective-cycle-plot-clip"><rect x="48" y="38" width="292" height="472"/></clipPath></defs>
+<rect x="48" y="38" width="292" height="472" class="meteo-sounding-frame"/>
 <line x1="48" y1="510" x2="340" y2="510" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
 <text x="40" y="513" text-anchor="end" class="meteo-sounding-tick">900m</text>
-<line x1="48" y1="412" x2="340" y2="412" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
-<text x="40" y="415" text-anchor="end" class="meteo-sounding-tick">1597m</text>
-<line x1="48" y1="314" x2="340" y2="314" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
-<text x="40" y="317" text-anchor="end" class="meteo-sounding-tick">2294m</text>
-<line x1="48" y1="216" x2="340" y2="216" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
-<text x="40" y="219" text-anchor="end" class="meteo-sounding-tick">2990m</text>
-<line x1="48" y1="118" x2="340" y2="118" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
-<text x="40" y="121" text-anchor="end" class="meteo-sounding-tick">3687m</text>
-<line x1="48" y1="20" x2="340" y2="20" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
-<text x="40" y="23" text-anchor="end" class="meteo-sounding-tick">4384m</text>
-<text x="348" y="14" class="meteo-sounding-unit meteo-sounding-mono">hPa</text>
-<line x1="340" y1="481.87" x2="344" y2="481.87" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="484.87" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">925</text>
-<line x1="340" y1="446.71" x2="344" y2="446.71" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="449.71" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">900</text>
-<line x1="340" y1="390.45" x2="344" y2="390.45" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="393.45" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">850</text>
-<line x1="340" y1="327.16" x2="344" y2="327.16" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="330.16" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">800</text>
-<line x1="340" y1="263.87" x2="344" y2="263.87" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="266.87" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">750</text>
-<line x1="340" y1="193.55" x2="344" y2="193.55" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="196.55" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">700</text>
-<line x1="340" y1="123.23" x2="344" y2="123.23" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="126.23" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">650</text>
-<line x1="340" y1="38.85" x2="344" y2="38.85" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
-<text x="348" y="41.85" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">600</text>
-<line x1="80.44" x2="80.44" y1="20" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
+<line x1="48" y1="415.6" x2="340" y2="415.6" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
+<text x="40" y="418.6" text-anchor="end" class="meteo-sounding-tick">1597m</text>
+<line x1="48" y1="321.2" x2="340" y2="321.2" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
+<text x="40" y="324.2" text-anchor="end" class="meteo-sounding-tick">2294m</text>
+<line x1="48" y1="226.8" x2="340" y2="226.8" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
+<text x="40" y="229.8" text-anchor="end" class="meteo-sounding-tick">2990m</text>
+<line x1="48" y1="132.4" x2="340" y2="132.4" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
+<text x="40" y="135.4" text-anchor="end" class="meteo-sounding-tick">3687m</text>
+<line x1="48" y1="38" x2="340" y2="38" class="meteo-sounding-gridline" stroke-width="1" opacity="0.28"/>
+<text x="40" y="41" text-anchor="end" class="meteo-sounding-tick">4384m</text>
+<text x="348" y="32" class="meteo-sounding-unit meteo-sounding-mono">hPa</text>
+<line x1="340" y1="482.9" x2="344" y2="482.9" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="485.9" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">925</text>
+<line x1="340" y1="449.04" x2="344" y2="449.04" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="452.04" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">900</text>
+<line x1="340" y1="394.85" x2="344" y2="394.85" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="397.85" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">850</text>
+<line x1="340" y1="333.88" x2="344" y2="333.88" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="336.88" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">800</text>
+<line x1="340" y1="272.92" x2="344" y2="272.92" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="275.92" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">750</text>
+<line x1="340" y1="205.18" x2="344" y2="205.18" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="208.18" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">700</text>
+<line x1="340" y1="137.44" x2="344" y2="137.44" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="140.44" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">650</text>
+<line x1="340" y1="56.15" x2="344" y2="56.15" class="meteo-sounding-gridline" stroke-width="1" opacity="0.6"/>
+<text x="348" y="59.15" class="meteo-sounding-tick meteo-sounding-mono" opacity="0.7">600</text>
+<line x1="80.44" x2="80.44" y1="38" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
 <text x="80.44" y="526" text-anchor="middle" class="meteo-sounding-tick meteo-sounding-mono">-10°</text>
-<line x1="145.33" x2="145.33" y1="20" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
+<line x1="145.33" x2="145.33" y1="38" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
 <text x="145.33" y="526" text-anchor="middle" class="meteo-sounding-tick meteo-sounding-mono">0°</text>
-<line x1="210.22" x2="210.22" y1="20" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
+<line x1="210.22" x2="210.22" y1="38" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
 <text x="210.22" y="526" text-anchor="middle" class="meteo-sounding-tick meteo-sounding-mono">10°</text>
-<line x1="275.11" x2="275.11" y1="20" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
+<line x1="275.11" x2="275.11" y1="38" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
 <text x="275.11" y="526" text-anchor="middle" class="meteo-sounding-tick meteo-sounding-mono">20°</text>
-<line x1="340" x2="340" y1="20" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
+<line x1="340" x2="340" y1="38" y2="510" class="meteo-sounding-gridline" stroke-width="0.6" opacity="0.12"/>
 <text x="340" y="526" text-anchor="middle" class="meteo-sounding-tick meteo-sounding-mono">30°</text>
 <text x="194" y="540" text-anchor="middle" class="meteo-sounding-unit">°C</text>
-<text x="397" y="14" text-anchor="middle" class="meteo-sounding-unit meteo-sounding-mono">km/h</text>
+<text x="397" y="32" text-anchor="middle" class="meteo-sounding-unit meteo-sounding-mono">km/h</text>
 <g clip-path="url(#sounding-convective-cycle-plot-clip)">
-<line x1="48" x2="340" y1="238.76" y2="238.76" class="meteo-sounding-mark-boundary" stroke-width="1.3" stroke-dasharray="10 5"/>
-<line x1="48" x2="340" y1="145.81" y2="145.81" class="meteo-sounding-mark-cloud-base" stroke-width="1.3" stroke-dasharray="1 5"/>
-<line x1="48" x2="340" y1="201.19" y2="201.19" class="meteo-sounding-mark-usable" stroke-width="1.3"/>
-<line x1="48" x2="340" y1="488.9" y2="488.9" class="meteo-sounding-mark-launch" stroke-width="1.3" stroke-dasharray="2 4"/>
-<path d="M307.56 510L294.84 481.87L278.94 446.71L253.5 390.45L224.89 327.16L196.27 263.87L164.48 193.55L135.04 123.23L111.74 38.85" class="meteo-sounding-parcel" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<path d="M307.56 510L293.28 481.87L277.71 446.71L250.45 390.45L221.9 327.16L194.65 263.87L167.4 193.55L140.14 123.23L112.89 38.85" class="meteo-sounding-temp" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M171.29 510L215.41 481.87L206.33 446.71L185.56 390.45L163.5 327.16L142.74 263.87L121.97 193.55L101.21 123.23L67.47 38.85" class="meteo-sounding-dewpoint" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="48" x2="340" y1="248.72" y2="248.72" class="meteo-sounding-mark-boundary" stroke-width="1.3" stroke-dasharray="10 5"/>
+<line x1="48" x2="340" y1="159.18" y2="159.18" class="meteo-sounding-mark-cloud-base" stroke-width="1.3" stroke-dasharray="1 5"/>
+<line x1="48" x2="340" y1="248.72" y2="248.72" class="meteo-sounding-mark-usable" stroke-width="1.3"/>
+<line x1="48" x2="340" y1="489.68" y2="489.68" class="meteo-sounding-mark-launch" stroke-width="1.3" stroke-dasharray="2 4"/>
+<path d="M307.56 510L294.84 482.9L278.94 449.04L253.5 394.85L224.89 333.88L196.27 272.92L164.48 205.18L135.04 137.44L111.74 56.15" class="meteo-sounding-parcel" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<path d="M307.56 510L293.28 482.9L277.71 449.04L250.45 394.85L221.9 333.88L194.65 272.92L167.4 205.18L140.14 137.44L112.89 56.15" class="meteo-sounding-temp" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M171.29 510L215.41 482.9L206.33 449.04L185.56 394.85L163.5 333.88L142.74 272.92L121.97 205.18L101.21 137.44L67.47 56.15" class="meteo-sounding-dewpoint" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="307.56" cy="510" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="293.28" cy="481.87" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="277.71" cy="446.71" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="250.45" cy="390.45" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="221.9" cy="327.16" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="194.65" cy="263.87" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="167.4" cy="193.55" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="140.14" cy="123.23" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
-<circle cx="112.89" cy="38.85" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="293.28" cy="482.9" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="277.71" cy="449.04" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="250.45" cy="394.85" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="221.9" cy="333.88" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="194.65" cy="272.92" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="167.4" cy="205.18" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="140.14" cy="137.44" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
+<circle cx="112.89" cy="56.15" r="2.75" class="meteo-sounding-temp-dot" stroke-width="2"/>
 <circle cx="171.29" cy="510" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="215.41" cy="481.87" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="206.33" cy="446.71" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="185.56" cy="390.45" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="163.5" cy="327.16" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="142.74" cy="263.87" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="121.97" cy="193.55" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="101.21" cy="123.23" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="67.47" cy="38.85" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
-<circle cx="140.41" cy="136.06" r="3.2" class="meteo-sounding-lcl" stroke-width="1.2"/>
+<circle cx="215.41" cy="482.9" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="206.33" cy="449.04" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="185.56" cy="394.85" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="163.5" cy="333.88" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="142.74" cy="272.92" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="121.97" cy="205.18" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="101.21" cy="137.44" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="67.47" cy="56.15" r="2.75" class="meteo-sounding-dewpoint-dot" stroke-width="2"/>
+<circle cx="140.41" cy="149.8" r="3.2" class="meteo-sounding-lcl" stroke-width="1.2"/>
 </g>
-<text x="54" y="484.9" text-anchor="start" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">launch 1050 m</text>
-<text x="334" y="132.06" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">LCL 3559 m</text>
-<text x="334" y="144.06" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">cloud base 3490 m</text>
-<text x="334" y="197.19" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">usable lift 3096 m</text>
-<text x="334" y="234.76" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">BL top 2829 m</text>
-<line x1="252" x2="264" y1="485.5" y2="485.5" class="meteo-sounding-temp" stroke-width="2" stroke-linecap="round"/>
-<text x="268" y="489" text-anchor="start" class="meteo-sounding-trace-label meteo-sounding-haloed-text" stroke-width="2.5">Temperature</text>
-<line x1="197.33" x2="209.33" y1="498.5" y2="498.5" class="meteo-sounding-dewpoint" stroke-width="2" stroke-linecap="round"/>
-<text x="213.33" y="502" text-anchor="start" class="meteo-sounding-trace-label meteo-sounding-haloed-text" stroke-width="2.5">Dew point</text>
-<line x1="283" x2="295" y1="498.5" y2="498.5" class="meteo-sounding-parcel" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 4"/>
-<text x="299" y="502" text-anchor="start" class="meteo-sounding-trace-label meteo-sounding-haloed-text" stroke-width="2.5">Parcel</text>
-<g transform="translate(397 510) rotate(175)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 481.87) rotate(183)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L4.5 -12.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 446.71) rotate(191)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L4.5 -12.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 390.45) rotate(199)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L4.5 -12.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 327.16) rotate(207)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L4.5 -12.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 263.87) rotate(215)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 193.55) rotate(223)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 123.23) rotate(231)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8 M0 -10.4 L4.5 -8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
-<g transform="translate(397 38.85) rotate(237)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8 M0 -10.4 L4.5 -8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<text x="54" y="485.68" text-anchor="start" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">Launch 1050 m</text>
+<text x="334" y="145.8" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">LCL 3559 m</text>
+<line x1="337.5" x2="337.5" y1="159.18" y2="156.3" class="meteo-sounding-mark-cloud-base" stroke-width="1"/>
+<text x="334" y="159.8" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">cloud base 3490 m</text>
+<text x="334" y="244.72" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">BL top 2829 m</text>
+<line x1="337.5" x2="337.5" y1="248.72" y2="255.22" class="meteo-sounding-mark-usable" stroke-width="1"/>
+<text x="334" y="258.72" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">usable lift 2829 m</text>
+<line x1="48" x2="60" y1="10.5" y2="10.5" class="meteo-sounding-temp" stroke-width="2" stroke-linecap="round"/>
+<text x="64" y="14" text-anchor="start" class="meteo-sounding-trace-label meteo-sounding-haloed-text" stroke-width="2.5">Temperature</text>
+<line x1="146" x2="158" y1="10.5" y2="10.5" class="meteo-sounding-dewpoint" stroke-width="2" stroke-linecap="round"/>
+<text x="162" y="14" text-anchor="start" class="meteo-sounding-trace-label meteo-sounding-haloed-text" stroke-width="2.5">Dew point</text>
+<line x1="231" x2="243" y1="10.5" y2="10.5" class="meteo-sounding-parcel" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 4"/>
+<text x="247" y="14" text-anchor="start" class="meteo-sounding-trace-label meteo-sounding-haloed-text" stroke-width="2.5">Parcel</text>
+<g transform="translate(397 497.5) rotate(175)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<g transform="translate(397 449.04) rotate(191)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L4.5 -12.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<g transform="translate(397 394.85) rotate(199)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L4.5 -12.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<g transform="translate(397 333.88) rotate(207)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L4.5 -12.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<g transform="translate(397 272.92) rotate(215)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<g transform="translate(397 205.18) rotate(223)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<g transform="translate(397 137.44) rotate(231)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8 M0 -10.4 L4.5 -8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
+<g transform="translate(397 63) rotate(237)"><path d="M0 5 L0 -20 M0 -20 L8 -15.6 M0 -15.2 L8 -10.8 M0 -10.4 L4.5 -8" class="meteo-sounding-barb" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
 <text x="194" y="555" text-anchor="middle" class="meteo-sounding-note">8 published levels · top of column 4250 m</text>
 </svg>

@@ -1,45 +1,43 @@
 import type { History, HistoryPoint, StationMeta } from "./contract.js";
 import {
+  COMPASS_POINTS,
   KMH_PER_MPS,
+  KT_PER_MPS,
+  MPH_PER_MPS,
+  SPEED_UNITS,
+  compassDirection,
+  convertSpeed,
   degreesToRadians,
+  isSpeedUnit,
   normalizeDegrees,
   radiansToDegrees,
   solarEventsForDate,
+  speedToMps,
+  speedUnitLabel,
+  type CompassPoint,
+  type SpeedUnit,
 } from "@azohra/meteo.core";
 
-export { KMH_PER_MPS };
+export {
+  COMPASS_POINTS,
+  KMH_PER_MPS,
+  KT_PER_MPS,
+  MPH_PER_MPS,
+  SPEED_UNITS,
+  compassDirection,
+  convertSpeed,
+  isSpeedUnit,
+  normalizeDegrees,
+  speedToMps,
+  speedUnitLabel,
+  type CompassPoint,
+  type SpeedUnit,
+};
 
 export const CALM_THRESHOLD_MPS = 0.5;
 
 export function isCalm(speedMps: number): boolean {
   return speedMps < CALM_THRESHOLD_MPS;
-}
-
-export const SPEED_UNITS = ["kmh", "knots", "mph", "mps"] as const;
-export type SpeedUnit = (typeof SPEED_UNITS)[number];
-
-const KNOTS_PER_MPS = 1 / 0.514444;
-const MPH_PER_MPS = 1 / 0.44704;
-
-function unitsPerMps(unit: SpeedUnit): number {
-  switch (unit) {
-    case "kmh":
-      return KMH_PER_MPS;
-    case "knots":
-      return KNOTS_PER_MPS;
-    case "mph":
-      return MPH_PER_MPS;
-    case "mps":
-      return 1;
-  }
-}
-
-export function speedFromMps(mps: number, unit: SpeedUnit): number {
-  return mps * unitsPerMps(unit);
-}
-
-export function speedToMps(value: number, unit: SpeedUnit): number {
-  return value / unitsPerMps(unit);
 }
 
 export type SpeedThresholds = {
@@ -51,52 +49,12 @@ export function thresholdsToMps(thresholds: SpeedThresholds): number[] {
   return thresholds.values.map((value) => speedToMps(value, thresholds.unit));
 }
 
-export function speedUnitLabel(unit: SpeedUnit): string {
-  switch (unit) {
-    case "kmh":
-      return "km/h";
-    case "knots":
-      return "kn";
-    case "mph":
-      return "mph";
-    case "mps":
-      return "m/s";
-  }
-}
-
-export { normalizeDegrees };
-
 export function radians(value: number): number {
   return degreesToRadians(value);
 }
 
 export function degrees(radianValue: number): number {
   return radiansToDegrees(radianValue);
-}
-
-export const COMPASS_POINTS = [
-  "N",
-  "NNE",
-  "NE",
-  "ENE",
-  "E",
-  "ESE",
-  "SE",
-  "SSE",
-  "S",
-  "SSW",
-  "SW",
-  "WSW",
-  "W",
-  "WNW",
-  "NW",
-  "NNW",
-] as const;
-export type CompassPoint = (typeof COMPASS_POINTS)[number];
-
-export function compassDirection(bearingDeg: number): CompassPoint {
-  const normalized = normalizeDegrees(bearingDeg);
-  return COMPASS_POINTS[Math.round(normalized / 22.5) % COMPASS_POINTS.length] as CompassPoint;
 }
 
 export type PeriodSummary = {
@@ -221,9 +179,11 @@ export function lastNightLowC(
   const dayMs = 86_400_000;
   const dateKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   /* Walk back to the latest sunrise already behind now, then pair it with
-   * the sunset before it. */
+   * the sunset before it. Start one UTC day ahead so eastern-hemisphere
+   * mornings whose local date is ahead of the UTC date still find last
+   * night's sunrise instead of two nights ago. */
   for (
-    let dayStart = Math.floor(nowMs / dayMs) * dayMs;
+    let dayStart = (Math.floor(nowMs / dayMs) + 1) * dayMs;
     dayStart >= nowMs - 3 * dayMs;
     dayStart -= dayMs
   ) {

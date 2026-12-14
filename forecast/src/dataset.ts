@@ -5,6 +5,7 @@ import type { PublishedManifest, PublishedManifestReader } from "./publish.js";
 import {
   REQUEST_TIMEOUT_S,
   USER_AGENT,
+  cancelResponseBody,
   transportBackoff,
   type TransportFetch,
   type TransportResponse,
@@ -192,6 +193,8 @@ export async function fetchPublished(
       });
       if (response.status === 200) {
         payload = new Uint8Array(await response.arrayBuffer());
+      } else {
+        await cancelResponseBody(response);
       }
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
@@ -251,6 +254,15 @@ export async function publishedHistory(
 ): Promise<Uint8Array> {
   const payload = await fetchPublished(documentPaths.history(modelSlug, siteId, month), options);
   return payload ?? new Uint8Array(0);
+}
+
+export async function publishedHistoryIndex(
+  modelSlug: string,
+  siteId: string,
+  month: string,
+  options: DatasetOptions = {},
+): Promise<Uint8Array | null> {
+  return fetchPublished(documentPaths.historyIndex(modelSlug, siteId, month), options);
 }
 
 export async function prefetchedManifestReader(

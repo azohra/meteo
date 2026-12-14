@@ -786,6 +786,31 @@ it("spot-checks gustInstantVariable only on the first forecast hour", async () =
   expect(instantGustFetches).toEqual([fileUrl(TEST_MODEL, date, "00", 3, "WindGust_AGL-10m")]);
 });
 
+it("a 404 on optional gustInstantVariable or cinVariable does not discard primary windGustMps or capeJkg", async () => {
+  const date = "20260808";
+  const store = fakeDatamart(date);
+  store.delete(fileUrl(TEST_MODEL, date, "00", 3, "WindGust_AGL-10m"));
+  store.delete(fileUrl(TEST_MODEL, date, "00", 3, "CIN_Sfc"));
+  store.delete(fileUrl(TEST_MODEL, date, "00", 6, "CIN_Sfc"));
+
+  const built = await buildProfiles(
+    TEST_MODEL,
+    { date, hour: "00" },
+    "2026-08-08T00:00:00Z",
+    [DUNDEE],
+    new DownloadCounters(),
+    { wire: fakeWire(store) },
+  );
+
+  const profile = built.profiles[0] as unknown as PublishedProfile;
+  const [first, second] = profile.hours;
+  expect(first!.surface["windGustMps"]).toBe(9.4);
+  expect(first!.surface["capeJkg"]).toBe(850.0);
+  expect(first!.surface).not.toHaveProperty("cinJkg");
+  expect(second!.surface["windGustMps"]).toBe(9.4);
+  expect(second!.surface).not.toHaveProperty("cinJkg");
+});
+
 it("GDPS CAPE thins one regime earlier than the other fields", () => {
   // Live behaviour: CAPE/CIN present at 003/024/174/240, absent at 001
   // (hourly regime) and 171 (3-hourly non-6-hourly past 168).
@@ -921,5 +946,55 @@ describe("buildEccc", () => {
     expect(members).toHaveLength(1);
     expect(members[0]!.lines).toHaveLength(1);
     expect(JSON.parse(members[0]!.lines[0]!)).toEqual(document);
+  });
+
+  it("seeds remote <month>.index.json alongside <month>.jsonl.gz so CI appends history in O(1)", async () => {
+    scratch = mkdtempSync(join(tmpdir(), "eccc-index-seed-"));
+    const sitesPath = writeSites(scratch);
+    const outputRoot = join(scratch, "data");
+    // Prior archive bytes are intentionally non-gzip: if appendHistory fell
+    // back to decompressing the archive (O(N)), splitMembers would throw.
+    const priorArchive = new Uint8Array(64).fill(0x41);
+    const priorIndex = JSON.stringify({
+      schemaVersion: 1,
+      archive: "2026-08.jsonl.gz",
+      archiveLength: priorArchive.byteLength,
+      members: [
+        {
+          byteOffset: 0,
+          byteLength: priorArchive.byteLength,
+          lines: 1,
+          referenceTime: "2026-08-07T00:00:00Z",
+          generatedAt: "2026-08-07T04:00:00Z",
+        },
+      ],
+    });
+    const dataset = stubFetch([
+      { status: 404 }, // manifest gate
+      { status: 200, body: priorArchive }, // publishedHistory (.jsonl.gz)
+      { status: 200, body: priorIndex }, // publishedHistoryIndex (.index.json)
+    ]);
+
+    const built = await buildEccc(TEST_MODEL, {
+      sitesPath,
+      outputRoot,
+      referenceTime: "2026-08-08T00:00:00Z",
+      dataset: { fetch: dataset.fetch },
+      wire: fakeWire(fakeDatamart("20260808")),
+      generatedAt: () => "2026-08-08T04:30:00Z",
+      log: () => {},
+    });
+
+    expect(built).toBe(true);
+    const updatedIndex = JSON.parse(
+      readFileSync(
+        join(outputRoot, "test-10km", "history", "dundee", "2026-08.index.json"),
+        "utf-8",
+      ),
+    ) as { archiveLength: number; members: Array<{ byteOffset: number; referenceTime?: string }> };
+    expect(updatedIndex.members).toHaveLength(2);
+    expect(updatedIndex.members[0]!.referenceTime).toBe("2026-08-07T00:00:00Z");
+    expect(updatedIndex.members[1]!.byteOffset).toBe(priorArchive.byteLength);
+    expect(updatedIndex.members[1]!.referenceTime).toBe("2026-08-08T00:00:00Z");
   });
 });

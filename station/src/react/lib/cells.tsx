@@ -1,6 +1,7 @@
 "use client";
 import { directionCellNodes, stationNameNode } from "../../scene/index.js";
-import type { Station, StationStrings } from "../../index.js";
+import type { Station } from "../../contract.js";
+import type { StationStrings } from "../../strings.js";
 import { renderChildren, renderChild } from "../components/SceneTree.js";
 
 export function DirectionCell({

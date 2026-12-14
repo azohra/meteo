@@ -84,6 +84,11 @@ export class HeaderBitReader {
     }
     const b = this.data[this.position++]!;
     if (this.skipNextBit) {
+      if (b >= 0x80) {
+        throw new J2kFormatError(
+          `illegal byte 0x${b.toString(16)} after 0xFF in packet header (bit-stuffing requires MSB 0)`,
+        );
+      }
       this.buffer = (this.buffer << 7) | b;
       this.bufferSize += 7;
       this.skipNextBit = false;
@@ -115,7 +120,15 @@ export class HeaderBitReader {
     this.bufferSize = 0;
     // A header ending in 0xFF still owes its stuffing byte.
     if (this.skipNextBit) {
-      this.position++;
+      if (this.position >= this.end) {
+        throw new J2kFormatError("packet header ends in 0xFF without a stuffing byte");
+      }
+      const b = this.data[this.position++]!;
+      if (b >= 0x80) {
+        throw new J2kFormatError(
+          `illegal byte 0x${b.toString(16)} after 0xFF in packet header (bit-stuffing requires MSB 0)`,
+        );
+      }
       this.skipNextBit = false;
     }
   }
@@ -194,8 +207,14 @@ function bandsOf(header: CodestreamHeader, r: number, resolutions: ResolutionInf
       throw new J2kFormatError(`QCD has no exponent for subband index ${exponentIndex}`);
     }
     const mb = exponent + guard - 1;
-    if (mb < 0 || mb > 30) {
-      throw new J2kFormatError(`subband Mb ${mb} outside the int32 carrier's [0, 30]`);
+    if (mb < 0) {
+      throw new J2kFormatError(`subband Mb ${mb} is negative`);
+    }
+    if (mb > 30) {
+      throw new UnsupportedJ2kError(
+        "deep subband dynamic range",
+        `subband Mb ${mb} exceeds the int32 carrier's maximum of 30`,
+      );
     }
     return mb;
   };
@@ -261,6 +280,26 @@ function walkPackets(
   const collectAll = bandFilters === undefined;
   let totalCodeblocks = 0;
 
+  if (header.progressionOrder > 2) {
+    for (let r = 0; r < resolutions.length; r++) {
+      const res = resolutions[r]!;
+      if (res.width === 0 || res.height === 0) continue;
+      const pgx0 = Math.floor(res.x0 / DEFAULT_PRECINCT_SIZE);
+      const pgy0 = Math.floor(res.y0 / DEFAULT_PRECINCT_SIZE);
+      const pgx1 = Math.ceil((res.x0 + res.width) / DEFAULT_PRECINCT_SIZE);
+      const pgy1 = Math.ceil((res.y0 + res.height) / DEFAULT_PRECINCT_SIZE);
+      const precincts = (pgx1 - pgx0) * (pgy1 - pgy0);
+      if (precincts > 1) {
+        throw new UnsupportedJ2kError(
+          "position-major progression with several precincts",
+          `progression order ${header.progressionOrder} over ` +
+            `${precincts} precincts at resolution ${r}; ` +
+            "only LRCP/RLCP/RPCL degenerate to resolution-then-precinct order",
+        );
+      }
+    }
+  }
+
   for (let r = 0; r < resolutions.length; r++) {
     const res = resolutions[r]!;
     if (res.width === 0 || res.height === 0) continue;
@@ -269,14 +308,6 @@ function walkPackets(
     const pgy0 = Math.floor(res.y0 / DEFAULT_PRECINCT_SIZE);
     const pgx1 = Math.ceil((res.x0 + res.width) / DEFAULT_PRECINCT_SIZE);
     const pgy1 = Math.ceil((res.y0 + res.height) / DEFAULT_PRECINCT_SIZE);
-    if ((pgx1 - pgx0) * (pgy1 - pgy0) > 1 && header.progressionOrder > 2) {
-      throw new UnsupportedJ2kError(
-        "position-major progression with several precincts",
-        `progression order ${header.progressionOrder} over ` +
-          `${(pgx1 - pgx0) * (pgy1 - pgy0)} precincts at resolution ${r}; ` +
-          "only LRCP/RLCP/RPCL degenerate to resolution-then-precinct order",
-      );
-    }
     const bandDivisor = r === 0 ? 1 : 2;
     const bands = bandsOf(header, r, resolutions);
 

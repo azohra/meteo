@@ -1,20 +1,56 @@
 import { analyzeForecast, type ForecastAnalysis } from "../analyze/index.js";
 import { compareAnalyses } from "../compare.js";
-import type { SiteForecast } from "../contract.js";
+import type { SiteContext, SiteForecast } from "../contract.js";
 import { localDateKey } from "../derive/day-window.js";
 import {
   buildCompareBoardScene,
   type CompareBoardRow,
   type CompareBoardScene,
 } from "../compare-board/index.js";
+import { BRIEFING_STRINGS, briefingEmptyMessage, briefingEmptyRole } from "../strings.js";
 import type { DisplayUnits } from "../units.js";
-import { MeteoBriefingElement, parseUnitsFromAttributes } from "./lib/base.js";
+import { MeteoBriefingElement, parseUnitsFromAttributes, resolveBooleanAttr } from "./lib/base.js";
 import { formatElementDayLabel, h } from "./lib/dom.js";
 import { buildCompareBoardSvgDom } from "./lib/svg-dom.js";
 
 let boardIdCounter = 0;
 
-/** Interactive `<meteo-compare-board>` custom element; clicking a row switches model. */
+function sameRefs<T>(a: readonly T[] | undefined, b: readonly T[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+interface SceneCache {
+  explicitScene: CompareBoardScene | null | undefined;
+  analyses: ReadonlyArray<ForecastAnalysis> | undefined;
+  forecasts: ReadonlyArray<SiteForecast>;
+  dateKey: string | null;
+  timeZone: string;
+  launchM: number | null;
+  siteContext: SiteContext | null;
+  unitsKey: string;
+  result: CompareBoardScene | null;
+}
+
+interface RenderCache {
+  scene: CompareBoardScene | null;
+  selectedModel: string | null;
+  modelLabelsKey: string;
+  selectableModels:
+    | ReadonlySet<string>
+    | ((model: string, row: CompareBoardRow) => boolean)
+    | undefined;
+  unitsKey: string;
+  includeStylesheet: boolean;
+  emptyMsg: string;
+  emptyRole: string;
+}
+
+/** Interactive `<meteo-compare-board>` custom element; selecting a row switches model. */
 export class CompareBoardElement extends MeteoBriefingElement {
   static readonly observedAttributes = [
     "day",
@@ -23,6 +59,7 @@ export class CompareBoardElement extends MeteoBriefingElement {
     "units",
     "speed-unit",
     "altitude-unit",
+    "include-stylesheet",
   ];
 
   #scene: CompareBoardScene | null | undefined = undefined;
@@ -35,6 +72,8 @@ export class CompareBoardElement extends MeteoBriefingElement {
     | ReadonlySet<string>
     | ((model: string, row: CompareBoardRow) => boolean)
     | undefined;
+  #sceneCache: SceneCache | null = null;
+  #renderCache: RenderCache | null = null;
   readonly #idPrefix = `meteo-board-el-${++boardIdCounter}`;
 
   constructor() {
@@ -113,53 +152,81 @@ export class CompareBoardElement extends MeteoBriefingElement {
     this.requestRender();
   }
 
+  protected override disconnected(): void {
+    this.#renderCache = null;
+  }
+
   protected override render(): void {
     const ambient = this.ambient();
     const timeZone = this.getAttribute("time-zone") ?? ambient?.timeZone ?? "UTC";
     const launch = this.#launch !== undefined ? this.#launch : (ambient?.launch ?? null);
+    const siteContext = ambient?.siteContext ?? null;
     const attrUnits = parseUnitsFromAttributes(this);
     const units: DisplayUnits | undefined =
       attrUnits || this.#units || ambient?.units
         ? { ...ambient?.units, ...attrUnits, ...this.#units }
         : undefined;
+    const unitsKey = `${units?.speed ?? ""}|${units?.altitude ?? ""}|${units?.temperature ?? ""}|${units?.pressure ?? ""}`;
     const selectedModel = this.getAttribute("model") ?? ambient?.selectedModel ?? null;
+    const includeStylesheet = resolveBooleanAttr(this, "include-stylesheet", true);
 
-    let scene: CompareBoardScene | null = this.#scene ?? null;
-    if (!scene) {
-      const sourceForecasts =
-        this.#forecasts ?? (ambient ? Object.values(ambient.forecastsByModel) : []);
-      const analyses =
-        this.#analyses ??
-        sourceForecasts.map((profile) => analyzeForecast(profile, { timeZone, launch }));
-      const dateKey =
-        this.getAttribute("day") ??
-        ambient?.selectedDay ??
-        analyses[0]?.coveredDays[0] ??
-        (sourceForecasts[0]?.hours[0]
-          ? localDateKey(sourceForecasts[0].hours[0].validAt, timeZone)
-          : null);
-      if (analyses.length > 0 && dateKey) {
-        try {
-          scene = buildCompareBoardScene(analyses, compareAnalyses(analyses), {
-            dateKey,
-            timeZone,
-            units,
-          });
-        } catch {
-          scene = null;
+    const sourceForecasts =
+      this.#forecasts ?? (ambient ? Object.values(ambient.forecastsByModel) : []);
+    const requestedDateKey =
+      this.#scene?.dateKey ??
+      this.getAttribute("day") ??
+      ambient?.selectedDay ??
+      this.#analyses?.[0]?.coveredDays[0] ??
+      (sourceForecasts[0]?.hours[0]
+        ? localDateKey(sourceForecasts[0].hours[0].validAt, timeZone)
+        : null);
+    const launchM = launch?.elevationM ?? null;
+
+    let scene: CompareBoardScene | null;
+    const cached = this.#sceneCache;
+    if (
+      cached &&
+      cached.explicitScene === this.#scene &&
+      sameRefs(cached.analyses, this.#analyses) &&
+      sameRefs(cached.forecasts, sourceForecasts) &&
+      cached.dateKey === requestedDateKey &&
+      cached.timeZone === timeZone &&
+      cached.launchM === launchM &&
+      cached.siteContext === siteContext &&
+      cached.unitsKey === unitsKey
+    ) {
+      scene = cached.result;
+    } else {
+      scene = this.#scene ?? null;
+      if (!scene && requestedDateKey) {
+        const analyses =
+          this.#analyses ??
+          sourceForecasts.map((profile) =>
+            analyzeForecast(profile, { timeZone, launch, siteContext }),
+          );
+        if (analyses.length > 0) {
+          try {
+            scene = buildCompareBoardScene(analyses, compareAnalyses(analyses), {
+              dateKey: requestedDateKey,
+              timeZone,
+              units,
+            });
+          } catch {
+            scene = null;
+          }
         }
       }
-    }
-
-    if (!scene) {
-      this.replaceChildren(
-        h(
-          "div",
-          { class: "meteo-briefing-empty", role: "note" },
-          "No multi-model forecasts available.",
-        ),
-      );
-      return;
+      this.#sceneCache = {
+        explicitScene: this.#scene,
+        analyses: this.#analyses ? [...this.#analyses] : undefined,
+        forecasts: [...sourceForecasts],
+        dateKey: requestedDateKey,
+        timeZone,
+        launchM,
+        siteContext,
+        unitsKey,
+        result: scene,
+      };
     }
 
     const mergedModelLabels =
@@ -169,6 +236,39 @@ export class CompareBoardElement extends MeteoBriefingElement {
             ...this.#modelLabels,
           }
         : undefined;
+    const modelLabelsKey = mergedModelLabels ? JSON.stringify(mergedModelLabels) : "";
+    const emptyMsg = briefingEmptyMessage(ambient, BRIEFING_STRINGS.emptyCompare);
+    const emptyRole = briefingEmptyRole(ambient);
+
+    const prevRender = this.#renderCache;
+    if (
+      prevRender &&
+      prevRender.scene === scene &&
+      prevRender.selectedModel === selectedModel &&
+      prevRender.modelLabelsKey === modelLabelsKey &&
+      prevRender.selectableModels === this.#selectableModels &&
+      prevRender.unitsKey === unitsKey &&
+      prevRender.includeStylesheet === includeStylesheet &&
+      prevRender.emptyMsg === emptyMsg &&
+      prevRender.emptyRole === emptyRole
+    ) {
+      return;
+    }
+    this.#renderCache = {
+      scene,
+      selectedModel,
+      modelLabelsKey,
+      selectableModels: this.#selectableModels,
+      unitsKey,
+      includeStylesheet,
+      emptyMsg,
+      emptyRole,
+    };
+
+    if (!scene) {
+      this.replaceChildren(h("div", { class: "meteo-briefing-empty", role: emptyRole }, emptyMsg));
+      return;
+    }
 
     const canSelectRow = (row: CompareBoardRow): boolean => {
       if (this.#selectableModels === undefined) return true;
@@ -178,15 +278,17 @@ export class CompareBoardElement extends MeteoBriefingElement {
       return this.#selectableModels.has(row.model);
     };
 
+    const hasSelectableRow = scene.rows.some((row) => canSelectRow(row));
+
     const svg = buildCompareBoardSvgDom(scene, {
       idPrefix: this.#idPrefix,
       units,
       selectedModel,
       modelLabels: mergedModelLabels,
       selectableModels: this.#selectableModels,
+      includeStylesheet,
       onSelectModel: (model: string, row: CompareBoardRow) => {
         if (!canSelectRow(row)) return;
-        ambient?.selectModel(model);
         this.dispatchEvent(
           new CustomEvent("meteo-model-select", {
             bubbles: true,
@@ -204,11 +306,11 @@ export class CompareBoardElement extends MeteoBriefingElement {
         h(
           "div",
           { class: "meteo-briefing-header" },
-          h("span", { class: "meteo-briefing-microlabel" }, "Model comparison"),
+          h("span", { class: "meteo-briefing-microlabel" }, BRIEFING_STRINGS.compareTitle),
           h(
             "span",
             { class: "meteo-briefing-subtitle" },
-            `${formatElementDayLabel(scene.dateKey)} · ${scene.rows.length} ${scene.rows.length === 1 ? "model" : "models"}`,
+            `${formatElementDayLabel(scene.dateKey)} · ${scene.rows.length} ${scene.rows.length === 1 ? "model" : "models"}${hasSelectableRow ? ` · ${BRIEFING_STRINGS.compareHint}` : ""}`,
           ),
         ),
         h("div", { class: "meteo-briefing-compare-scroll" }, svg),

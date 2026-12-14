@@ -53,45 +53,69 @@ export function readingToArchiveSample(reading: Reading): StationSample {
   };
 }
 
+type IndexedSample = { ms: number; sample: StationSample };
+
+function lowerBoundSample(list: ReadonlyArray<IndexedSample>, targetMs: number): number {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((list[mid] as IndexedSample).ms < targetMs) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 /** Bounded in-memory StationArchive, deduplicated by observedAt and sorted ascending. */
 export function memoryStationArchive(
   options: { maxSamplesPerStation?: number } = {},
 ): StationArchive {
   const maxSamples = options.maxSamplesPerStation ?? DEFAULT_MAX_SAMPLES_PER_STATION;
-  const byStation = new Map<string, Map<string, StationSample>>();
-
-  const sortedFor = (stationId: string): StationSample[] => {
-    const store = byStation.get(stationId);
-    if (!store || store.size === 0) return [];
-    return [...store.values()].sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
-  };
+  const byStation = new Map<string, IndexedSample[]>();
 
   return {
     append(stationId, samples) {
       if (samples.length === 0) return;
-      let store = byStation.get(stationId);
-      if (!store) {
-        store = new Map();
-        byStation.set(stationId, store);
+      let list = byStation.get(stationId);
+      if (!list) {
+        list = [];
+        byStation.set(stationId, list);
       }
       for (const sample of samples) {
-        store.set(sample.observedAt, sample);
+        const ms = Date.parse(sample.observedAt);
+        const last = list[list.length - 1];
+        if (!last || ms > last.ms) {
+          list.push({ ms, sample });
+        } else if (ms === last.ms) {
+          list[list.length - 1] = { ms, sample };
+        } else {
+          const index = lowerBoundSample(list, ms);
+          if (list[index]?.ms === ms) {
+            list[index] = { ms, sample };
+          } else {
+            list.splice(index, 0, { ms, sample });
+          }
+        }
       }
-      if (store.size > maxSamples) {
-        const sorted = sortedFor(stationId);
-        const keep = sorted.slice(sorted.length - maxSamples);
-        store.clear();
-        for (const sample of keep) store.set(sample.observedAt, sample);
+      if (list.length > maxSamples) {
+        list.splice(0, list.length - maxSamples);
       }
     },
     readRange(stationId, fromMs, toMs) {
-      return sortedFor(stationId).filter((sample) => {
-        const ms = Date.parse(sample.observedAt);
-        return ms >= fromMs && ms < toMs;
-      });
+      const list = byStation.get(stationId);
+      if (!list || list.length === 0 || fromMs >= toMs) return [];
+      const start = lowerBoundSample(list, fromMs);
+      const end = lowerBoundSample(list, toMs);
+      const out: StationSample[] = [];
+      for (let index = start; index < end; index += 1) {
+        out.push((list[index] as IndexedSample).sample);
+      }
+      return out;
     },
     readAll(stationId) {
-      return sortedFor(stationId);
+      const list = byStation.get(stationId);
+      if (!list || list.length === 0) return [];
+      return list.map((entry) => entry.sample);
     },
   };
 }
@@ -177,6 +201,8 @@ export function aggregateArchivePoints(
     let tempMax: number | null = null;
     let pressureSum = 0;
     let pressureCount = 0;
+    let pressureMin: number | null = null;
+    let pressureMax: number | null = null;
 
     for (const point of group) {
       speedSum += point.windAvgMps;
@@ -195,46 +221,70 @@ export function aggregateArchivePoints(
       if (point.temperatureC != null) {
         tempSum += point.temperatureC;
         tempCount += 1;
-        tempMin = tempMin == null ? point.temperatureC : Math.min(tempMin, point.temperatureC);
-        tempMax = tempMax == null ? point.temperatureC : Math.max(tempMax, point.temperatureC);
+        const lo = point.temperatureMinC ?? point.temperatureC;
+        const hi = point.temperatureMaxC ?? point.temperatureC;
+        tempMin = tempMin == null ? lo : Math.min(tempMin, lo);
+        tempMax = tempMax == null ? hi : Math.max(tempMax, hi);
       }
       if (point.seaLevelPressureHpa != null) {
         pressureSum += point.seaLevelPressureHpa;
         pressureCount += 1;
+        const lo = point.seaLevelPressureMinHpa ?? point.seaLevelPressureHpa;
+        const hi = point.seaLevelPressureMaxHpa ?? point.seaLevelPressureHpa;
+        pressureMin = pressureMin == null ? lo : Math.min(pressureMin, lo);
+        pressureMax = pressureMax == null ? hi : Math.max(pressureMax, hi);
       }
     }
 
     const windAvgMps = speedSum / group.length;
-    const vector = directed > 0 ? componentsToWind(uSum / directed, vSum / directed) : null;
+    /* Divide vector sums by the full bucket (including calms as zero vectors) so
+     * the vector mean speed never exceeds the scalar mean speed. */
+    const vector = directed > 0 ? componentsToWind(uSum / group.length, vSum / group.length) : null;
     return {
       observedAt: new Date(bucketStart).toISOString(),
       windAvgMps,
       windGustMps: gustMax,
       windLullMps: lullMin,
-      windDirectionDeg: isCalm(windAvgMps) || vector == null ? null : vector.directionDeg,
+      windDirectionDeg:
+        isCalm(windAvgMps) || vector == null || vector.speedMps < 1e-9 ? null : vector.directionDeg,
       ...(vector != null ? { windVectorAvgMps: vector.speedMps } : {}),
       temperatureC: tempCount > 0 ? tempSum / tempCount : null,
       ...(tempMin != null ? { temperatureMinC: tempMin } : {}),
       ...(tempMax != null ? { temperatureMaxC: tempMax } : {}),
       ...(pressureCount > 0 ? { seaLevelPressureHpa: pressureSum / pressureCount } : {}),
+      ...(pressureMin != null ? { seaLevelPressureMinHpa: pressureMin } : {}),
+      ...(pressureMax != null ? { seaLevelPressureMaxHpa: pressureMax } : {}),
     };
   });
 }
 
+const standardOffsetFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getStandardOffsetFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = standardOffsetFormatters.get(timeZone);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  standardOffsetFormatters.set(timeZone, formatter);
+  return formatter;
+}
+
 /** Standard-time (non-DST) UTC offset in minutes for an IANA time zone; 0 when absent or unknown. */
-export function standardOffsetForTimeZone(timeZone: string | null | undefined): number {
+export function standardOffsetForTimeZone(
+  timeZone: string | null | undefined,
+  referenceYear: number = new Date().getUTCFullYear(),
+): number {
   if (!timeZone) return 0;
   try {
-    const formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
+    const formatter = getStandardOffsetFormatter(timeZone);
     const offsetAt = (ms: number): number => {
       const parts: Record<string, string> = {};
       for (const { type, value } of formatter.formatToParts(new Date(ms))) {
@@ -252,8 +302,8 @@ export function standardOffsetForTimeZone(timeZone: string | null | undefined): 
     };
     /* Daylight saving always shifts clocks forward, so standard time is the minimum offset. */
     return Math.min(
-      offsetAt(Date.UTC(2026, 0, 1, 12, 0, 0)),
-      offsetAt(Date.UTC(2026, 6, 1, 12, 0, 0)),
+      offsetAt(Date.UTC(referenceYear, 0, 1, 12, 0, 0)),
+      offsetAt(Date.UTC(referenceYear, 6, 1, 12, 0, 0)),
     );
   } catch {
     return 0;

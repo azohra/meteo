@@ -64,7 +64,7 @@ describe("WindHistoryChart", () => {
       <WindHistoryChart
         station={okStation()}
         thresholds={{ unit: "kmh", values: [12, 20] }}
-        unit="knots"
+        unit="kt"
       />,
     );
     const gridLabels = Array.from(container.querySelectorAll(".meteo-grid-label")).map(
@@ -78,8 +78,8 @@ describe("WindHistoryChart", () => {
     const { container: knotsDeclared } = render(
       <WindHistoryChart
         station={okStation()}
-        thresholds={{ unit: "knots", values: [7.5] }}
-        unit="knots"
+        thresholds={{ unit: "kt", values: [7.5] }}
+        unit="kt"
       />,
     );
     expect(
@@ -212,5 +212,74 @@ describe("WindHistoryChart", () => {
 
     const { container: tall } = render(<WindHistoryChart plotHeight={160} station={okStation()} />);
     expect(tall.querySelector(".meteo-wind-chart-svg")?.getAttribute("height")).toBe("234");
+  });
+
+  it("keeps vane guide lines above compass labels, reserves right gutter, drops crowded penultimate vanes, and haloes/flips threshold labels", () => {
+    /* Non-uniform trailing bin that would crowd the penultimate vane/label without spacing checks. */
+    const base = makePoints(13);
+    const crowdedPoints = [
+      ...base.slice(0, 12),
+      {
+        ...base[11]!,
+        observedAt: iso(Date.parse(base[11]!.observedAt) + 30_000),
+      },
+    ];
+    const station = okStation({ history: { periodMinutes: 5, points: crowdedPoints } });
+    const { container } = render(
+      <WindHistoryChart station={station} thresholds={{ unit: "kmh", values: [12, 20, 25] }} />,
+    );
+
+    /* Rightmost vane label stays >= 14px inside the 360px SVG viewBox so 3-letter compass labels never clip. */
+    const vaneLabels = Array.from(container.querySelectorAll(".meteo-wind-vane-label"));
+    const xs = vaneLabels.map((el) => Number(el.getAttribute("x")));
+    expect(xs.length).toBeGreaterThan(0);
+    expect(xs[xs.length - 1]).toBeLessThanOrEqual(346);
+    for (let i = 1; i < xs.length; i += 1) {
+      expect((xs[i] as number) - (xs[i - 1] as number)).toBeGreaterThanOrEqual(29.5);
+    }
+
+    /* Guide lines stop at plotBottom (86 at fallback 360px width), never cutting through compass letters (98). */
+    for (const guide of Array.from(container.querySelectorAll(".meteo-wind-guide"))) {
+      expect(Number(guide.getAttribute("y2"))).toBe(86);
+    }
+
+    /* Threshold labels have halo pills, stay inside the plot top (never clipped at scaleMax), and never collide vertically. */
+    const pills = container.querySelectorAll(".meteo-wind-threshold-pill");
+    const threshLabels = Array.from(container.querySelectorAll(".meteo-wind-threshold-label"));
+    expect(pills.length).toBe(threshLabels.length);
+    const ys = threshLabels.map((el) => Number(el.getAttribute("y")));
+    for (const y of ys) {
+      expect(y).toBeGreaterThanOrEqual(18);
+      expect(y).toBeLessThanOrEqual(84);
+    }
+    for (let i = 1; i < ys.length; i += 1) {
+      expect((ys[i] as number) - (ys[i - 1] as number)).toBeGreaterThanOrEqual(11.5);
+    }
+  });
+
+  it("supports keyboard inspection with ArrowLeft, ArrowRight, Home, End, and Escape", () => {
+    const station = okStation();
+    const points = station.history!.points;
+    const { container } = render(<WindHistoryChart formatTime={isoTime} station={station} />);
+    const hit = container.querySelector(".meteo-hit") as SVGRectElement;
+    expect(hit.getAttribute("tabindex")).toBe("0");
+
+    const strong = () => container.querySelector(".meteo-wind-chart-readout strong")?.textContent;
+    fireEvent.keyDown(hit, { key: "ArrowLeft" });
+    expect(strong()).toBe(isoTime(new Date(points[points.length - 1]!.observedAt)));
+
+    fireEvent.keyDown(hit, { key: "ArrowLeft" });
+    expect(strong()).toBe(isoTime(new Date(points[points.length - 2]!.observedAt)));
+
+    fireEvent.keyDown(hit, { key: "Home" });
+    expect(strong()).toBe(isoTime(new Date(points[0]!.observedAt)));
+
+    fireEvent.keyDown(hit, { key: "End" });
+    expect(strong()).toBe(isoTime(new Date(points[points.length - 1]!.observedAt)));
+
+    fireEvent.keyDown(hit, { key: "Escape" });
+    expect(container.querySelector(".meteo-wind-chart-readout")?.textContent).toContain(
+      defaultStrings.inspectHint,
+    );
   });
 });

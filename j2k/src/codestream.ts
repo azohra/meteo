@@ -22,6 +22,11 @@ const EOC = 0xffd9;
 const SKIPPED_MAIN = new Set([COM, TLM, PLM, CRG]);
 const SKIPPED_TILE = new Set([COM, PLT]);
 
+// Single-tile in-memory bounds: keep tile allocations bounded and the
+// 8-column vertical DWT strip shifts (`height << 4`) within signed int32.
+const MAX_TILE_DIM = 1 << 24;
+const MAX_TILE_SAMPLES = 1 << 26;
+
 function markerName(marker: number): string {
   return `0x${marker.toString(16)}`;
 }
@@ -124,7 +129,7 @@ function parseSiz(cs: Uint8Array, at: number, length: number): SizInfo {
   if (components !== 1) {
     throw new UnsupportedJ2kError(
       "multiple components",
-      `SIZ declares ${components} components; GRIB 5.40 fields are a single grayscale plane`,
+      `SIZ declares ${components} components; GRIB 5.40 fields are a single greyscale plane`,
     );
   }
   if (xt === 0 || yt === 0 || xt0 > x0 || yt0 > y0) {
@@ -136,6 +141,15 @@ function parseSiz(cs: Uint8Array, at: number, length: number): SizInfo {
     throw new UnsupportedJ2kError(
       "multiple tiles",
       `SIZ partitions the image into ${tilesX}x${tilesY} tiles; this decoder handles one tile covering the grid`,
+    );
+  }
+  const width = x1 - x0;
+  const height = y1 - y0;
+  if (width > MAX_TILE_DIM || height > MAX_TILE_DIM || width * height > MAX_TILE_SAMPLES) {
+    throw new UnsupportedJ2kError(
+      "oversized tile",
+      `SIZ declares a ${width}x${height} tile (${width * height} samples); ` +
+        `limits are ${MAX_TILE_DIM} per side and ${MAX_TILE_SAMPLES} total samples`,
     );
   }
   const ssiz = u8(cs, at + 40);
@@ -302,7 +316,7 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
 
   let siz: SizInfo | undefined;
   let cod: CodInfo | undefined;
-  let qcd: QcdInfo | undefined;
+  let mainQcd: { at: number; length: number } | undefined;
   let p = 2;
 
   let sotStart = -1;
@@ -321,8 +335,9 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
     } else if (marker === COD) {
       cod = parseCod(cs, p, length);
     } else if (marker === QCD) {
-      if (cod === undefined) throw new J2kFormatError("QCD appears before COD");
-      qcd = parseQcd(cs, p, length, cod.decompositionLevels);
+      // T.800 allows QCD before COD in the main header; defer exponent-count
+      // validation until COD has supplied the decomposition-level count.
+      mainQcd = { at: p, length };
     } else if (marker === COC || marker === QCC) {
       throw new UnsupportedJ2kError(
         "per-component coding overrides",
@@ -348,7 +363,8 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
   if (sotStart === -1) throw new J2kFormatError("no SOT marker in the main header");
   if (siz === undefined) throw new J2kFormatError("no SIZ marker");
   if (cod === undefined) throw new J2kFormatError("no COD marker");
-  if (qcd === undefined) throw new J2kFormatError("no QCD marker");
+  if (mainQcd === undefined) throw new J2kFormatError("no QCD marker");
+  const qcd = parseQcd(cs, mainQcd.at, mainQcd.length, cod.decompositionLevels);
 
   const lsot = u16(cs, sotStart + 2);
   if (lsot !== 10) throw new J2kFormatError(`SOT length ${lsot}, expected 10`);
@@ -370,6 +386,7 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
 
   p = sotStart + 12;
   let bodyStart = -1;
+  let tileQcd: QcdInfo | undefined;
   let tileQcc: QcdInfo | undefined;
   while (p < tilePartEnd) {
     const marker = u16(cs, p);
@@ -383,6 +400,8 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
     }
     if (marker === PPT) {
       throw packedHeadersError("PPT");
+    } else if (marker === QCD) {
+      tileQcd = parseQcd(cs, p, length, cod.decompositionLevels);
     } else if (marker === QCC) {
       tileQcc = parseQcc(cs, p, length, cod.decompositionLevels);
     } else if (marker === COC || marker === RGN || marker === POC) {
@@ -413,6 +432,20 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
     );
   }
 
+  const effectiveQcd = tileQcc ?? tileQcd ?? qcd;
+  for (let i = 0; i < effectiveQcd.exponents.length; i++) {
+    const mb = effectiveQcd.exponents[i]! + effectiveQcd.guardBits - 1;
+    if (mb < 0) {
+      throw new J2kFormatError(`subband ${i} declares negative Mb ${mb}`);
+    }
+    if (mb > 30) {
+      throw new UnsupportedJ2kError(
+        "deep subband dynamic range",
+        `subband ${i} declares Mb ${mb}; the int32 coefficient carrier supports at most 30`,
+      );
+    }
+  }
+
   return {
     x0: siz.x0,
     y0: siz.y0,
@@ -426,8 +459,8 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
     codeblockWidth: cod.codeblockWidth,
     codeblockHeight: cod.codeblockHeight,
     progressionOrder: cod.progressionOrder,
-    guardBits: (tileQcc ?? qcd).guardBits,
-    exponents: (tileQcc ?? qcd).exponents,
+    guardBits: effectiveQcd.guardBits,
+    exponents: effectiveQcd.exponents,
     bodyStart,
     bodyEnd: tilePartEnd,
   };

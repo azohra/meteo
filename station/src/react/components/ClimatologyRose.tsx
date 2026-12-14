@@ -1,8 +1,10 @@
 "use client";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { climatologyRoseScene } from "../../scene/index.js";
-import type { FavorableDirection, StationClimatology } from "../../index.js";
-import type { ClimatologyFilters, StationStringOverrides } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { StationClimatology } from "../../contract-climatology.js";
+import type { ClimatologyFilters } from "../../climatology.js";
+import type { StationStringOverrides } from "../../strings.js";
 import { renderScene } from "./SceneTree.js";
 import { useStationFeedContext } from "./StationFeedProvider.js";
 

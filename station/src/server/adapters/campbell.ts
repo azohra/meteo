@@ -7,6 +7,7 @@ import { fetchUpstreamText, logUpstreamFailure, type ResolvedEnvironment } from 
 
 const HISTORY_CACHE_TTL_SECONDS = 120;
 const MAX_RESPONSE_BYTES = 524_288;
+const MAX_HISTORY_PAGES = 10;
 
 export type CampbellAdapterOptions = StationAdapterOptions;
 
@@ -19,12 +20,14 @@ type CampbellField = {
 
 type CampbellRecord = {
   time: string;
+  no?: number;
   vals: unknown[];
 };
 
 export type CampbellTable = {
   fields: CampbellField[];
   records: CampbellRecord[];
+  more: boolean;
 };
 
 type TableRole = "current" | "history";
@@ -204,7 +207,7 @@ export const loadCampbellStation = defineStationAdapter<
 
     const [currentSettled, historySettled] = await Promise.allSettled([
       fetchCurrentTable(config, environment),
-      fetchHistoryTable(config, environment, historyHours),
+      fetchHistoryTables(config, environment, historyHours),
     ]);
 
     if (currentSettled.status === "rejected") throw currentSettled.reason;
@@ -216,7 +219,7 @@ export const loadCampbellStation = defineStationAdapter<
     let history: History | null = null;
     try {
       if (historySettled.status === "rejected") throw historySettled.reason;
-      const parsed = parseCampbellHistory(historySettled.value, config);
+      const parsed = extractCampbellHistory(historySettled.value, config);
       air = { temperatureC: parsed.latestTemperatureC, windChillC: parsed.latestWindChillC };
       history = { periodMinutes: config.historyPeriodMinutes, points: parsed.points };
       await environment.cache.put(
@@ -296,24 +299,66 @@ function fetchCurrentTable(config: CampbellStationConfig, environment: ResolvedE
   return fetchCampbellTable(config, environment, {
     table: config.currentTable,
     mode: "most-recent",
-    period: 1,
+    p1: 1,
     order: "real-time",
     cacheTtlSeconds: config.currentCacheTtlSeconds,
   });
 }
 
-function fetchHistoryTable(
+function historyExpectation(config: CampbellStationConfig): {
+  mapping: ResolvedHistoryFields;
+  expectation: CampbellTableExpectation;
+} {
+  const mapping = resolveHistoryFields(config.fields);
+  const contracts: CampbellFieldContract[] = [
+    ...(mapping.temperature != null ? [mapping.temperature] : []),
+    ...(mapping.windChill != null ? [mapping.windChill] : []),
+    mapping.windDirection,
+    mapping.windGust,
+    mapping.windAvg,
+    mapping.windLull,
+  ];
+  return { mapping, expectation: tableExpectation(config, "history", contracts) };
+}
+
+async function fetchHistoryTables(
   config: CampbellStationConfig,
   environment: ResolvedEnvironment,
   historyHours: number,
-) {
-  return fetchCampbellTable(config, environment, {
+): Promise<CampbellTable> {
+  const { expectation } = historyExpectation(config);
+  const firstText = await fetchCampbellTable(config, environment, {
     table: config.historyTable,
     mode: "backfill",
-    period: historyHours * 3_600,
+    p1: historyHours * 3_600,
     order: "collected",
     cacheTtlSeconds: HISTORY_CACHE_TTL_SECONDS,
   });
+  let page = parseCampbellTable(firstText, expectation);
+  const records: CampbellRecord[] = [...page.records];
+  let pagesFetched = 1;
+
+  while (page.more && pagesFetched < MAX_HISTORY_PAGES) {
+    const last = records[records.length - 1];
+    if (!last) break;
+    const nextText = await fetchCampbellTable(config, environment, {
+      table: config.historyTable,
+      mode: last.no != null ? "since-record" : "since-time",
+      p1: last.no != null ? last.no + 1 : last.time,
+      order: "collected",
+      cacheTtlSeconds: HISTORY_CACHE_TTL_SECONDS,
+    });
+    const next = parseCampbellTable(nextText, expectation);
+    pagesFetched += 1;
+    const added = next.records.filter((record) =>
+      last.no != null && record.no != null ? record.no > last.no : record.time > last.time,
+    );
+    if (added.length === 0) break;
+    records.push(...added);
+    page = next;
+  }
+
+  return { fields: page.fields, records, more: page.more };
 }
 
 function fetchCampbellTable(
@@ -321,8 +366,8 @@ function fetchCampbellTable(
   environment: ResolvedEnvironment,
   query: {
     table: string;
-    mode: "backfill" | "most-recent";
-    period: number;
+    mode: "backfill" | "most-recent" | "since-record" | "since-time";
+    p1: number | string;
     order: "collected" | "real-time";
     cacheTtlSeconds: number;
   },
@@ -332,7 +377,7 @@ function fetchCampbellTable(
   url.searchParams.set("uri", `${config.source}.${query.table}`);
   url.searchParams.set("format", "json");
   url.searchParams.set("mode", query.mode);
-  url.searchParams.set("p1", String(query.period));
+  url.searchParams.set("p1", String(query.p1));
   url.searchParams.set("p2", "");
   url.searchParams.set("headsig", "0");
   url.searchParams.set("nextpoll", "60000");
@@ -340,7 +385,7 @@ function fetchCampbellTable(
 
   return fetchUpstreamText(environment, {
     url,
-    cacheKey: `campbell/${config.baseUrl}/${config.source}/${query.table}/${query.mode}/${query.period}/${query.order}`,
+    cacheKey: `campbell/${config.baseUrl}/${config.source}/${query.table}/${query.mode}/${query.p1}/${query.order}`,
     cacheTtlSeconds: query.cacheTtlSeconds,
     subject: `${config.name} ${query.table}`,
     limitBytes: MAX_RESPONSE_BYTES,
@@ -357,32 +402,50 @@ export function parseCampbellCurrent(
   const expectation = tableExpectation(config, "current", contracts);
   const table = parseCampbellTable(value, expectation);
   const columns = columnIndexMap(table);
-  const record = lastRecord(table, expectation.subject);
-  const windAvgMps = campbellSpeedMps(
+  if (table.records.length === 0) {
+    throw new Error(`${expectation.subject} returned no readings`);
+  }
+  let chosenRecord: CampbellRecord | null = null;
+  let windAvgMps: number | null = null;
+  for (let index = table.records.length - 1; index >= 0; index -= 1) {
+    const candidate = table.records[index] as CampbellRecord;
+    const speed = campbellNullableSpeedMps(
+      columns,
+      candidate,
+      mapping.windAvg.name,
+      mapping.speedUnit,
+      expectation.subject,
+    );
+    if (speed != null) {
+      chosenRecord = candidate;
+      windAvgMps = speed;
+      break;
+    }
+  }
+  if (chosenRecord == null || windAvgMps == null) {
+    throw new Error(`${expectation.subject} is missing ${mapping.windAvg.name}`);
+  }
+  const rawDirection = campbellNullableDirection(
     columns,
-    record,
-    mapping.windAvg.name,
-    mapping.speedUnit,
+    chosenRecord,
+    mapping.windDirection.name,
     expectation.subject,
   );
   return {
-    observedAt: naiveLocalToIso(record.time, config.timeZone, { nearMs: nowMs }),
+    observedAt: naiveLocalToIso(chosenRecord.time, config.timeZone, { nearMs: nowMs }),
     windAvgMps,
-    windDirectionDeg: isCalm(windAvgMps)
-      ? null
-      : normalizeDegrees(
-          campbellDirection(columns, record, mapping.windDirection.name, expectation.subject),
-        ),
-    windGustMps: campbellSpeedMps(
+    windDirectionDeg:
+      isCalm(windAvgMps) || rawDirection == null ? null : normalizeDegrees(rawDirection),
+    windGustMps: campbellNullableSpeedMps(
       columns,
-      record,
+      chosenRecord,
       mapping.windGust.name,
       mapping.speedUnit,
       expectation.subject,
     ),
-    windLullMps: campbellSpeedMps(
+    windLullMps: campbellNullableSpeedMps(
       columns,
-      record,
+      chosenRecord,
       mapping.windLull.name,
       mapping.speedUnit,
       expectation.subject,
@@ -397,58 +460,62 @@ export function parseCampbellHistory(
   value: string,
   config: CampbellStationConfig,
 ): { points: HistoryPoint[]; latestTemperatureC: number | null; latestWindChillC: number | null } {
-  const mapping = resolveHistoryFields(config.fields);
-  const contracts: CampbellFieldContract[] = [
-    ...(mapping.temperature != null ? [mapping.temperature] : []),
-    ...(mapping.windChill != null ? [mapping.windChill] : []),
-    mapping.windDirection,
-    mapping.windGust,
-    mapping.windAvg,
-    mapping.windLull,
-  ];
-  const expectation = tableExpectation(config, "history", contracts);
+  const { expectation } = historyExpectation(config);
   const table = parseCampbellTable(value, expectation);
+  return extractCampbellHistory(table, config);
+}
+
+function extractCampbellHistory(
+  table: CampbellTable,
+  config: CampbellStationConfig,
+): { points: HistoryPoint[]; latestTemperatureC: number | null; latestWindChillC: number | null } {
+  const { mapping, expectation } = historyExpectation(config);
   const columns = columnIndexMap(table);
   const latest = lastRecord(table, expectation.subject);
   let previousMs: number | null = null;
-  const points = table.records.map((record): HistoryPoint => {
-    const windAvgMps = campbellSpeedMps(
+  const points: HistoryPoint[] = [];
+  for (const record of table.records) {
+    const observedAt = naiveLocalToIso(record.time, config.timeZone, { afterMs: previousMs });
+    previousMs = Date.parse(observedAt);
+    const windAvgMps = campbellNullableSpeedMps(
       columns,
       record,
       mapping.windAvg.name,
       mapping.speedUnit,
       expectation.subject,
     );
-    const observedAt = naiveLocalToIso(record.time, config.timeZone, { afterMs: previousMs });
-    previousMs = Date.parse(observedAt);
-    return {
+    if (windAvgMps == null) continue;
+    const rawDirection = campbellNullableDirection(
+      columns,
+      record,
+      mapping.windDirection.name,
+      expectation.subject,
+    );
+    points.push({
       observedAt,
       windAvgMps,
-      windGustMps: campbellSpeedMps(
+      windGustMps: campbellNullableSpeedMps(
         columns,
         record,
         mapping.windGust.name,
         mapping.speedUnit,
         expectation.subject,
       ),
-      windLullMps: campbellSpeedMps(
+      windLullMps: campbellNullableSpeedMps(
         columns,
         record,
         mapping.windLull.name,
         mapping.speedUnit,
         expectation.subject,
       ),
-      windDirectionDeg: isCalm(windAvgMps)
-        ? null
-        : normalizeDegrees(
-            campbellDirection(columns, record, mapping.windDirection.name, expectation.subject),
-          ),
+      windDirectionDeg:
+        isCalm(windAvgMps) || rawDirection == null ? null : normalizeDegrees(rawDirection),
       temperatureC:
         mapping.temperature == null
           ? null
           : campbellNullableNumber(columns, record, mapping.temperature.name, expectation.subject),
-    };
-  });
+    });
+  }
   return {
     points,
     latestTemperatureC:
@@ -468,7 +535,7 @@ export function parseCampbellTable(
 ): CampbellTable {
   const subject = expectation.subject;
   const data: unknown = JSON.parse(value);
-  if (!isRecord(data) || data.more !== false) {
+  if (!isRecord(data) || typeof data.more !== "boolean") {
     throw new Error(`${subject} returned an incomplete response`);
   }
   const head = data.head;
@@ -505,7 +572,11 @@ export function parseCampbellTable(
     if (record.vals.length !== fields.length) {
       throw new Error(`${subject} record does not match its fields`);
     }
-    return { time: record.time, vals: record.vals };
+    return {
+      time: record.time,
+      ...(typeof record.no === "number" && Number.isInteger(record.no) ? { no: record.no } : {}),
+      vals: record.vals,
+    };
   });
 
   const fieldByName = new Map(fields.map((field) => [field.name, field]));
@@ -522,7 +593,7 @@ export function parseCampbellTable(
     }
   }
 
-  return { fields, records };
+  return { fields, records, more: data.more };
 }
 
 function columnIndexMap(table: CampbellTable): Map<string, number> {
@@ -539,22 +610,8 @@ function lastRecord(table: CampbellTable, subject: string): CampbellRecord {
   return record;
 }
 
-function campbellNumber(
-  columns: Map<string, number>,
-  record: CampbellRecord,
-  fieldName: string,
-  subject: string,
-): number {
-  const index = columns.get(fieldName);
-  const value = index !== undefined ? record.vals[index] : null;
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new Error(`${subject} is missing ${fieldName}`);
-  }
-  return value;
-}
-
-/* Campbell CRBasic loggers emit "NAN" or null when a thermistor opens or skips a
- * scan; treat those cells as absent instead of discarding the history table. */
+/* Campbell CRBasic loggers emit "NAN" or null when a sensor opens or skips a
+ * scan; treat those cells as absent instead of discarding the whole table. */
 function campbellNullableNumber(
   columns: Map<string, number>,
   record: CampbellRecord,
@@ -570,14 +627,15 @@ function campbellNullableNumber(
   throw new Error(`${subject} returned an invalid ${fieldName}`);
 }
 
-function campbellSpeedMps(
+function campbellNullableSpeedMps(
   columns: Map<string, number>,
   record: CampbellRecord,
   fieldName: string,
   speedUnit: SpeedUnit,
   subject: string,
-): number {
-  const raw = campbellNumber(columns, record, fieldName, subject);
+): number | null {
+  const raw = campbellNullableNumber(columns, record, fieldName, subject);
+  if (raw == null) return null;
   const mps = speedToMps(raw, speedUnit);
   try {
     return plausibleWindMps(mps, subject);
@@ -586,13 +644,14 @@ function campbellSpeedMps(
   }
 }
 
-function campbellDirection(
+function campbellNullableDirection(
   columns: Map<string, number>,
   record: CampbellRecord,
   fieldName: string,
   subject: string,
-): number {
-  const value = campbellNumber(columns, record, fieldName, subject);
+): number | null {
+  const value = campbellNullableNumber(columns, record, fieldName, subject);
+  if (value == null) return null;
   if (value < 0 || value > 360) {
     throw new Error(`${subject} returned an invalid ${fieldName}`);
   }

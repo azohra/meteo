@@ -480,6 +480,78 @@ describe("publishModel", () => {
     expect(runsPuts).toHaveLength(4);
   });
 
+  it("retries HTTP 409 ConditionalRequestConflict on runs.json with jittered backoff", async () => {
+    s3Env();
+    const root = scratchTree("gfs");
+    let runsPuts = 0;
+    const sleeps: number[] = [];
+    const wire = s3Wire({
+      initialObjects: {
+        [`/${BUCKET}/runs.json`]: {
+          etag: '"etag-1"',
+          body: JSON.stringify({ schemaVersion: 1, runs: {} }),
+        },
+      },
+      onPut: (path) => {
+        if (path !== `/${BUCKET}/runs.json`) return;
+        runsPuts += 1;
+        if (runsPuts === 1) {
+          return { status: 409, body: xmlError("ConditionalRequestConflict") };
+        }
+      },
+    });
+
+    const result = await publishModel("gfs", {
+      dataRoot: root,
+      now: NOW,
+      fetch: wire.fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      random: () => 0.5,
+    });
+    expect(result.verdict).toBe("published");
+    expect(runsPuts).toBe(2);
+    expect(sleeps).toEqual([100]);
+  });
+
+  it("guards advanceRunsIndex against regressing a model backwards during concurrent overlap", async () => {
+    s3Env();
+    const root = scratchTree("gfs");
+    const runsPath = `/${BUCKET}/runs.json`;
+    const newerEntry = {
+      referenceTime: "2026-08-16T12:00:00Z",
+      generatedAt: "2026-08-16T15:00:00Z",
+    };
+    const wire = s3Wire({
+      initialObjects: {
+        [runsPath]: {
+          etag: '"etag-newer"',
+          body: JSON.stringify({
+            schemaVersion: 1,
+            runs: { gfs: newerEntry },
+          }),
+        },
+      },
+    });
+
+    const result = await publishModel("gfs", {
+      dataRoot: root,
+      now: NOW,
+      fetch: wire.fetch,
+      sleep: noSleep,
+    });
+    expect(result.verdict).toBe("published");
+    // runs.json must NOT have been overwritten with the older 06Z cycle.
+    expect(wire.seen.some((request) => request.method === "PUT" && request.path === runsPath)).toBe(
+      false,
+    );
+    const storedRuns = JSON.parse(new TextDecoder().decode(wire.stored.get(runsPath)!.bytes)) as {
+      runs: Record<string, { referenceTime: string; generatedAt: string }>;
+    };
+    expect(storedRuns.runs["gfs"]).toEqual(newerEntry);
+  });
+
   it("a publication the reader's guard refuses fails read-back loudly", async () => {
     s3Env();
     const root = scratchTree("gfs");

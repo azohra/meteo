@@ -1,17 +1,15 @@
-import { DAILY_PATTERN_DEFAULT_SLOT_MINUTES, resolveStation } from "../../index.js";
+import { DAILY_PATTERN_DEFAULT_SLOT_MINUTES } from "../../geometry.js";
+import { resolveStation } from "../../display.js";
 import {
   DAILY_PATTERN_CLASS,
   dailyPatternGate,
   dailyPatternScene,
   dailyPatternSource,
 } from "../../scene/index.js";
-import type {
-  FavorableDirection,
-  HistoryPoint,
-  SpeedThresholds,
-  SpeedUnit,
-  StationStrings,
-} from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { HistoryPoint } from "../../contract.js";
+import type { SpeedThresholds, SpeedUnit } from "../../derive.js";
+import type { StationStrings } from "../../strings.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { ChartWidthObserver } from "../lib/chart-width.js";

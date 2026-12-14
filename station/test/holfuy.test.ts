@@ -92,6 +92,40 @@ describe("parseHolfuyLive", () => {
     expect(obs?.history?.points).toHaveLength(2);
     expect(obs?.reading.windAvgMps).toBeCloseTo(5.0, 5);
   });
+
+  it("picks the newest measurement regardless of array order, infers periodMinutes, and preserves timestamp offsets", () => {
+    const descending = JSON.stringify({
+      measurements: [
+        {
+          stationId: 123,
+          dateTime: "2026-08-05 22:10:00+02:00",
+          wind: { speed: 21.6, gust: 28.8, min: 14.4, unit: "km/h", direction: 300 },
+          temperature: 15.0,
+        },
+        {
+          stationId: 123,
+          dateTime: "2026-08-05 22:05:00+02:00",
+          wind: { speed: 18.0, gust: 25.2, min: 10.8, unit: "km/h", direction: 290 },
+          temperature: 14.5,
+        },
+        {
+          stationId: 123,
+          dateTime: "2026-08-05 22:00:00+02:00",
+          wind: { speed: 14.4, gust: 21.6, min: 7.2, unit: "km/h", direction: 280 },
+          temperature: 14.0,
+        },
+      ],
+    });
+    const obs = parseHolfuyLive(descending, config);
+    expect(obs?.reading.observedAt).toBe("2026-08-05T20:10:00.000Z");
+    expect(obs?.reading.windAvgMps).toBeCloseTo(6.0, 5);
+    expect(obs?.history?.periodMinutes).toBe(5);
+    expect(obs?.history?.points.map((p) => p.observedAt)).toEqual([
+      "2026-08-05T20:00:00.000Z",
+      "2026-08-05T20:05:00.000Z",
+      "2026-08-05T20:10:00.000Z",
+    ]);
+  });
 });
 
 describe("loadHolfuyStation", () => {

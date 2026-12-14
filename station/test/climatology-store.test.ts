@@ -92,4 +92,28 @@ describe("createStationClimatologyStore", () => {
     await store.refresh();
     expect(store.getSnapshot().error).toEqual({ kind: "network" });
   });
+
+  it("aborts an in-flight load cleanly on stop() without recording a network error", async () => {
+    let aborted = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              aborted = true;
+              reject(new DOMException("aborted", "AbortError"));
+            });
+          }),
+      ),
+    );
+    const store = createStationClimatologyStore("/api/climatology?station=bluff");
+    const pending = store.load();
+    expect(store.getSnapshot().loading).toBe(true);
+    store.stop();
+    await pending;
+    expect(aborted).toBe(true);
+    expect(store.getSnapshot().loading).toBe(false);
+    expect(store.getSnapshot().error).toBeNull();
+  });
 });

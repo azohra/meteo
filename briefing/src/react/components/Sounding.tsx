@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
 } from "react";
@@ -20,14 +21,24 @@ import {
   type SoundingReading,
 } from "../../sounding/scene/index.js";
 import {
+  BRIEFING_STRINGS,
+  briefingEmptyMessage,
+  briefingEmptyRole,
+  soundingStageAriaLabel,
+  triggerHint,
+} from "../../strings.js";
+import {
+  compassDirection,
+  convertTemperatureDelta,
   formatAltitude,
   formatSpeed,
   formatTemperature,
   resolveDisplayUnits,
+  temperatureUnitLabel,
   type DisplayUnits,
 } from "../../units.js";
-import { useBriefingContext } from "../BriefingProvider.js";
-import { compassDirection, formatLocalTime } from "../lib/format.js";
+import { useBriefingDataContext, useBriefingSelectionContext } from "../BriefingContext.js";
+import { formatLocalTime } from "../lib/format.js";
 import { SoundingSvg } from "../lib/svg-views.js";
 import { useMeasuredWidth } from "../lib/use-measured-width.js";
 
@@ -58,25 +69,40 @@ const INTERACTIVE_SOUNDING_DEFAULTS: Partial<SoundingOverlays> = {
 };
 
 export function Sounding(props: SoundingProps) {
-  const ctx = useBriefingContext();
-  const profile = props.profile !== undefined ? props.profile : (ctx?.profile ?? null);
-  const timeZone = props.timeZone ?? ctx?.timeZone ?? profile?.site.timeZone ?? "UTC";
-  const dateKey = props.dateKey !== undefined ? props.dateKey : (ctx?.selectedDay ?? null);
-  const launch = props.launch !== undefined ? props.launch : (ctx?.launch ?? null);
+  const dataCtx = useBriefingDataContext();
+  const selectionCtx = useBriefingSelectionContext();
+  const profile = props.profile !== undefined ? props.profile : (dataCtx?.profile ?? null);
+  const timeZone = props.timeZone ?? dataCtx?.timeZone ?? profile?.site.timeZone ?? "UTC";
+  const dateKey = props.dateKey !== undefined ? props.dateKey : (dataCtx?.selectedDay ?? null);
+  const launch = props.launch !== undefined ? props.launch : (dataCtx?.launch ?? null);
+
+  const unitSpeed = props.units?.speed ?? dataCtx?.units.speed;
+  const unitAltitude = props.units?.altitude ?? dataCtx?.units.altitude;
+  const unitTemperature = props.units?.temperature ?? dataCtx?.units.temperature;
+  const unitPressure = props.units?.pressure ?? dataCtx?.units.pressure;
+
   const units = useMemo(
     () =>
-      resolveDisplayUnits(props.units ?? ctx?.units, {
-        speed: "kmh",
-        altitude: "m",
-        temperature: "C",
-        pressure: "hPa",
-      }),
-    [props.units, ctx?.units],
+      resolveDisplayUnits(
+        {
+          speed: unitSpeed,
+          altitude: unitAltitude,
+          temperature: unitTemperature,
+          pressure: unitPressure,
+        },
+        {
+          speed: "kmh",
+          altitude: "m",
+          temperature: "C",
+          pressure: "hPa",
+        },
+      ),
+    [unitSpeed, unitAltitude, unitTemperature, unitPressure],
   );
 
   const validAt =
     props.validAt ??
-    ctx?.selectedValidAt ??
+    selectionCtx?.selectedValidAt ??
     (profile ? defaultValidAtFor(profile, dateKey, timeZone) : null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -86,7 +112,7 @@ export function Sounding(props: SoundingProps) {
     fixedWidth: props.widthPx,
     enabled: profile !== null,
   });
-  const heightPx = props.heightPx ?? Math.round(Math.min(560, Math.max(380, widthPx * 1.15)));
+  const heightPx = props.heightPx ?? Math.round(Math.min(400, Math.max(300, widthPx * 0.78)));
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const idPrefix = `meteo-sounding-${reactId}`;
 
@@ -135,6 +161,20 @@ export function Sounding(props: SoundingProps) {
     return readingAtAltitude(scene, selection.y);
   }, [scene, selection]);
 
+  const levelAltitudes = useMemo(() => {
+    if (!scene) return [];
+    const seen = new Set<number>();
+    const alts: number[] = [];
+    for (const node of scene.sampling.temperatureC) {
+      if (!seen.has(node.altitudeM)) {
+        seen.add(node.altitudeM);
+        alts.push(node.altitudeM);
+      }
+    }
+    alts.sort((a, b) => a - b);
+    return alts;
+  }, [scene]);
+
   const handlePointerMove = useCallback(
     (event: PointerEvent<SVGSVGElement>) => {
       if (!scene || !svgRef.current) return;
@@ -182,18 +222,58 @@ export function Sounding(props: SoundingProps) {
     [scene],
   );
 
-  if (!scene) {
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!scene) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPinAltM(null);
+        setHoverAltM(null);
+        return;
+      }
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      if (levelAltitudes.length === 0) return;
+      event.preventDefault();
+      const delta = event.key === "ArrowUp" ? 1 : -1;
+      setHoverAltM(null);
+      setPinAltM((prev) => {
+        const current = prev ?? hoverAltM;
+        if (current === null) {
+          return delta > 0 ? levelAltitudes[0] : levelAltitudes[levelAltitudes.length - 1];
+        }
+        let closest = 0;
+        let bestDiff = Math.abs(levelAltitudes[0] - current);
+        for (let i = 1; i < levelAltitudes.length; i += 1) {
+          const diff = Math.abs(levelAltitudes[i] - current);
+          if (diff < bestDiff) {
+            closest = i;
+            bestDiff = diff;
+          }
+        }
+        const nextIdx = Math.min(levelAltitudes.length - 1, Math.max(0, closest + delta));
+        return levelAltitudes[nextIdx];
+      });
+    },
+    [scene, levelAltitudes, hoverAltM],
+  );
+
+  if (!scene || !profile) {
     return (
-      <div className={`meteo-briefing-empty ${props.className ?? ""}`.trim()} role="note">
-        No sounding hour available.
+      <div
+        className={`meteo-briefing-empty ${props.className ?? ""}`.trim()}
+        role={briefingEmptyRole(dataCtx)}
+      >
+        {briefingEmptyMessage(dataCtx, BRIEFING_STRINGS.emptySounding)}
       </div>
     );
   }
 
+  const isPinned = pinAltM !== null && hoverAltM === null;
+
   return (
     <div className={`meteo-briefing-sounding meteo-briefing-card ${props.className ?? ""}`.trim()}>
       <div className="meteo-briefing-header">
-        <span className="meteo-briefing-microlabel">Sounding</span>
+        <span className="meteo-briefing-microlabel">{BRIEFING_STRINGS.soundingTitle}</span>
         <span className="meteo-briefing-subtitle">
           {formatLocalTime(scene.validAt, timeZone)}
           {scene.triggerTemperature ? ` · ${scene.triggerTemperature.label}` : ""}
@@ -208,6 +288,9 @@ export function Sounding(props: SoundingProps) {
         >
           {reading ? (
             <>
+              {isPinned && (
+                <span className="meteo-briefing-readout-pin">{BRIEFING_STRINGS.pinned}</span>
+              )}
               <span className="meteo-briefing-readout-item">
                 <span className="meteo-briefing-readout-label">Alt</span>
                 <span className="meteo-briefing-readout-value">
@@ -234,7 +317,10 @@ export function Sounding(props: SoundingProps) {
                 <span className="meteo-briefing-readout-item">
                   <span className="meteo-briefing-readout-label">ΔTv</span>
                   <span className="meteo-briefing-readout-value">
-                    {`${reading.buoyancyC >= 0 ? "+" : ""}${reading.buoyancyC.toFixed(1)}°`}
+                    {(() => {
+                      const delta = convertTemperatureDelta(reading.buoyancyC, units.temperature);
+                      return `${delta >= 0 ? "+" : ""}${delta.toFixed(1)}${temperatureUnitLabel(units.temperature)}`;
+                    })()}
                   </span>
                 </span>
               )}
@@ -250,14 +336,21 @@ export function Sounding(props: SoundingProps) {
           ) : (
             <span>
               {scene.triggerTemperature
-                ? `Trigger ${scene.triggerTemperature.label} — hover column to read level data.`
-                : "Hover sounding column to inspect temperature, buoyancy, and winds."}
+                ? triggerHint(scene.triggerTemperature.label)
+                : BRIEFING_STRINGS.soundingHint}
             </span>
           )}
         </output>
       )}
 
-      <div ref={wrapRef} className="meteo-briefing-stage">
+      <div
+        ref={wrapRef}
+        className="meteo-briefing-stage"
+        tabIndex={0}
+        role="application"
+        aria-label={soundingStageAriaLabel(profile.site.name)}
+        onKeyDown={handleKeyDown}
+      >
         <SoundingSvg
           scene={scene}
           selection={selection}

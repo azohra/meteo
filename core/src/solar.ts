@@ -50,9 +50,9 @@ export function solarEventsForDate(
   };
 }
 
-// Two passes: the first evaluates the sun at local solar noon, the second
-// re-evaluates it at the first pass's answer, so declination and the
-// equation of time are taken at the event itself.
+// Two passes: the first evaluates the sun at 00:00 UTC on the calendar date,
+// the second re-evaluates it at the first pass's answer, so declination and
+// the equation of time are taken at the event itself.
 function eventMinutesUtc(julianDay: number, latitude: number, longitude: number, sunrise: boolean) {
   const firstPass = calculateEventMinutes(julianDay, latitude, longitude, sunrise);
   if (firstPass == null) return null;

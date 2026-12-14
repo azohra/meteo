@@ -94,6 +94,33 @@ describe("surfaceToBoundaryLayerShearMps", () => {
       }),
     ).toBeCloseTo(5, 10);
   });
+
+  it("ignores subterranean levels at or below modelElevationM", () => {
+    expect(
+      surfaceToBoundaryLayerShearMps({
+        surfaceWind: { windSpeedMps: 0, windDirectionDeg: 0 },
+        modelElevationM: 1000,
+        boundaryLayerTopM: 1500,
+        levels: [
+          { heightM: 700, windSpeedMps: 40, windDirectionDeg: 90 },
+          { heightM: 1000, windSpeedMps: 30, windDirectionDeg: 90 },
+          { heightM: 2000, windSpeedMps: 10, windDirectionDeg: 270 },
+        ],
+      }),
+    ).toBeCloseTo(5, 10);
+
+    expect(
+      surfaceToBoundaryLayerShearMps({
+        surfaceWind: { windSpeedMps: 2, windDirectionDeg: 180 },
+        modelElevationM: 1000,
+        boundaryLayerTopM: 1500,
+        levels: [
+          { heightM: 700, windSpeedMps: 12, windDirectionDeg: 270 },
+          { heightM: 950, windSpeedMps: 14, windDirectionDeg: 270 },
+        ],
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("buoyancyShearRatio", () => {

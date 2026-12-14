@@ -78,6 +78,8 @@ export class BriefingElement extends MeteoBriefingElement {
   #storeKey: string | null = null;
   #unsubscribeStore: (() => void) | null = null;
   #listeners = new Set<() => void>();
+  #batchDepth = 0;
+  #batchDirty = false;
 
   constructor() {
     super();
@@ -105,6 +107,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#profile;
   }
   set profile(value: SiteForecast | null) {
+    if (this.#profile === value) return;
     this.#profile = value;
     this.#notify();
   }
@@ -115,6 +118,7 @@ export class BriefingElement extends MeteoBriefingElement {
   set forecasts(
     value: ReadonlyArray<SiteForecast> | Readonly<Record<string, SiteForecast>> | null,
   ) {
+    if (this.#forecasts === value) return;
     this.#forecasts = value;
     this.#notify();
   }
@@ -123,6 +127,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#smoke;
   }
   set smoke(value: SmokeDocument | null) {
+    if (this.#smoke === value) return;
     this.#smoke = value;
     this.#notify();
   }
@@ -131,6 +136,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#observations;
   }
   set observations(value: ObservationDocument | null) {
+    if (this.#observations === value) return;
     this.#observations = value;
     this.#notify();
   }
@@ -139,6 +145,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#aotObservations;
   }
   set aotObservations(value: ObservationDocument | null) {
+    if (this.#aotObservations === value) return;
     this.#aotObservations = value;
     this.#notify();
   }
@@ -147,6 +154,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#stationObservations;
   }
   set stationObservations(value: ObservedStationSeries | null) {
+    if (this.#stationObservations === value) return;
     this.#stationObservations = value;
     this.#notify();
   }
@@ -155,6 +163,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#siteContext;
   }
   set siteContext(value: SiteContext | null) {
+    if (this.#siteContext === value) return;
     this.#siteContext = value;
     this.#notify();
   }
@@ -163,6 +172,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#models;
   }
   set models(value: ModelCatalogue | null) {
+    if (this.#models === value) return;
     this.#models = value;
     this.#notify();
   }
@@ -171,6 +181,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#sites;
   }
   set sites(value: SitesCatalogue | null) {
+    if (this.#sites === value) return;
     this.#sites = value;
     this.#notify();
   }
@@ -179,6 +190,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#launch;
   }
   set launch(value: { name?: string; elevationM: number } | null | undefined) {
+    if (this.#launch === value) return;
     this.#launch = value;
     this.#notify();
   }
@@ -187,6 +199,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#launchWindows;
   }
   set launchWindows(value: ReadonlyArray<LaunchWindowArc> | undefined) {
+    if (this.#launchWindows === value) return;
     this.#launchWindows = value;
     this.#notify();
   }
@@ -195,6 +208,7 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#units;
   }
   set units(value: DisplayUnits | undefined) {
+    if (this.#units === value) return;
     this.#units = value;
     this.#notify();
   }
@@ -203,19 +217,48 @@ export class BriefingElement extends MeteoBriefingElement {
     return this.#fetch;
   }
   set fetch(value: TransportFetch | undefined) {
+    if (this.#fetch === value) return;
     this.#fetch = value;
+    if (this.isConnected && !this.#externalStore && this.getAttribute("src")) {
+      this.#storeKey = null;
+      this.#syncStore();
+      this.#notify();
+    }
   }
 
   get store(): BriefingStore | null {
     return this.#externalStore ?? this.#ownedStore;
   }
   set store(value: BriefingStore | null) {
+    if (this.#externalStore === value) return;
     this.#externalStore = value;
     if (this.isConnected) this.#syncStore();
     this.#notify();
   }
 
+  /** Batches multiple property/attribute mutations into a single subscriber notification. */
+  batch(fn: () => void): void {
+    this.#batchDepth += 1;
+    try {
+      fn();
+    } finally {
+      this.#batchDepth -= 1;
+      if (this.#batchDepth === 0 && this.#batchDirty) {
+        this.#batchDirty = false;
+        this.#notify();
+      }
+    }
+  }
+
   selectSite(siteSlug: string): void {
+    const current = this.#contextValue().selectedSite;
+    if (
+      this.#selectedSite === siteSlug &&
+      current === siteSlug &&
+      (this.store === null || this.store.getSnapshot().selectedSite === siteSlug)
+    ) {
+      return;
+    }
     this.#selectedSite = siteSlug;
     this.#selectedValidAt = null;
     this.store?.selectSite(siteSlug);
@@ -223,12 +266,21 @@ export class BriefingElement extends MeteoBriefingElement {
   }
 
   selectModel(modelSlug: string): void {
+    const current = this.#contextValue().selectedModel;
+    if (
+      this.#selectedModel === modelSlug &&
+      current === modelSlug &&
+      (this.store === null || this.store.getSnapshot().selectedModel === modelSlug)
+    ) {
+      return;
+    }
     this.#selectedModel = modelSlug;
     this.store?.selectModel(modelSlug);
     this.#notify();
   }
 
   selectDay(dateKey: string | null): void {
+    if (this.#selectedDay === dateKey && this.#selectedValidAt === null) return;
     this.#selectedDay = dateKey;
     this.#selectedValidAt = null;
     this.#notify();
@@ -240,11 +292,30 @@ export class BriefingElement extends MeteoBriefingElement {
     this.#notify();
   }
 
+  setUnits(next: DisplayUnits): void {
+    const current = resolveDisplayUnits({ ...parseUnitsFromAttributes(this), ...this.#units });
+    const updated = resolveDisplayUnits(next, current);
+    if (
+      updated.speed === current.speed &&
+      updated.altitude === current.altitude &&
+      updated.temperature === current.temperature &&
+      updated.pressure === current.pressure
+    ) {
+      return;
+    }
+    this.#units = updated;
+    this.#notify();
+  }
+
   refresh(): Promise<void> {
     return this.store ? this.store.refresh() : Promise.resolve();
   }
 
   #notify(): void {
+    if (this.#batchDepth > 0) {
+      this.#batchDirty = true;
+      return;
+    }
     for (const listener of [...this.#listeners]) listener();
   }
 
@@ -325,7 +396,7 @@ export class BriefingElement extends MeteoBriefingElement {
     const units: ResolvedDisplayUnits = resolveDisplayUnits({ ...attrUnits, ...this.#units });
 
     const launch =
-      this.#launch !== undefined
+      this.#launch != null
         ? this.#launch
         : selectedSite && siteContext?.sites[selectedSite]
           ? {
@@ -335,6 +406,9 @@ export class BriefingElement extends MeteoBriefingElement {
           : null;
 
     return {
+      status: snap ? snap.status : "ready",
+      refreshing: snap ? snap.refreshing : false,
+      error: snap ? snap.error : null,
       forecasts: mergedForecasts,
       forecastsByModel,
       profile,
@@ -358,6 +432,7 @@ export class BriefingElement extends MeteoBriefingElement {
       selectModel: (m) => this.selectModel(m),
       selectDay: (d) => this.selectDay(d),
       selectValidAt: (v) => this.selectValidAt(v),
+      setUnits: (u) => this.setUnits(u),
     };
   }
 
@@ -373,8 +448,8 @@ export class BriefingElement extends MeteoBriefingElement {
     );
 
     const onSelect = (event: Event) => {
-      const detail = (event as CustomEvent<{ validAt?: string }>).detail;
-      if (detail?.validAt) this.selectValidAt(detail.validAt);
+      const detail = (event as CustomEvent<{ validAt?: string | null }>).detail;
+      if (detail && "validAt" in detail) this.selectValidAt(detail.validAt ?? null);
     };
     const onModelSelect = (event: Event) => {
       const detail = (event as CustomEvent<{ model?: string }>).detail;
@@ -384,13 +459,19 @@ export class BriefingElement extends MeteoBriefingElement {
       const detail = (event as CustomEvent<{ siteId?: string }>).detail;
       if (detail?.siteId) this.selectSite(detail.siteId);
     };
+    const onUnitsChange = (event: Event) => {
+      const detail = (event as CustomEvent<DisplayUnits>).detail;
+      if (detail && typeof detail === "object") this.setUnits(detail);
+    };
     this.addEventListener("meteo-select", onSelect);
     this.addEventListener("meteo-model-select", onModelSelect);
     this.addEventListener("meteo-site-select", onSiteSelect);
+    this.addEventListener("meteo-units-change", onUnitsChange);
     this.addCleanup(() => {
       this.removeEventListener("meteo-select", onSelect);
       this.removeEventListener("meteo-model-select", onModelSelect);
       this.removeEventListener("meteo-site-select", onSiteSelect);
+      this.removeEventListener("meteo-units-change", onUnitsChange);
     });
 
     this.#syncStore();
@@ -400,15 +481,38 @@ export class BriefingElement extends MeteoBriefingElement {
   override attributeChangedCallback(name: string): void {
     if (!this.isConnected) return;
     if (name === "site") {
-      this.#selectedSite = this.getAttribute("site");
+      const nextSite = this.getAttribute("site");
+      this.#selectedSite = nextSite;
       this.#selectedValidAt = null;
+      if (nextSite) this.store?.selectSite(nextSite);
     }
-    if (name === "model") this.#selectedModel = this.getAttribute("model");
+    if (name === "model") {
+      const nextModel = this.getAttribute("model");
+      this.#selectedModel = nextModel;
+      if (nextModel) this.store?.selectModel(nextModel);
+    }
     if (name === "day") {
       this.#selectedDay = this.getAttribute("day");
       this.#selectedValidAt = null;
     }
     if (name === "valid-at") this.#selectedValidAt = this.getAttribute("valid-at");
+    if (name === "units") this.#units = undefined;
+    if (name === "speed-unit" && this.#units) {
+      const { speed: _, ...rest } = this.#units;
+      this.#units = Object.keys(rest).length > 0 ? rest : undefined;
+    }
+    if (name === "altitude-unit" && this.#units) {
+      const { altitude: _, ...rest } = this.#units;
+      this.#units = Object.keys(rest).length > 0 ? rest : undefined;
+    }
+    if (name === "temperature-unit" && this.#units) {
+      const { temperature: _, ...rest } = this.#units;
+      this.#units = Object.keys(rest).length > 0 ? rest : undefined;
+    }
+    if (name === "pressure-unit" && this.#units) {
+      const { pressure: _, ...rest } = this.#units;
+      this.#units = Object.keys(rest).length > 0 ? rest : undefined;
+    }
     if (["src", "poll-interval-ms", "paused"].includes(name)) {
       this.#syncStore();
     }

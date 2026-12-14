@@ -1,9 +1,5 @@
-import {
-  freshness,
-  mergeStringOverrides,
-  resolveStrings,
-  stationFreshnessThresholds,
-} from "../../index.js";
+import { freshness, stationFreshnessThresholds } from "../../derive.js";
+import { mergeStringOverrides, resolveStrings } from "../../strings.js";
 import {
   STATION_CARD_CLASS,
   cardHeaderNode,
@@ -12,15 +8,10 @@ import {
   cardPartWiringError,
   summaryNode,
 } from "../../scene/index.js";
-import type {
-  FavorableDirection,
-  FormatTime,
-  FreshnessStatus,
-  SpeedThresholds,
-  SpeedUnit,
-  Station,
-  StationStringOverrides,
-} from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
+import type { FreshnessStatus, SpeedThresholds, SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
 import { MeteoElement, MeteoStationElement } from "../lib/base.js";
 import { provideContext, requestContext } from "../lib/context.js";
 import type { ContextProvision } from "../lib/context.js";
@@ -32,7 +23,7 @@ import {
   parseThresholdsAttribute,
   unitAttribute,
 } from "../lib/attributes.js";
-import { subscribeTicker } from "../../client/index.js";
+import { subscribeTicker } from "../../client/ticker.js";
 import type { CurrentConditionsElement } from "./CurrentConditionsElement.js";
 import type { WindHistoryChartElement } from "./WindHistoryChartElement.js";
 
@@ -261,10 +252,8 @@ export class StationCardInstrumentElement extends StationCardPartElement {
       child.favorableDirections = nextFavorable;
     }
     if (mount || child.formatTime !== context.formatTime) child.formatTime = context.formatTime;
-    if (mount || child.servedAt !== context.servedAt) child.servedAt = context.servedAt;
-    if (mount || child.receivedAtMs !== context.receivedAtMs) {
-      child.receivedAtMs = context.receivedAtMs;
-    }
+    if (mount || child.servedAt !== null) child.servedAt = null;
+    if (mount || child.receivedAtMs !== null) child.receivedAtMs = null;
     if (child.getAttribute("unit") !== nextUnit) child.setAttribute("unit", nextUnit);
     if (mount || child.station !== context.station) child.station = context.station;
 
@@ -274,10 +263,13 @@ export class StationCardInstrumentElement extends StationCardPartElement {
 
 export class StationCardChartElement extends StationCardPartElement {
   static readonly observedAttributes = [
+    "compare-offset-days",
     "favorable-directions",
+    "night-shading",
     "plot-height",
     "thresholds",
     "unit",
+    "window-hours",
   ];
   protected override readonly partName = "chart";
   #child: WindHistoryChartElement | null = null;
@@ -338,14 +330,22 @@ export class StationCardChartElement extends StationCardPartElement {
     }
     if (mount || child.formatTime !== context.formatTime) child.formatTime = context.formatTime;
     if (child.getAttribute("unit") !== nextUnit) child.setAttribute("unit", nextUnit);
-    const plotHeight = numberAttribute(this.getAttribute("plot-height"));
-    if (plotHeight != null) {
-      const nextHeight = String(plotHeight);
-      if (child.getAttribute("plot-height") !== nextHeight) {
-        child.setAttribute("plot-height", nextHeight);
+    const syncNumberAttr = (attrName: string) => {
+      const value = numberAttribute(this.getAttribute(attrName));
+      if (value != null) {
+        const next = String(value);
+        if (child.getAttribute(attrName) !== next) child.setAttribute(attrName, next);
+      } else {
+        child.removeAttribute(attrName);
       }
+    };
+    syncNumberAttr("plot-height");
+    syncNumberAttr("window-hours");
+    syncNumberAttr("compare-offset-days");
+    if (this.hasAttribute("night-shading")) {
+      if (!child.hasAttribute("night-shading")) child.setAttribute("night-shading", "");
     } else {
-      child.removeAttribute("plot-height");
+      child.removeAttribute("night-shading");
     }
     if (mount || child.station !== context.station) child.station = context.station;
 

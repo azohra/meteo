@@ -272,6 +272,21 @@ function parseRunsDocument(payload: Uint8Array): Record<string, RunsIndexEntry> 
   }
 }
 
+function isNotNewerThan(candidate: RunsIndexEntry, current: RunsIndexEntry): boolean {
+  return (
+    candidate.referenceTime < current.referenceTime ||
+    (candidate.referenceTime === current.referenceTime &&
+      candidate.generatedAt <= current.generatedAt)
+  );
+}
+
+function casRetryBackoff(attempt: number, options: DatasetOptions): Promise<void> {
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const random = options.random ?? Math.random;
+  return sleep(100 * 2 ** attempt * (0.5 + random()));
+}
+
 async function advanceRunsIndex(
   modelSlug: string,
   entry: RunsIndexEntry,
@@ -285,6 +300,10 @@ async function advanceRunsIndex(
     const existingRuns = existing === null ? null : parseRunsDocument(existing.payload);
     let merged: { schemaVersion: number; runs: Record<string, RunsIndexEntry> };
     if (existingRuns !== null) {
+      const current = existingRuns[modelSlug];
+      if (current !== undefined && isNotNewerThan(entry, current)) {
+        return;
+      }
       merged = {
         schemaVersion: RUNS_INDEX_SCHEMA_VERSION,
         runs: { ...existingRuns, [modelSlug]: entry },
@@ -292,9 +311,11 @@ async function advanceRunsIndex(
     } else {
       const reader = await prefetchedManifestReader(cataloguedModelSlugs(), options);
       const bootstrapped = runsIndex(cataloguedModelSlugs(), reader);
+      const current = bootstrapped.runs[modelSlug];
+      const selected = current !== undefined && isNotNewerThan(entry, current) ? current : entry;
       merged = {
         schemaVersion: bootstrapped.schemaVersion,
-        runs: { ...bootstrapped.runs, [modelSlug]: entry },
+        runs: { ...bootstrapped.runs, [modelSlug]: selected },
       };
     }
     mkdirSync(dirname(runsPath), { recursive: true });
@@ -316,6 +337,7 @@ async function advanceRunsIndex(
       return;
     } catch (error) {
       if (error instanceof PreconditionFailedError && attempt < RUNS_CAS_MAX_RETRIES) {
+        await casRetryBackoff(attempt, options);
         continue;
       }
       if (error instanceof PreconditionFailedError) {
@@ -401,7 +423,12 @@ async function putObject(
     if (exchange !== null) {
       if (exchange.status === 200) return;
       const code = s3ErrorCode(exchange.payload);
-      if (exchange.status === 412 || code === "PreconditionFailed") {
+      if (
+        exchange.status === 412 ||
+        exchange.status === 409 ||
+        code === "PreconditionFailed" ||
+        code === "ConditionalRequestConflict"
+      ) {
         throw new PreconditionFailedError(
           `PUT ${s3ObjectName(key)} failed with ${code ?? exchange.status}`,
         );

@@ -1,5 +1,6 @@
 import { climatologyRoseScene } from "../../scene/index.js";
-import type { ClimatologyFilters, StationClimatology } from "../../index.js";
+import type { ClimatologyFilters } from "../../climatology.js";
+import type { StationClimatology } from "../../contract-climatology.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { parseMonthsAttribute, parseSlotsAttribute } from "../lib/attributes.js";
 import { renderScene } from "../lib/render.js";

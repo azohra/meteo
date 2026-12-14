@@ -99,4 +99,30 @@ describe("renderCompareBoardSvg structure", () => {
     });
     expect(labeled).toContain(">Club HRDPS 2.5k</text>");
   });
+
+  it("clips model and launch columns, emits intrinsic dimensions, and switches role to group when interactive", () => {
+    expect(svg).toContain('id="meteo-board-col-model-clip"');
+    expect(svg).toContain('id="meteo-board-col-launch-clip"');
+    expect(svg).toContain('clip-path="url(#meteo-board-col-model-clip)"');
+    expect(svg).toContain('clip-path="url(#meteo-board-col-launch-clip)"');
+    const vb = svg.match(/viewBox="0 0 (\d+) (\d+)"/);
+    expect(vb).not.toBeNull();
+    expect(svg).toContain(`width="${vb![1]}" height="${vb![2]}"`);
+
+    const analyses = boardAnalyses();
+    const scene = buildCompareBoardScene(analyses, compareAnalyses(analyses), {
+      dateKey: "2026-08-09",
+      timeZone: "America/Vancouver",
+    });
+    const interactive = renderCompareBoardSvg(scene, {
+      onSelectModel: () => {},
+      modelLabels: {
+        [scene.rows[0].model]: "Very Long Experimental Regional Model Name That Would Overflow",
+      },
+    });
+    expect(interactive).toContain('role="group"');
+    expect(interactive).toContain('role="button"');
+    expect(interactive).toContain("meteo-briefing-compare-row");
+    expect(interactive).toContain("…");
+  });
 });

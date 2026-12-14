@@ -344,12 +344,13 @@ export async function loadAssembledStationClimatology(
     );
   }
   if (config.archive != null) {
+    const now = environment.now();
     return buildArchiveClimatology({
       stationId: config.id,
       archive: config.archive,
       thresholds: options.thresholds,
-      now: environment.now(),
-      utcOffsetMinutes: standardOffsetForTimeZone(config.timeZone),
+      now,
+      utcOffsetMinutes: standardOffsetForTimeZone(config.timeZone, now.getUTCFullYear()),
       years: options.years,
       sectorCount: options.sectorCount,
       slotMinutes: options.slotMinutes,
@@ -552,6 +553,34 @@ async function loadAssembledStation(
   return applyStationArchive(entry.config, loaded, environment, historyHours, mode);
 }
 
+type ArchiveWatermark = { minMs: number; maxMs: number };
+
+const archiveWatermarks = new WeakMap<StationArchive, Map<string, ArchiveWatermark>>();
+
+function watermarkFor(archive: StationArchive, stationId: string): ArchiveWatermark | undefined {
+  return archiveWatermarks.get(archive)?.get(stationId);
+}
+
+function updateWatermark(
+  archive: StationArchive,
+  stationId: string,
+  minMs: number,
+  maxMs: number,
+): void {
+  let byStation = archiveWatermarks.get(archive);
+  if (!byStation) {
+    byStation = new Map();
+    archiveWatermarks.set(archive, byStation);
+  }
+  const existing = byStation.get(stationId);
+  if (!existing) {
+    byStation.set(stationId, { minMs, maxMs });
+  } else {
+    existing.minMs = Math.min(existing.minMs, minMs);
+    existing.maxMs = Math.max(existing.maxMs, maxMs);
+  }
+}
+
 async function applyStationArchive(
   config: StationConfig,
   station: Station,
@@ -569,16 +598,35 @@ async function applyStationArchive(
 
   if (withHistoryCap.status !== "ok") return withHistoryCap;
 
-  const toAppend = [
-    ...(withHistoryCap.history?.points ?? []),
-    readingToArchiveSample(withHistoryCap.reading),
-  ];
-  try {
-    await archive.append(config.id, toAppend);
-  } catch (error) {
-    logUpstreamFailure(environment, `${config.name} archive write failed`, error, {
-      station: config.id,
-    });
+  const deduped = new Map<string, ReturnType<typeof readingToArchiveSample>>();
+  for (const point of withHistoryCap.history?.points ?? []) {
+    deduped.set(point.observedAt, point);
+  }
+  const currentSample = readingToArchiveSample(withHistoryCap.reading);
+  deduped.set(currentSample.observedAt, currentSample);
+
+  const watermark = watermarkFor(archive, config.id);
+  const toAppend: Array<ReturnType<typeof readingToArchiveSample>> = [];
+  let batchMinMs = Infinity;
+  let batchMaxMs = -Infinity;
+  for (const sample of deduped.values()) {
+    const ms = Date.parse(sample.observedAt);
+    if (!Number.isFinite(ms)) continue;
+    if (watermark != null && ms >= watermark.minMs && ms <= watermark.maxMs) continue;
+    toAppend.push(sample);
+    if (ms < batchMinMs) batchMinMs = ms;
+    if (ms > batchMaxMs) batchMaxMs = ms;
+  }
+
+  if (toAppend.length > 0) {
+    try {
+      await archive.append(config.id, toAppend);
+      updateWatermark(archive, config.id, batchMinMs, batchMaxMs);
+    } catch (error) {
+      logUpstreamFailure(environment, `${config.name} archive write failed`, error, {
+        station: config.id,
+      });
+    }
   }
 
   if (mode === "current") return withHistoryCap;

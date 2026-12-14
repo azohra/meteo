@@ -76,10 +76,29 @@ export async function createJ2kPoolCore(
     queueHead = 0;
   };
 
-  const dispatch = (handle: PoolWorker, job: PendingJob): void => {
-    handle.inFlight = job;
-    const request: J2kWorkerRequest = { ...job.body, id: nextId++ };
-    handle.worker.postMessage(request, job.transfer);
+  const dispatch = (handle: PoolWorker, firstJob: PendingJob): void => {
+    let job: PendingJob | undefined = firstJob;
+    while (job !== undefined) {
+      if (closed || workers.indexOf(handle) === -1) {
+        job.reject(deadError ?? new Error("J2K decoder pool is closed"));
+        return;
+      }
+      handle.inFlight = job;
+      const request: J2kWorkerRequest = { ...job.body, id: nextId++ };
+      try {
+        handle.worker.postMessage(request, job.transfer);
+        return;
+      } catch (error) {
+        handle.inFlight = undefined;
+        job.reject(error instanceof Error ? error : new Error(String(error)));
+        if (closed || workers.indexOf(handle) === -1) return;
+        job = dequeue();
+        if (job === undefined) {
+          idle.push(handle);
+          return;
+        }
+      }
+    }
   };
 
   const settleWorker = (handle: PoolWorker): void => {
@@ -114,15 +133,23 @@ export async function createJ2kPoolCore(
       const worker = spawnWorker();
       const handle: PoolWorker = { worker, inFlight: undefined };
       let booted = false;
+      let settled = false;
+      const failBoot = (error: Error): void => {
+        if (settled) return;
+        settled = true;
+        void worker.terminate();
+        reject(error);
+      };
       worker.on("message", (response: J2kWorkerResponse) => {
         if (response.type === "ready") {
+          if (settled) return;
+          settled = true;
           booted = true;
           resolve(handle);
           return;
         }
         if (response.type === "boot-error") {
-          void worker.terminate();
-          reject(new Error(`J2K pool worker failed to boot: ${response.error}`));
+          failBoot(new Error(`J2K pool worker failed to boot: ${response.error}`));
           return;
         }
         const job = handle.inFlight;
@@ -141,14 +168,16 @@ export async function createJ2kPoolCore(
       });
       worker.on("error", (error) => {
         if (!booted) {
-          void worker.terminate();
-          reject(error);
+          failBoot(error);
         } else {
           failWorker(handle, error);
         }
       });
       worker.on("exit", (code) => {
-        if (booted && !closed) {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`J2K pool worker exited with code ${code} before becoming ready`));
+        } else if (booted && !closed) {
           failWorker(handle, new Error(`J2K pool worker exited with code ${code}`));
         }
       });

@@ -3,6 +3,7 @@ import {
   DEFAULT_ENTRAINMENT_PER_M,
   DRY_ADIABATIC_LAPSE_C_PER_M,
   parcelAscent,
+  triggerTemperature,
 } from "../src/derive/parcel.js";
 
 /** A dew point that carries no vapour worth speaking of (e_s < 1e-6 hPa). */
@@ -173,5 +174,55 @@ describe("parcelAscent", () => {
       expect(Number.isFinite(sample.parcelTempC)).toBe(true);
       expect(Number.isFinite(sample.buoyancyC)).toBe(true);
     }
+  });
+});
+
+describe("triggerTemperature", () => {
+  it("aligns reached and triggerAt tolerance and skips warm pre-dawn midnight hours", () => {
+    const surface = { temperatureC: 16, dewPointC: 6, elevationM: 1000 };
+    const levels = [
+      { heightM: 1800, temperatureC: 12.2, dewPointC: 2 },
+      { heightM: 2600, temperatureC: 4.0, dewPointC: -4 },
+    ];
+    // Target around 1800 m -> triggerT ≈ 12.2 + 0.0098 * 800 = 20.04°C.
+    const dayHours = [
+      { validAt: "2026-08-09T07:00:00Z", temperatureC: 21.0 }, // warm midnight residual
+      { validAt: "2026-08-09T11:00:00Z", temperatureC: 14.0 }, // morning minimum
+      { validAt: "2026-08-09T14:00:00Z", temperatureC: 17.0 },
+      { validAt: "2026-08-09T17:00:00Z", temperatureC: 22.0 }, // daytime crossing
+      { validAt: "2026-08-09T20:00:00Z", temperatureC: 25.0 },
+    ];
+    const trig = triggerTemperature({
+      surface,
+      levels,
+      launchElevationM: 1400,
+      dayHours,
+    });
+    expect(trig).not.toBeNull();
+    expect(trig!.reached).toBe(false);
+    // Must pick the daytime warming leg (between 14:00Z and 17:00Z), never 07:00Z!
+    expect(trig!.triggerAt).not.toBeNull();
+    const trigMs = Date.parse(trig!.triggerAt!);
+    expect(trigMs).toBeGreaterThan(Date.parse("2026-08-09T14:00:00Z"));
+    expect(trigMs).toBeLessThan(Date.parse("2026-08-09T17:00:00Z"));
+
+    // Within 0.05°C tolerance of triggerT (exact required = 12.2 + 0.0098 * 800 = 20.04°C),
+    // reached === true and triggerAt resolves cleanly.
+    const drySurface = { temperatureC: 20.01, dewPointC: -20, elevationM: 1000 };
+    const dryLevels = [
+      { heightM: 1800, temperatureC: 12.2, dewPointC: -30 },
+      { heightM: 2600, temperatureC: 4.0, dewPointC: -35 },
+    ];
+    const nearlyReached = triggerTemperature({
+      surface: drySurface,
+      levels: dryLevels,
+      launchElevationM: 1400,
+      dayHours: [
+        { validAt: "2026-08-09T11:00:00Z", temperatureC: 14.0 },
+        { validAt: "2026-08-09T15:00:00Z", temperatureC: 20.01 },
+      ],
+    });
+    expect(nearlyReached!.reached).toBe(true);
+    expect(nearlyReached!.triggerAt).toBe("2026-08-09T15:00:00Z");
   });
 });

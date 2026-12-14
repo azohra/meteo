@@ -192,6 +192,196 @@ describe("createBriefingStore", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(runsPolls).toBe(2);
   });
+
+  it("commits healthy models and retries failed models without corrupting loadedRunStamp", async () => {
+    let runRef = "2026-08-09T12:00:00Z";
+    let failGdps = true;
+    const calls: string[] = [];
+
+    const hrdpsEntry = catalogue().models.find((m) => m.slug === "hrdps-continental")!;
+    const twoModelCatalogue = () => ({
+      ...catalogue(),
+      models: [hrdpsEntry, { ...hrdpsEntry, slug: "gdps", label: "GDPS 15k" }],
+      smokeModels: [],
+      observationModels: [],
+    });
+    const makeRunIndex = () => ({
+      ...runsIndex(),
+      runs: {
+        "hrdps-continental": { referenceTime: runRef, generatedAt: runRef },
+        gdps: { referenceTime: runRef, generatedAt: runRef },
+      },
+    });
+    const makeManifest = (model: string) => ({
+      ...manifest(),
+      model,
+      referenceTime: runRef,
+      generatedAt: runRef,
+    });
+    const makeProfile = (model: string) => {
+      const base = deterministicProfile();
+      return {
+        ...base,
+        model,
+        run: { ...base.run, referenceTime: runRef, generatedAt: runRef },
+      };
+    };
+
+    const fetch: TransportFetch = async (url) => {
+      calls.push(url);
+      if (url === `${BASE}/models.json`) return ok(twoModelCatalogue());
+      if (url === `${BASE}/sites.json`) return ok(sitesCatalogue());
+      if (url === `${BASE}/site-context.json`) return notFound();
+      if (url === `${BASE}/runs.json`) return ok(makeRunIndex());
+      if (url === `${BASE}/hrdps-continental/manifest.json`)
+        return ok(makeManifest("hrdps-continental"));
+      if (url === `${BASE}/hrdps-continental/sites/dundee.json`)
+        return ok(makeProfile("hrdps-continental"));
+      if (url === `${BASE}/gdps/manifest.json`) {
+        if (failGdps) return { ok: false, status: 503, text: async () => "unavailable" };
+        return ok(makeManifest("gdps"));
+      }
+      if (url === `${BASE}/gdps/sites/dundee.json`) return ok(makeProfile("gdps"));
+      return notFound();
+    };
+
+    const store = createBriefingStore({
+      baseUrl: BASE,
+      fetch,
+      pollIntervalMs: 0,
+      retry: { delayMs: 0, sleep: async () => {} },
+    });
+
+    await store.refresh();
+    const snap1 = store.getSnapshot();
+    expect(snap1.status).toBe("ready");
+    expect(snap1.refreshing).toBe(false);
+    expect(snap1.forecasts["hrdps-continental/dundee"]).toBeDefined();
+    expect(snap1.forecasts["gdps/dundee"]).toBeUndefined();
+    expect(snap1.error).not.toBeNull();
+    expect(snap1.error?.stage).toBe("forecast");
+
+    // Next poll: hrdps-continental is already stamped and skipped; gdps retries and succeeds!
+    const hrdpsBefore = calls.filter((u) => u.includes("/hrdps-continental/sites/")).length;
+    failGdps = false;
+    await store.refresh();
+    const snap2 = store.getSnapshot();
+    expect(snap2.status).toBe("ready");
+    expect(snap2.error).toBeNull();
+    expect(snap2.forecasts["gdps/dundee"]).toBeDefined();
+    expect(calls.filter((u) => u.includes("/hrdps-continental/sites/")).length).toBe(hrdpsBefore);
+
+    // Run update where gdps fails again: hrdps commits new run, gdps stays on old run and retries next poll.
+    runRef = "2026-08-09T18:00:00Z";
+    failGdps = true;
+    await store.refresh();
+    const snap3 = store.getSnapshot();
+    expect(snap3.forecasts["hrdps-continental/dundee"]?.run.referenceTime).toBe(
+      "2026-08-09T18:00:00Z",
+    );
+    expect(snap3.forecasts["gdps/dundee"]?.run.referenceTime).toBe("2026-08-09T12:00:00Z");
+    expect(snap3.error).not.toBeNull();
+
+    failGdps = false;
+    await store.refresh();
+    const snap4 = store.getSnapshot();
+    expect(snap4.forecasts["gdps/dundee"]?.run.referenceTime).toBe("2026-08-09T18:00:00Z");
+    expect(snap4.error).toBeNull();
+
+    store.destroy();
+  });
+
+  it("resets loading/refreshing flags cleanly when stop() aborts an in-flight fetch", async () => {
+    let releaseFirstRuns: ((res: TransportResponse) => void) | null = null;
+    let runsCalls = 0;
+
+    const singleModelCatalogue = () => ({
+      ...catalogue(),
+      models: catalogue().models.filter((m) => m.slug === "hrdps-continental"),
+      smokeModels: [],
+      observationModels: [],
+    });
+
+    const fetch: TransportFetch = async (url, init) => {
+      if (url === `${BASE}/runs.json`) {
+        runsCalls += 1;
+        if (runsCalls === 1 || runsCalls === 3) {
+          return new Promise<TransportResponse>((resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+            releaseFirstRuns = resolve;
+          });
+        }
+        return ok(runsIndex());
+      }
+      if (url === `${BASE}/models.json`) return ok(singleModelCatalogue());
+      if (url === `${BASE}/sites.json`) return ok(sitesCatalogue());
+      if (url === `${BASE}/site-context.json`) return notFound();
+      if (url === `${BASE}/hrdps-continental/manifest.json`) return ok(manifest());
+      if (url === `${BASE}/hrdps-continental/sites/dundee.json`) return ok(deterministicProfile());
+      return notFound();
+    };
+
+    const store = createBriefingStore({
+      baseUrl: BASE,
+      fetch,
+      pollIntervalMs: 0,
+      retry: { delayMs: 0, sleep: async () => {} },
+    });
+
+    // Mid-initial-load stop() resets status from "loading" to "idle".
+    store.start();
+    expect(store.getSnapshot().status).toBe("loading");
+    const observed: Array<{ status: string; refreshing: boolean }> = [];
+    const unsub = store.subscribe(() => {
+      const s = store.getSnapshot();
+      observed.push({ status: s.status, refreshing: s.refreshing });
+    });
+    store.stop();
+    expect(store.getSnapshot().status).toBe("idle");
+    expect(store.getSnapshot().refreshing).toBe(false);
+    expect(observed.at(-1)).toEqual({ status: "idle", refreshing: false });
+
+    // Complete a real load so we have data.
+    await store.refresh();
+    expect(store.getSnapshot().status).toBe("ready");
+    expect(store.getSnapshot().refreshing).toBe(false);
+
+    // Mid-refresh stop() resets refreshing from true to false and keeps status "ready".
+    const pendingRefresh = store.refresh();
+    expect(store.getSnapshot().refreshing).toBe(true);
+    store.stop();
+    await pendingRefresh;
+    expect(store.getSnapshot().status).toBe("ready");
+    expect(store.getSnapshot().refreshing).toBe(false);
+    expect(releaseFirstRuns).not.toBeNull();
+
+    unsub();
+    store.destroy();
+  });
+
+  it("does not trigger network fetches on selectSite/selectModel while stopped/paused", () => {
+    const fetch = vi.fn<TransportFetch>(async () => notFound());
+    const store = createBriefingStore({
+      baseUrl: BASE,
+      fetch,
+      pollIntervalMs: 0,
+      initialSite: "dundee",
+      initialModel: "hrdps-continental",
+    });
+
+    store.selectSite("mount-7");
+    store.selectModel("gdps");
+
+    expect(store.getSnapshot().selectedSite).toBe("mount-7");
+    expect(store.getSnapshot().selectedModel).toBe("gdps");
+    expect(fetch).not.toHaveBeenCalled();
+
+    store.destroy();
+  });
 });
 
 describe("pure Meteogram selection state reducer", () => {

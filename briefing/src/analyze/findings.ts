@@ -1,10 +1,5 @@
-import {
-  isDeterministicProfile,
-  isEnsembleValue,
-  type ForecastHour,
-  type Scalar,
-  type SiteForecast,
-} from "../contract.js";
+import type { ForecastHour, Scalar, SiteForecast } from "../contract.js";
+import { isDeterministicProfile, isEnsembleValue } from "../ensemble-guard.js";
 import { localDateKey } from "../derive/day-window.js";
 import { p50 } from "../derive/ensemble.js";
 import {
