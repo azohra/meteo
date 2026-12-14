@@ -49,8 +49,6 @@ export class DialElement extends MeteoStationElement {
   static readonly observedAttributes = [
     "favorable-directions",
     "no-calm-word",
-    "received-at-ms",
-    "served-at",
     "size",
     "station-id",
     "thresholds",

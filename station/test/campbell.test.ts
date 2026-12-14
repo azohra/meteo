@@ -322,6 +322,87 @@ describe("parseCampbellHistory", () => {
     });
     expect(() => parseCampbellHistory(payload, config)).toThrow("field WS_kph_Avg changed");
   });
+
+  it("tolerates NAN and null temperature or wind chill cells without failing the history table", () => {
+    const payload = mutated(campbellHistoryPayload(), (data) => {
+      data.data[0].vals[0] = "NAN";
+      data.data[1].vals[0] = null;
+      data.data[2].vals[0] = "NAN";
+      data.data[2].vals[1] = "NAN";
+    });
+    const history = parseCampbellHistory(payload, config);
+    expect(history.points).toHaveLength(3);
+    expect(history.points.map((p) => p.temperatureC)).toEqual([null, null, null]);
+    expect(history.latestTemperatureC).toBeNull();
+    expect(history.latestWindChillC).toBeNull();
+  });
+
+  it("supports custom field and unit mapping overrides for non-default Campbell loggers", () => {
+    const customConfig = campbellStationConfigSchema.parse({
+      vendor: "campbell",
+      id: "cr1000",
+      name: "Ridge CR1000",
+      baseUrl: "http://logger.example:30001/.",
+      source: "CR1000:Ridge",
+      timeZone: "America/Vancouver",
+      currentTable: "Live",
+      historyTable: "Archive",
+      fields: {
+        current: {
+          windAvg: "WS_ms_Avg",
+          windGust: "WS_ms_Max",
+          windLull: "WS_ms_Min",
+          windDirection: "WD_Deg",
+          speedUnit: "mps",
+        },
+        history: {
+          windAvg: "WS_ms_Avg",
+          windGust: "WS_ms_Max",
+          windLull: "WS_ms_Min",
+          windDirection: "WD_Deg",
+          temperature: null,
+          windChill: null,
+          speedUnit: "mps",
+        },
+      },
+    });
+    const customCurrent = JSON.stringify({
+      head: {
+        environment: { station_name: "Ridge", table_name: "Live", interval: 3_000 },
+        fields: [
+          { name: "WS_ms_Avg", type: "xsd:float", units: "m/s", process: "Avg" },
+          { name: "WS_ms_Min", type: "xsd:float", units: "m/s", process: "Min" },
+          { name: "WS_ms_Max", type: "xsd:float", units: "m/s", process: "Max" },
+          { name: "WD_Deg", type: "xsd:float", units: "Deg", process: "Smp" },
+        ],
+      },
+      data: [{ time: "2026-08-05T15:12:57", vals: [6.5, 4.1, 9.2, 260] }],
+      more: false,
+    });
+    const reading = parseCampbellCurrent(customCurrent, customConfig);
+    expect(reading.windAvgMps).toBe(6.5);
+    expect(reading.windGustMps).toBe(9.2);
+    expect(reading.windLullMps).toBe(4.1);
+    expect(reading.windDirectionDeg).toBe(260);
+
+    const customHistory = JSON.stringify({
+      head: {
+        environment: { station_name: "Ridge", table_name: "Archive", interval: 300_000 },
+        fields: [
+          { name: "WS_ms_Avg", type: "xsd:float", units: "m/s", process: "Avg" },
+          { name: "WS_ms_Min", type: "xsd:float", units: "m/s", process: "Min" },
+          { name: "WS_ms_Max", type: "xsd:float", units: "m/s", process: "Max" },
+          { name: "WD_Deg", type: "xsd:float", units: "Deg", process: "Smp" },
+        ],
+      },
+      data: [{ time: "2026-08-05T15:00:00", vals: [5.0, 3.0, 7.5, 255] }],
+      more: false,
+    });
+    const history = parseCampbellHistory(customHistory, customConfig);
+    expect(history.points[0]?.windAvgMps).toBe(5.0);
+    expect(history.points[0]?.temperatureC).toBeNull();
+    expect(history.latestTemperatureC).toBeNull();
+  });
 });
 
 describe("loadCampbellStation", () => {

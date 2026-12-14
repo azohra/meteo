@@ -22,6 +22,29 @@ export function observedTransmittance(measuredWm2: number, cosZenith: number): n
   return Math.min(measuredWm2 / expectation, MAX_TRANSMITTANCE);
 }
 
+interface ParsedObservationIndex {
+  timesMs: number[];
+  sorted: boolean;
+}
+
+const observationIndexCache = new WeakMap<ReadonlyArray<Observation>, ParsedObservationIndex>();
+
+function indexForObservations(observations: ReadonlyArray<Observation>): ParsedObservationIndex {
+  let cached = observationIndexCache.get(observations);
+  if (!cached) {
+    const timesMs: number[] = [];
+    let sorted = true;
+    for (let i = 0; i < observations.length; i += 1) {
+      const ms = Date.parse(observations[i].observedAt);
+      timesMs.push(ms);
+      if (i > 0 && (Number.isNaN(ms) || ms < timesMs[i - 1])) sorted = false;
+    }
+    cached = { timesMs, sorted };
+    observationIndexCache.set(observations, cached);
+  }
+  return cached;
+}
+
 /**
  * The observation nearest an instant, within a tolerance — the join
  * primitive for putting measurements beside forecast hours: observations
@@ -34,13 +57,39 @@ export function nearestObservation(
   maxOffsetMinutes = 30,
 ): { observation: Observation; offsetMinutes: number } | null {
   const target = Date.parse(instant);
-  if (Number.isNaN(target)) return null;
+  if (Number.isNaN(target) || document.observations.length === 0) return null;
+  const { timesMs, sorted } = indexForObservations(document.observations);
+  const maxOffsetMs = maxOffsetMinutes * 60_000;
+
+  if (sorted) {
+    let low = 0;
+    let high = timesMs.length - 1;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (timesMs[mid] < target) low = mid + 1;
+      else high = mid;
+    }
+    let bestIndex = -1;
+    let bestDiffMs = Number.POSITIVE_INFINITY;
+    for (const candidate of [low - 1, low]) {
+      if (candidate < 0 || candidate >= timesMs.length) continue;
+      const diffMs = Math.abs(timesMs[candidate] - target);
+      if (diffMs <= maxOffsetMs && diffMs < bestDiffMs) {
+        bestDiffMs = diffMs;
+        bestIndex = candidate;
+      }
+    }
+    return bestIndex === -1
+      ? null
+      : { observation: document.observations[bestIndex], offsetMinutes: bestDiffMs / 60_000 };
+  }
+
   let best: { observation: Observation; offsetMinutes: number } | null = null;
-  for (const observation of document.observations) {
-    const offsetMinutes = Math.abs(Date.parse(observation.observedAt) - target) / 60_000;
+  for (let i = 0; i < document.observations.length; i += 1) {
+    const offsetMinutes = Math.abs(timesMs[i] - target) / 60_000;
     if (offsetMinutes > maxOffsetMinutes) continue;
     if (best === null || offsetMinutes < best.offsetMinutes) {
-      best = { observation, offsetMinutes };
+      best = { observation: document.observations[i], offsetMinutes };
     }
   }
   return best;

@@ -85,7 +85,7 @@ export async function signedS3Fetch(
   key: string,
   init: SignedS3Init,
   options: DatasetOptions,
-): Promise<{ status: number; payload: Uint8Array }> {
+): Promise<{ status: number; payload: Uint8Array; etag: string | null }> {
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const endpoint = (s3Endpoint() ?? "").replace(/\/+$/, "");
   const bucket = s3Bucket();
@@ -103,7 +103,11 @@ export async function signedS3Fetch(
     ...(init.body === undefined ? {} : { body: init.body }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000),
   });
-  return { status: response.status, payload: new Uint8Array(await response.arrayBuffer()) };
+  return {
+    status: response.status,
+    payload: new Uint8Array(await response.arrayBuffer()),
+    etag: response.headers.get("etag"),
+  };
 }
 
 /** `s3://bucket/key` for error messages. */
@@ -111,19 +115,24 @@ export function s3ObjectName(key: string): string {
   return `s3://${s3Bucket()}/${key}`;
 }
 
-async function fetchPublishedS3(key: string, options: DatasetOptions): Promise<Uint8Array | null> {
+/** Reads an object from the authenticated S3 bucket together with its ETag, or null on NoSuchKey. */
+export async function fetchPublishedS3WithEtag(
+  key: string,
+  options: DatasetOptions = {},
+): Promise<{ payload: Uint8Array; etag: string | null } | null> {
+  const normalizedKey = key.replace(/^\/+/, "");
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    let exchange: { status: number; payload: Uint8Array } | null = null;
+    let exchange: { status: number; payload: Uint8Array; etag: string | null } | null = null;
     try {
-      exchange = await signedS3Fetch(key, { method: "GET" }, options);
+      exchange = await signedS3Fetch(normalizedKey, { method: "GET" }, options);
     } catch (error) {
       if (error instanceof PublisherConfigurationError) throw error;
       lastError = error instanceof Error ? error : new Error(String(error));
     }
     if (exchange !== null) {
       if (exchange.status === 200) {
-        return exchange.payload;
+        return { payload: exchange.payload, etag: exchange.etag };
       }
       const code = s3ErrorCode(exchange.payload);
       if (code === "NoSuchKey") {
@@ -131,7 +140,7 @@ async function fetchPublishedS3(key: string, options: DatasetOptions): Promise<U
       }
       if (code === "AccessDenied") {
         throw new Error(
-          `${s3ObjectName(key)} answered AccessDenied: this process holds ` +
+          `${s3ObjectName(normalizedKey)} answered AccessDenied: this process holds ` +
             "credentials, so denial is a misconfigured token or bucket " +
             "policy — never absence. Fix the token's read permission, or " +
             "unset METEO_S3_ENDPOINT / R2_ENDPOINT / AWS_ACCESS_KEY_ID / " +
@@ -139,15 +148,22 @@ async function fetchPublishedS3(key: string, options: DatasetOptions): Promise<U
         );
       }
       if (!RETRYABLE_S3_CODES.has(code ?? "") && exchange.status < 500) {
-        throw new Error(`${s3ObjectName(key)} failed with ${code ?? exchange.status}`);
+        throw new Error(`${s3ObjectName(normalizedKey)} failed with ${code ?? exchange.status}`);
       }
-      lastError = new Error(`${s3ObjectName(key)} failed with ${code ?? exchange.status}`);
+      lastError = new Error(
+        `${s3ObjectName(normalizedKey)} failed with ${code ?? exchange.status}`,
+      );
     }
     if (attempt < 2) {
       await transportBackoff(attempt, options);
     }
   }
   throw lastError!;
+}
+
+async function fetchPublishedS3(key: string, options: DatasetOptions): Promise<Uint8Array | null> {
+  const object = await fetchPublishedS3WithEtag(key, options);
+  return object === null ? null : object.payload;
 }
 
 export async function fetchPublished(

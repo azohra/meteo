@@ -5,15 +5,9 @@ import { Worker } from "node:worker_threads";
 import { planDecode } from "@azohra/meteo.j2k";
 import type { CodeblockTask } from "@azohra/meteo.j2k";
 import type { J2kSamples, J2kScaling } from "./decode.js";
+import { createJ2kPoolCore } from "./j2k-pool-core.js";
 import { DEFAULT_J2K_CODEC, J2K_WORKER_TAG } from "./j2k-worker.js";
-import type {
-  J2kCodec,
-  J2kSampleSpec,
-  J2kWorkerData,
-  J2kWorkerRequest,
-  J2kWorkerRequestBody,
-  J2kWorkerResponse,
-} from "./j2k-worker.js";
+import type { J2kCodec, J2kSampleSpec, J2kWorkerData, J2kWorkerResponse } from "./j2k-worker.js";
 
 export type { J2kCodec, RawJ2kDecoderOptions } from "./j2k-worker.js";
 
@@ -33,12 +27,23 @@ export interface J2kDecoderPoolOptions {
   strategy?: "field" | "codeblock";
 }
 
+export interface PoolDecodeOptions {
+  /**
+   * When true and `codestream` owns its entire underlying ArrayBuffer
+   * (`byteOffset === 0 && byteLength === buffer.byteLength` and not a
+   * SharedArrayBuffer), transfer `codestream.buffer` to the worker without
+   * copying (detaching the caller's buffer). Defaults to false so caller
+   * views remain intact.
+   */
+  transfer?: boolean;
+}
+
 export interface J2kDecoderPool {
   /** The number of workers actually spawned. */
   readonly size: number;
   /** A DecodeJ2kAsync for decodeFieldValuesAsync; fan out by issuing
    * decodes concurrently. */
-  readonly decode: (codestream: Uint8Array) => Promise<J2kSamples>;
+  readonly decode: (codestream: Uint8Array, options?: PoolDecodeOptions) => Promise<J2kSamples>;
   /** A DecodeJ2kSampled for sampleFieldValuesAsync: one worker decodes
    * only the requested points — region decode wherever @azohra/meteo.j2k
    * carries the codestream, entropy-decoding just the codeblocks the
@@ -49,6 +54,7 @@ export interface J2kDecoderPool {
     codestream: Uint8Array,
     scaling: J2kScaling,
     indices: Uint32Array,
+    options?: PoolDecodeOptions,
   ) => Promise<Float64Array>;
   /** Terminates the workers; queued and in-flight decodes reject. The
    * pool holds the process open until this is called. */
@@ -80,23 +86,6 @@ function workerExecArgv(): string[] {
   return args;
 }
 
-type J2kJobResponse = Extract<
-  J2kWorkerResponse,
-  { type: "decoded" } | { type: "sampled" } | { type: "done" }
->;
-
-interface PendingJob {
-  body: J2kWorkerRequestBody;
-  transfer: ArrayBuffer[];
-  resolve: (response: J2kJobResponse) => void;
-  reject: (error: Error) => void;
-}
-
-interface PoolWorker {
-  worker: Worker;
-  inFlight: PendingJob | undefined;
-}
-
 function samplesFromResponse(
   response: Extract<J2kWorkerResponse, { type: "decoded" }>,
 ): J2kSamples {
@@ -112,6 +101,18 @@ function samplesFromResponse(
     isSigned: response.isSigned,
     componentCount: response.componentCount,
   };
+}
+
+function codestreamBuffer(codestream: Uint8Array, transfer: boolean): ArrayBuffer {
+  if (
+    transfer &&
+    codestream.buffer instanceof ArrayBuffer &&
+    codestream.byteOffset === 0 &&
+    codestream.byteLength === codestream.buffer.byteLength
+  ) {
+    return codestream.buffer;
+  }
+  return new Uint8Array(codestream).buffer as ArrayBuffer;
 }
 
 const PER_TASK_FIXED_COST = 16;
@@ -149,121 +150,13 @@ export async function createNodeJ2kDecoderPool(
     );
   }
   const entry = workerEntry();
+  const execArgv = workerExecArgv();
+  const bootData: J2kWorkerData = { __gribJ2kWorker: J2K_WORKER_TAG, codec };
 
-  const workers: PoolWorker[] = [];
-  const idle: PoolWorker[] = [];
-  const queue: PendingJob[] = [];
-  let closed = false;
-  let nextId = 1;
-
-  const dispatch = (handle: PoolWorker, job: PendingJob): void => {
-    handle.inFlight = job;
-    const request: J2kWorkerRequest = { ...job.body, id: nextId++ };
-    handle.worker.postMessage(request, job.transfer);
-  };
-
-  const settleWorker = (handle: PoolWorker): void => {
-    const next = queue.shift();
-    if (next !== undefined) {
-      dispatch(handle, next);
-    } else {
-      idle.push(handle);
-    }
-  };
-
-  const failWorker = (handle: PoolWorker, error: Error): void => {
-    const job = handle.inFlight;
-    handle.inFlight = undefined;
-    workers.splice(workers.indexOf(handle), 1);
-    const idleAt = idle.indexOf(handle);
-    if (idleAt !== -1) idle.splice(idleAt, 1);
-    void handle.worker.terminate();
-    if (job !== undefined) job.reject(error);
-    if (workers.length === 0) {
-      for (const queued of queue.splice(0)) queued.reject(error);
-    }
-  };
-
-  const spawn = (): Promise<PoolWorker> =>
-    new Promise((resolve, reject) => {
-      const bootData: J2kWorkerData = { __gribJ2kWorker: J2K_WORKER_TAG, codec };
-      const worker = new Worker(entry, { workerData: bootData, execArgv: workerExecArgv() });
-      const handle: PoolWorker = { worker, inFlight: undefined };
-      let booted = false;
-      worker.on("message", (response: J2kWorkerResponse) => {
-        if (response.type === "ready") {
-          booted = true;
-          resolve(handle);
-          return;
-        }
-        if (response.type === "boot-error") {
-          void worker.terminate();
-          reject(new Error(`J2K pool worker failed to boot: ${response.error}`));
-          return;
-        }
-        const job = handle.inFlight;
-        handle.inFlight = undefined;
-        if (job === undefined) return;
-        if (
-          response.type === "decoded" ||
-          response.type === "sampled" ||
-          response.type === "done"
-        ) {
-          job.resolve(response);
-        } else {
-          job.reject(new Error(response.error));
-        }
-        settleWorker(handle);
-      });
-      worker.on("error", (error) => {
-        if (!booted) {
-          void worker.terminate();
-          reject(error);
-        } else {
-          failWorker(handle, error);
-        }
-      });
-      worker.on("exit", (code) => {
-        if (booted && !closed && code !== 0) {
-          failWorker(handle, new Error(`J2K pool worker exited with code ${code}`));
-        }
-      });
-    });
-
-  const spawned = await Promise.allSettled(Array.from({ length: size }, spawn));
-  const failures = spawned.filter((s) => s.status === "rejected");
-  if (failures.length > 0) {
-    for (const s of spawned) {
-      if (s.status === "fulfilled") void s.value.worker.terminate();
-    }
-    throw (failures[0] as PromiseRejectedResult).reason;
-  }
-  for (const s of spawned) {
-    const handle = (s as PromiseFulfilledResult<PoolWorker>).value;
-    workers.push(handle);
-    idle.push(handle);
-  }
-
-  const submit = (job: PendingJob): void => {
-    const handle = idle.pop();
-    if (handle !== undefined) {
-      dispatch(handle, job);
-    } else {
-      queue.push(job);
-    }
-  };
-
-  const runJob = (
-    body: J2kWorkerRequestBody,
-    transfer: ArrayBuffer[] = [],
-  ): Promise<J2kJobResponse> =>
-    new Promise((resolve, reject) => {
-      if (closed) {
-        reject(new Error("J2K decoder pool is closed"));
-        return;
-      }
-      submit({ body, transfer, resolve, reject });
-    });
+  const core = await createJ2kPoolCore(
+    size,
+    () => new Worker(entry, { workerData: bootData, execArgv }),
+  );
 
   const decodeCodeblockParallel = async (codestream: Uint8Array): Promise<J2kSamples> => {
     const plan = planDecode(codestream);
@@ -275,7 +168,7 @@ export async function createNodeJ2kDecoderPool(
 
     await Promise.all(
       partitionTasks(plan.tasks, size).map((tasks) =>
-        runJob({
+        core.runJob({
           kind: "codeblocks",
           codestream: sharedCodestream,
           tile: sharedTile,
@@ -286,7 +179,7 @@ export async function createNodeJ2kDecoderPool(
     );
 
     // The finish tail runs in a worker so the main thread stays a scheduler.
-    await runJob({
+    await core.runJob({
       kind: "finish",
       tile: sharedTile,
       resolutions: plan.resolutions,
@@ -296,12 +189,15 @@ export async function createNodeJ2kDecoderPool(
     return { values: new Int32Array(sharedTile), bitsPerSample, isSigned, componentCount: 1 };
   };
 
-  const decode = (codestream: Uint8Array): Promise<J2kSamples> => {
+  const decode = (
+    codestream: Uint8Array,
+    decodeOptions?: PoolDecodeOptions,
+  ): Promise<J2kSamples> => {
     if (strategy === "codeblock") {
       return decodeCodeblockParallel(codestream);
     }
-    const copy = new Uint8Array(codestream).buffer as ArrayBuffer;
-    return runJob({ kind: "field", codestream: copy }, [copy]).then((response) => {
+    const payload = codestreamBuffer(codestream, decodeOptions?.transfer === true);
+    return core.runJob({ kind: "field", codestream: payload }, [payload]).then((response) => {
       if (response.type !== "decoded") throw new Error("field decode returned no samples");
       return samplesFromResponse(response);
     });
@@ -314,6 +210,7 @@ export async function createNodeJ2kDecoderPool(
     codestream: Uint8Array,
     scaling: J2kScaling,
     indices: Uint32Array,
+    decodeOptions?: PoolDecodeOptions,
   ): Promise<Float64Array> => {
     const sample: J2kSampleSpec = {
       indices: new Uint32Array(indices).buffer as ArrayBuffer,
@@ -322,29 +219,14 @@ export async function createNodeJ2kDecoderPool(
       decimalScale: scaling.decimalScale,
       expectedCount: scaling.expectedCount,
     };
-    const copy = new Uint8Array(codestream).buffer as ArrayBuffer;
-    return runJob({ kind: "sample", codestream: copy, sample }, [copy, sample.indices]).then(
-      (response) => {
+    const payload = codestreamBuffer(codestream, decodeOptions?.transfer === true);
+    return core
+      .runJob({ kind: "sample", codestream: payload, sample }, [payload, sample.indices])
+      .then((response) => {
         if (response.type !== "sampled") throw new Error("sampled decode returned no samples");
         return new Float64Array(response.samples);
-      },
-    );
+      });
   };
 
-  const close = async (): Promise<void> => {
-    if (closed) return;
-    closed = true;
-    const closing = new Error("J2K decoder pool closed");
-    for (const queued of queue.splice(0)) queued.reject(closing);
-    for (const handle of workers) {
-      const job = handle.inFlight;
-      handle.inFlight = undefined;
-      if (job !== undefined) job.reject(closing);
-    }
-    await Promise.all(workers.map((handle) => handle.worker.terminate()));
-    workers.length = 0;
-    idle.length = 0;
-  };
-
-  return { size, decode, decodeSampled, close };
+  return { size, decode, decodeSampled, close: core.close };
 }

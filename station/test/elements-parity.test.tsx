@@ -36,6 +36,7 @@ import {
   WindArrow,
   WindHistoryChart,
   WindRose,
+  WindSampleStrip,
   StationCard,
 } from "../src/react/index.js";
 import { defineMeteoElements } from "../src/elements/index.js";
@@ -716,6 +717,30 @@ describe("parity: charts (fallback width, initial render)", () => {
       },
     );
 
+    expectParity(
+      <WindSampleStrip
+        favorableDirections={favorable}
+        samples={ring}
+        stationName="Bluff Launch"
+        unit="knots"
+      />,
+      "meteo-wind-sample-strip",
+      (el) => {
+        el.samples = ring;
+        el.favorableDirections = favorable;
+        el.setAttribute("station-name", "Bluff Launch");
+        el.setAttribute("unit", "knots");
+      },
+    );
+    expectParity(
+      <WindSampleStrip samples={null} stationName="Bluff Launch" />,
+      "meteo-wind-sample-strip",
+      (el) => {
+        el.samples = null;
+        el.setAttribute("station-name", "Bluff Launch");
+      },
+    );
+
     const blocks = [
       { windowMinutes: 10, stepMinutes: 1, points: makePoints(10) },
       { windowMinutes: 60, stepMinutes: 5, points: makePoints(12) },
@@ -877,10 +902,12 @@ describe("parity: the StationCard compound", () => {
   const servedAt = iso(BASE_MS + 30_000);
   const receivedAtMs = BASE_MS + 60_000;
 
-  it("default composition — the full card, ok and unavailable", () => {
+  it("default composition — the full card, ok and unavailable, forwarding favorableDirections", () => {
+    const favorable = [{ fromDeg: 260, toDeg: 340 }];
     for (const make of [okStation, downStation]) {
       expectParity(
         <StationCard
+          favorableDirections={favorable}
           receivedAtMs={receivedAtMs}
           servedAt={servedAt}
           station={make()}
@@ -893,6 +920,7 @@ describe("parity: the StationCard compound", () => {
           el.setAttribute("served-at", servedAt);
           el.setAttribute("received-at-ms", String(receivedAtMs));
           el.setAttribute("thresholds", JSON.stringify(thresholds));
+          el.setAttribute("favorable-directions", JSON.stringify(favorable));
           el.setAttribute("unit", "knots");
         },
       );

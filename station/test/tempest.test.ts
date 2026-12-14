@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  loadTempestHistory,
   loadTempestStation,
+  openTempestLive,
+  parseTempestDeviceHistory,
+  parseTempestRapidWind,
   parseTempestWind,
   tempestStationConfigSchema,
+  type TempestWebSocketLike,
 } from "../src/server/index.js";
 import { stubEnvironment, tempestPayload, timeoutError } from "./support.js";
 
@@ -234,5 +239,143 @@ describe("loadTempestStation", () => {
     });
     if (broken.status !== "unavailable") throw new Error("expected unavailable");
     expect(broken.reason).toBe("contract_break");
+  });
+
+  it("reads battery voltage from station observations when present", () => {
+    const obs = parseTempestWind(tempestPayload({ battery: 2.68 }), 12345);
+    expect(obs.batteryV).toBe(2.68);
+  });
+
+  it("fetches device history and exposes history/live capabilities when deviceId is configured", async () => {
+    const withDevice = tempestStationConfigSchema.parse({
+      vendor: "tempest",
+      id: "base",
+      name: "Ridge Meadow",
+      stationId: 12345,
+      deviceId: 98765,
+      token: "secret-token",
+      elevationM: 1100,
+      hasBattery: true,
+    });
+    const deviceObs = JSON.stringify({
+      device_id: 98765,
+      type: "obs_st",
+      obs: [
+        [1785966600, 1.0, 2.2, 3.8, 270, 3, 900.2, 21.0, 42, 0, 5, 600, 0, 0, 0, 0, 2.71, 1],
+        [1785966660, 1.2, 2.6, 4.4, 275, 3, 900.4, 21.2, 41, 0, 5, 610, 0, 0, 0, 0, 2.72, 1],
+      ],
+    });
+    const { environment, requests } = stubEnvironment((url) =>
+      url.pathname.includes("/observations/device/") ? deviceObs : tempestPayload(),
+    );
+
+    const station = await loadTempestStation(withDevice, { environment, historyHours: 6 });
+    expect(station.status).toBe("ok");
+    if (station.status !== "ok") return;
+    expect(station.capabilities).toEqual({
+      gustLull: true,
+      temperature: true,
+      conditions: true,
+      history: true,
+      live: true,
+      battery: true,
+    });
+    expect(station.history?.periodMinutes).toBe(1);
+    expect(station.history?.points).toHaveLength(2);
+    expect(station.telemetry).toEqual({ batteryVoltage: 2.72 });
+    expect(requests.some((url) => url.pathname === "/swd/rest/observations/device/98765")).toBe(
+      true,
+    );
+
+    const parsedHistory = parseTempestDeviceHistory(deviceObs, 98765, 1100);
+    expect(parsedHistory.latestBatteryV).toBe(2.72);
+    expect(parsedHistory.history.points[0]?.seaLevelPressureHpa).toBeGreaterThan(1000);
+
+    const queried = await loadTempestHistory(
+      withDevice,
+      { fromMs: 1785966600 * 1_000, toMs: 1785966720 * 1_000, periodMinutes: 5 },
+      { environment },
+    );
+    expect(queried.periodMinutes).toBe(5);
+    expect(queried.points).toHaveLength(1);
+  });
+
+  it("streams rapid_wind samples and obs_st readings via openTempestLive", async () => {
+    const withDevice = tempestStationConfigSchema.parse({
+      vendor: "tempest",
+      id: "base",
+      name: "Ridge Meadow",
+      stationId: 12345,
+      deviceId: 98765,
+      token: "secret-token",
+      elevationM: 1100,
+    });
+    const listeners = new Map<string, Array<(event: unknown) => void>>();
+    const sent: string[] = [];
+    let closed = false;
+    const fakeSocket: TempestWebSocketLike = {
+      addEventListener(type, listener) {
+        listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+      },
+      send(data) {
+        sent.push(data);
+      },
+      close() {
+        closed = true;
+      },
+    };
+    const emit = (type: string, event: unknown = {}) => {
+      for (const fn of listeners.get(type) ?? []) fn(event);
+    };
+
+    const { environment } = stubEnvironment(() => tempestPayload());
+    const stream = await openTempestLive(withDevice, {
+      environment,
+      createWebSocket: () => fakeSocket,
+    });
+    const reader = stream.getReader();
+
+    const first = await reader.read();
+    expect(first.value?.type).toBe("init");
+
+    emit("open");
+    expect(sent.map((entry) => (JSON.parse(entry) as { type: string }).type)).toEqual([
+      "listen_rapid_start",
+      "listen_start",
+    ]);
+
+    emit("message", {
+      data: JSON.stringify({ type: "rapid_wind", device_id: 98765, ob: [1785966663, 4.8, 282] }),
+    });
+    const sampleFrame = await reader.read();
+    expect(sampleFrame.value?.type).toBe("samples");
+    if (sampleFrame.value?.type === "samples") {
+      expect(sampleFrame.value.samples.intervalSeconds).toBe(3);
+      expect(sampleFrame.value.samples.points[0]?.windMps).toBe(4.8);
+      expect(sampleFrame.value.samples.points[0]?.windDirectionDeg).toBe(282);
+    }
+
+    emit("message", {
+      data: JSON.stringify({
+        type: "obs_st",
+        device_id: 98765,
+        obs: [[1785966720, 1.5, 3.3, 5.2, 290, 3, 900.5, 21.4, 40, 0, 5, 600, 0, 0, 0, 0, 2.75, 1]],
+      }),
+    });
+    const readingFrame = await reader.read();
+    expect(readingFrame.value?.type).toBe("reading");
+    if (readingFrame.value?.type === "reading") {
+      expect(readingFrame.value.reading.windAvgMps).toBe(3.3);
+      expect(readingFrame.value.telemetry).toEqual({ batteryVoltage: 2.75 });
+    }
+
+    await reader.cancel();
+    expect(closed).toBe(true);
+
+    expect(parseTempestRapidWind({ type: "rapid_wind", ob: [1785966663, 0.2, 180] })).toEqual({
+      observedAt: new Date(1785966663 * 1_000).toISOString(),
+      windMps: 0.2,
+      windDirectionDeg: null,
+    });
   });
 });

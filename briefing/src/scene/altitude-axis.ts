@@ -1,3 +1,4 @@
+import { M_TO_FT } from "../units.js";
 import type { AltitudeTick, PressureAltitudeTick } from "./types.js";
 
 /**
@@ -6,7 +7,7 @@ import type { AltitudeTick, PressureAltitudeTick } from "./types.js";
  * and its tick furniture live here and nowhere else.
  */
 
-export const M_TO_FT = 3.28084;
+export { M_TO_FT };
 
 /** How far apart two pressure ticks must sit before both draw. */
 const PRESSURE_TICK_MIN_GAP_M = 80;
@@ -48,7 +49,7 @@ export function altitudeDomainTopM(
   for (const candidate of candidates) {
     if (candidate != null && candidate > topM) topM = candidate;
   }
-  return topM * 1.04;
+  return floorM + (topM - floorM) * 1.04;
 }
 
 /** The six evenly spaced altitude ticks (floor to top), labeled in both metres and feet. */
@@ -99,17 +100,21 @@ export function pressureAltitudeTicks(
       pressureHpa: pressureHpa as number | null,
     })),
   ];
-  return (
+  const sorted = (
     clampTopM === undefined
       ? entries
       : entries.filter((entry) => entry.altitudeM >= floorM && entry.altitudeM <= clampTopM)
-  )
-    .sort((left, right) => left.altitudeM - right.altitudeM)
-    .filter(
-      (entry, index, thinned) =>
-        index === 0 || entry.altitudeM - thinned[index - 1].altitudeM >= PRESSURE_TICK_MIN_GAP_M,
-    )
-    .map((entry) => ({ ...entry, y: y(entry.altitudeM) }));
+  ).sort((left, right) => left.altitudeM - right.altitudeM);
+  const kept: typeof sorted = [];
+  for (const entry of sorted) {
+    if (
+      kept.length === 0 ||
+      entry.altitudeM - kept[kept.length - 1].altitudeM >= PRESSURE_TICK_MIN_GAP_M
+    ) {
+      kept.push(entry);
+    }
+  }
+  return kept.map((entry) => ({ ...entry, y: y(entry.altitudeM) }));
 }
 
 /** The midpoint-averaging median both tick builders round from. */

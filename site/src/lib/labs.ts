@@ -2,7 +2,6 @@ import { isEnsembleValue, type SiteForecast } from "@azohra/meteo.briefing/contr
 import {
   componentsToWind,
   p50,
-  SMOKE_MASS_EXTINCTION_M2_PER_G,
   smokeAdjustedThermalVelocityMps,
   smokeTransmittance,
   usableLiftTopM,
@@ -257,10 +256,11 @@ const SMOKE_LAB_OVERLAYS = onlyOverlays(
   "usableLiftTop",
   "selectedHour",
 );
+const SMOKE_LAB_MASS_EXTINCTION_M2_PER_G = 4.7;
 const SMOKE_LAB_MIXING_DEPTH_KM = 2;
 
 export function uniformSmokeProfile(profile: SiteForecast, aot: number): SiteForecast {
-  const columnMgm2 = (aot / SMOKE_MASS_EXTINCTION_M2_PER_G) * 1000;
+  const columnMgm2 = (aot / SMOKE_LAB_MASS_EXTINCTION_M2_PER_G) * 1000;
   return {
     ...profile,
     hours: profile.hours.map((hour) => ({

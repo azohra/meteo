@@ -1,0 +1,416 @@
+---
+import Base from "../layouts/Base.astro";
+import "@azohra/meteo.briefing/styles.css";
+import "@azohra/meteo.station/styles.css";
+import "../components/playground/playground.css";
+import { buildPlaygroundPayload } from "../lib/playground-data";
+
+const payload = buildPlaygroundPayload();
+const initialScenario = payload.scenarios[0]!;
+const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+---
+
+<Base
+  title="Playground — live forecast and station workbench — meteo by Azohra"
+  description="Interactive browser workbench for @azohra/meteo.briefing and @azohra/meteo.station: scrub Meteograms, linked soundings and hodographs, test launch wind arcs, inspect live station cards, and score models against observations."
+  activeNav="playground"
+>
+  <main id="main-content" class="pg-main">
+    <header class="pg-hero" aria-labelledby="pg-title">
+      <div class="pg-hero-inner pg-measure">
+        <div class="pg-hero-head">
+          <div>
+            <h1 id="pg-title">Interactive playground</h1>
+            <p class="pg-lede">
+              Every instrument below runs the published <code>@azohra/meteo.briefing</code> and{" "}
+              <code>@azohra/meteo.station</code> browser packages directly on this page. Scrub
+              committed soaring scenarios or load your own published forecast JSON.
+            </p>
+          </div>
+          <a class="pg-hero-cta" href="/docs/club-starter/">Club starter guide</a>
+        </div>
+        <nav class="pg-anchor-rail" aria-label="Playground sections">
+          <span class="pg-anchor-label">Workbench</span>
+          <a href="#deck">Forecast deck</a>
+          <a href="#launch">Launch &amp; sites</a>
+          <a href="#station">Live station</a>
+          <a href="#verification">Verification scorecard</a>
+        </nav>
+      </div>
+    </header>
+
+    <section id="deck" class="pg-band" aria-labelledby="pg-deck-title">
+      <div class="pg-measure">
+        <div class="pg-band-head">
+          <div>
+            <h2 id="pg-deck-title">Forecast deck</h2>
+            <p class="pg-band-lede">
+              Hover, click to pin, or use arrow keys on the Meteogram to move across hours and
+              altitudes while the linked vertical sounding and polar hodograph update together.
+            </p>
+          </div>
+        </div>
+
+        <div class="pg-controls" role="region" aria-label="Forecast display controls">
+          <label class="pg-control-group">
+            <span class="pg-control-label">Scenario</span>
+            <select id="pg-scenario" class="pg-select">
+              {
+                payload.scenarios.map((scenario) => (
+                  <option value={scenario.id}>{scenario.label}</option>
+                ))
+              }
+            </select>
+          </label>
+
+          <div class="pg-control-group">
+            <span class="pg-control-label">Wind speed</span>
+            <div class="pg-segmented" role="group" aria-label="Wind speed unit">
+              <button type="button" data-pg-speed="kmh" aria-pressed="true">km/h</button>
+              <button type="button" data-pg-speed="kt" aria-pressed="false">kt</button>
+              <button type="button" data-pg-speed="mph" aria-pressed="false">mph</button>
+            </div>
+          </div>
+
+          <div class="pg-control-group">
+            <span class="pg-control-label">Altitude</span>
+            <div class="pg-segmented" role="group" aria-label="Altitude unit">
+              <button type="button" data-pg-altitude="m" aria-pressed="true">m</button>
+              <button type="button" data-pg-altitude="ft" aria-pressed="false">ft</button>
+            </div>
+          </div>
+
+          <div class="pg-control-group">
+            <span class="pg-control-label">Temperature</span>
+            <div class="pg-segmented" role="group" aria-label="Temperature unit">
+              <button type="button" data-pg-temp="C" aria-pressed="true">°C</button>
+              <button type="button" data-pg-temp="F" aria-pressed="false">°F</button>
+            </div>
+          </div>
+
+          <div class="pg-control-group">
+            <span class="pg-control-label">Pressure</span>
+            <div class="pg-segmented" role="group" aria-label="Pressure unit">
+              <button type="button" data-pg-pressure="hPa" aria-pressed="true">hPa</button>
+              <button type="button" data-pg-pressure="kPa" aria-pressed="false">kPa</button>
+            </div>
+          </div>
+
+          <div class="pg-toggles">
+            <label class="pg-check">
+              <input type="checkbox" id="pg-overlay-station" />
+              <span>Overlay station wind</span>
+            </label>
+            <label class="pg-check" id="pg-smoke-wrap" hidden={!initialScenario.hasPassiveSmoke}>
+              <input type="checkbox" id="pg-smoke-adjusted" />
+              <span>Smoke-adjusted thermals</span>
+            </label>
+          </div>
+        </div>
+
+        <p id="pg-scenario-summary" class="pg-summary-bar" aria-live="polite">
+          {initialScenario.summary}
+        </p>
+
+        <details class="pg-loader">
+          <summary>Load a published forecast JSON URL or paste a document</summary>
+          <form id="pg-custom-form" class="pg-loader-body">
+            <label class="pg-control-group">
+              <span class="pg-control-label">Published SiteForecast JSON URL</span>
+              <input
+                id="pg-custom-url"
+                class="pg-input"
+                type="url"
+                placeholder="https://meteo.azohra.com/data-sample/hrdps-continental/sites/test-hill.json"
+              />
+            </label>
+            <label class="pg-control-group">
+              <span class="pg-control-label">Or paste SiteForecast JSON directly</span>
+              <textarea
+                id="pg-custom-json"
+                class="pg-textarea"
+                placeholder='{"schemaVersion":2,"model":"...","hours":[...]}'
+              ></textarea>
+            </label>
+            <div class="pg-btn-row">
+              <button type="submit" class="pg-btn">Validate and load</button>
+              <button type="button" id="pg-custom-reset" class="pg-btn pg-btn--quiet">
+                Reset to scenario
+              </button>
+              <p id="pg-custom-status" class="pg-status" role="status" aria-live="polite"></p>
+            </div>
+          </form>
+        </details>
+
+        <div class="meteo-root">
+          <meteo-forecast-deck id="pg-forecast-deck"></meteo-forecast-deck>
+        </div>
+      </div>
+    </section>
+
+    <section id="launch" class="pg-band pg-band--tinted" aria-labelledby="pg-launch-title">
+      <div class="pg-measure">
+        <div class="pg-band-head">
+          <div>
+            <h2 id="pg-launch-title">Launch alignment and multi-site overview</h2>
+            <p class="pg-band-lede">
+              Adjust launch elevation and acceptable wind arcs to see{" "}
+              <code>analyzeForecast</code>{" "}
+              compute launch-window alignment, lee-rotor warnings, and ridge-soaring windows live,
+              beside a multi-site overview powered by <code>compareSites</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="pg-launch-grid">
+          <div class="pg-panel">
+            <h3>Try your launch</h3>
+            <div class="pg-launch-controls">
+              <div class="pg-launch-inputs">
+                <div>
+                  <div class="pg-range-head">
+                    <label for="pg-launch-elev">Launch elevation</label>
+                    <output id="pg-launch-elev-value" for="pg-launch-elev">
+                      {initialScenario.launchElevationM} m
+                    </output>
+                  </div>
+                  <input
+                    id="pg-launch-elev"
+                    class="pg-range"
+                    type="range"
+                    min="200"
+                    max="2800"
+                    step="50"
+                    value={initialScenario.launchElevationM}
+                  />
+                </div>
+                <div class="pg-arc-pair">
+                  <label class="pg-arc-field">
+                    <span>Acceptable arc from (°)</span>
+                    <input
+                      id="pg-arc-from"
+                      type="number"
+                      min="0"
+                      max="359"
+                      step="5"
+                      value={initialScenario.defaultArc.fromDeg}
+                    />
+                  </label>
+                  <label class="pg-arc-field">
+                    <span>Acceptable arc to (°)</span>
+                    <input
+                      id="pg-arc-to"
+                      type="number"
+                      min="0"
+                      max="359"
+                      step="5"
+                      value={initialScenario.defaultArc.toDeg}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <svg
+                class="pg-compass"
+                viewBox="0 0 120 120"
+                role="img"
+                aria-label="Acceptable launch wind arc in teal and opposite lee-rotor arc in red"
+              >
+                <circle cx="60" cy="60" r="44" class="pg-compass-ring"></circle>
+                <line x1="60" y1="16" x2="60" y2="104" class="pg-compass-axis"></line>
+                <line x1="16" y1="60" x2="104" y2="60" class="pg-compass-axis"></line>
+                <path id="pg-compass-lee" class="pg-compass-lee" d=""></path>
+                <path id="pg-compass-arc" class="pg-compass-arc" d=""></path>
+                <text x="60" y="11" text-anchor="middle" class="pg-compass-label">N</text>
+                <text x="112" y="63" text-anchor="middle" class="pg-compass-label">E</text>
+                <text x="60" y="116" text-anchor="middle" class="pg-compass-label">S</text>
+                <text x="8" y="63" text-anchor="middle" class="pg-compass-label">W</text>
+              </svg>
+            </div>
+
+            <div class="pg-preset-row" role="group" aria-label="Launch wind arc presets">
+              <button type="button" class="pg-chip" data-pg-arc-preset="200-270" aria-pressed="false">
+                SSW–W (200°–270°)
+              </button>
+              <button type="button" class="pg-chip" data-pg-arc-preset="260-330" aria-pressed="false">
+                W–NW (260°–330°)
+              </button>
+              <button type="button" class="pg-chip" data-pg-arc-preset="80-150" aria-pressed="false">
+                E–SE (80°–150°)
+              </button>
+              <button type="button" class="pg-chip" data-pg-arc-preset="350-50" aria-pressed="false">
+                N–NE (350°–50°)
+              </button>
+            </div>
+
+            <div id="pg-launch-findings" class="pg-findings-list" aria-live="polite"></div>
+          </div>
+
+          <div class="pg-overview-stack meteo-root">
+            <div class="pg-band-head" style="margin-bottom: 0;">
+              <div class="pg-segmented" role="group" aria-label="Site overview dataset">
+                <button type="button" data-pg-overview-set="synthetic" aria-pressed="true">
+                  Synthetic launches (6)
+                </button>
+                <button type="button" data-pg-overview-set="sample" aria-pressed="false">
+                  Hosted HRDPS sample (3)
+                </button>
+              </div>
+            </div>
+            <p id="pg-overview-note" class="pg-status">{payload.siteOverviewSets[0]!.note}</p>
+            <meteo-site-overview id="pg-site-overview"></meteo-site-overview>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="station" class="pg-band" aria-labelledby="pg-station-title">
+      <div class="pg-measure">
+        <div class="pg-band-head">
+          <div>
+            <h2 id="pg-station-title">Live station display</h2>
+            <p class="pg-band-lede">
+              Inspect <code>&lt;meteo-station-card&gt;</code> and the live-sample strip{" "}
+              <code>&lt;meteo-wind-sample-strip&gt;</code> against deterministic simulated launch
+              stations, or test a public OpenWindMap / Pioupiou station ID on demand.
+            </p>
+          </div>
+        </div>
+
+        <div class="pg-station-grid">
+          <div class="meteo-root">
+            <meteo-station-feed
+              id="pg-station-feed"
+              thresholds='{"unit":"kmh","values":[12,20,28]}'
+              favorable-directions='[{"fromDeg":260,"toDeg":340}]'
+            >
+              <meteo-station-card id="pg-station-card" station-id="launch-ridge"></meteo-station-card>
+            </meteo-station-feed>
+          </div>
+
+          <div class="pg-station-controls">
+            <div class="pg-panel">
+              <h3>Station preset</h3>
+              <div class="pg-preset-row" role="group" aria-label="Simulated station preset">
+                <button type="button" class="pg-chip" data-pg-station-preset="launch-ridge" aria-pressed="true">
+                  Launch Ridge (WindNerd)
+                </button>
+                <button type="button" class="pg-chip" data-pg-station-preset="summit-logger" aria-pressed="false">
+                  Summit Logger (Campbell)
+                </button>
+                <button type="button" class="pg-chip" data-pg-station-preset="valley-tempest" aria-pressed="false">
+                  Valley Tempest (WeatherFlow)
+                </button>
+              </div>
+
+              <div id="pg-sample-strip-wrap" class="meteo-root" style="margin-top: 0.85rem;">
+                <p class="pg-control-label" style="margin: 0 0 0.4rem;">
+                  High-frequency 3 s sample strip
+                </p>
+                <meteo-wind-sample-strip
+                  id="pg-sample-strip"
+                  favorable-directions='[{"fromDeg":260,"toDeg":340}]'
+                ></meteo-wind-sample-strip>
+              </div>
+            </div>
+
+            <div class="pg-panel">
+              <h3>Try a public OpenWindMap station ID</h3>
+              <p class="pg-status" style="margin-bottom: 0.7rem;">
+                Fetches <code>api.pioupiou.fr/v1/live-with-meta/&lt;id&gt;</code> only when you
+                submit. If the browser is offline or CORS blocks the request, the simulated station
+                stays active.
+              </p>
+              <form id="pg-owm-form" class="pg-owm-form">
+                <label class="pg-sr-only" for="pg-owm-id">OpenWindMap station ID</label>
+                <input
+                  id="pg-owm-id"
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="e.g. 521"
+                />
+                <button type="submit" class="pg-btn">Load station</button>
+              </form>
+              <p id="pg-owm-status" class="pg-status" role="status" aria-live="polite" style="margin-top: 0.55rem;"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="verification" class="pg-band pg-band--tinted" aria-labelledby="pg-verify-title">
+      <div class="pg-measure">
+        <div class="pg-band-head">
+          <div>
+            <h2 id="pg-verify-title">Forecast verification scorecard</h2>
+            <p class="pg-band-lede">
+              {payload.verification.note}
+            </p>
+          </div>
+          <div class="pg-segmented" role="group" aria-label="Verification ranking metric">
+            <button type="button" data-pg-verify-metric="composite" aria-pressed="true">
+              Composite
+            </button>
+            <button type="button" data-pg-verify-metric="windSpeedRmse" aria-pressed="false">
+              Wind RMSE
+            </button>
+            <button type="button" data-pg-verify-metric="windSpeedMae" aria-pressed="false">
+              Wind MAE
+            </button>
+            <button type="button" data-pg-verify-metric="windDirectionMae" aria-pressed="false">
+              Direction MAE
+            </button>
+            <button type="button" data-pg-verify-metric="temperatureMae" aria-pressed="false">
+              Temp MAE
+            </button>
+          </div>
+        </div>
+
+        <div class="pg-verify-grid">
+          <div class="pg-table-scroll">
+            <table class="pg-table" aria-label="Model verification rankings">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Model</th>
+                  <th>Paired h</th>
+                  <th>Wind bias</th>
+                  <th>Wind MAE</th>
+                  <th>Wind RMSE</th>
+                  <th>Dir MAE</th>
+                  <th>Temp bias</th>
+                  <th>Temp MAE</th>
+                  <th>Score</th>
+                </tr>
+              </thead>
+              <tbody id="pg-verify-body"></tbody>
+            </table>
+          </div>
+
+          <div class="pg-table-scroll">
+            <table class="pg-table" aria-label="Top-ranked model accuracy by forecast lead time">
+              <thead>
+                <tr>
+                  <th>Lead-time bucket (rank #1)</th>
+                  <th>Paired h</th>
+                  <th>Wind RMSE</th>
+                  <th>Dir MAE</th>
+                  <th>Temp MAE</th>
+                </tr>
+              </thead>
+              <tbody id="pg-verify-buckets"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="application/json" id="playground-payload" set:html={payloadJson}></script>
+  <script>
+    import { initPlayground } from "../lib/playground-client";
+
+    initPlayground();
+  </script>
+</Base>

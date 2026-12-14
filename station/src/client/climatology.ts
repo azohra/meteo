@@ -19,6 +19,8 @@ export type StationClimatologyStore = {
   refresh(): Promise<void>;
 };
 
+type FetchInitOption = RequestInit | (() => RequestInit | undefined);
+
 /**
  * Fetch-once store for the climatology document: slow-changing history
  * needs no poller. Every filter interaction re-aggregates the held cube
@@ -26,7 +28,7 @@ export type StationClimatologyStore = {
  */
 export function createStationClimatologyStore(
   url: string,
-  options: { fetchInit?: RequestInit } = {},
+  options: { fetchInit?: FetchInitOption } = {},
 ): StationClimatologyStore {
   let snapshot: StationClimatologySnapshot = {
     document: null,
@@ -44,9 +46,13 @@ export function createStationClimatologyStore(
   const fetchDocument = async (): Promise<void> => {
     setSnapshot({ ...snapshot, loading: true });
     try {
+      const init =
+        typeof options.fetchInit === "function" ? options.fetchInit() : options.fetchInit;
+      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+      const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
       const response = await fetch(url, {
-        ...options.fetchInit,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ...init,
+        signal,
       });
       if (!response.ok) {
         setSnapshot({

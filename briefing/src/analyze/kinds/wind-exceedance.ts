@@ -2,7 +2,13 @@ import type { ForecastHour } from "../../contract.js";
 import { p50 } from "../../derive/ensemble.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
 import { climbBandMaxWind } from "./wind-summary.js";
-import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
+import {
+  round2,
+  windowHoursByDayMap,
+  type CitedInstant,
+  type Context,
+  type LocalDayKey,
+} from "./shared.js";
 
 /**
  * Consecutive thermal-window hours where surface wind, gusts, or climb-band
@@ -39,16 +45,9 @@ export function findWindExceedance(
 ): WindExceedanceFinding[] {
   const ceilings = context.windCeilings;
   if (!ceilings) return [];
-  const { profile, launchReferenceM, steps } = context;
+  const { profile, launchReferenceM, steps, hourByValidAt } = context;
   const { bandMarginM } = context.thresholds.windSummary;
-
-  const hourByValidAt = new Map(profile.hours.map((hour) => [hour.validAt, hour]));
-  const windowHoursByDay = new Map<string, string[]>();
-  for (const window of windows) {
-    const bucket = windowHoursByDay.get(window.day) ?? [];
-    bucket.push(...window.evidence.hours);
-    windowHoursByDay.set(window.day, bucket);
-  }
+  const windowHoursByDay = windowHoursByDayMap(windows);
 
   const gustSemantics = profile.semantics?.gust;
   const gustCeilingMps =

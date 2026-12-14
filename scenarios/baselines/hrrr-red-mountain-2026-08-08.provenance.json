@@ -103,12 +103,14 @@
     "derivedBoundaryLayerTopM": {
       "absolute": 6,
       "unit": "m",
-      "measuredMaximumDifference": 5.09
+      "measuredMaximumDifference": 5.09,
+      "reason": "Convective hours stay within 6 m of the archived production profile; evening surface-inversion hours (02Z-04Z) now publish null instead of the earlier first-level-height fallback."
     },
     "derivedThermalVelocityMs": {
-      "absolute": 0.01,
+      "absolute": 0.18,
       "unit": "m/s",
-      "measuredMaximumDifference": 0.0064
+      "measuredMaximumDifference": 0.17,
+      "reason": "The archived profile used a sea-level air-density constant (0.0075516) and 1015 hPa reference; the current authority computes local surface density and 1000 hPa potential temperature at Red Mountain's 1217.3 m elevation."
     },
     "derivedCloudBaseM": {
       "absolute": 52,
@@ -117,10 +119,10 @@
       "reason": "The archived profile used the earlier 121 m/C cloud-base approximation; the current authority uses the Bolton LCL calculation."
     },
     "derivedUsableLiftTopM": {
-      "absolute": 52,
+      "absolute": 170,
       "unit": "m",
-      "measuredMaximumDifference": 50.21,
-      "reason": "Usable lift is cloud-limited in one archived hour and inherits the documented cloud-base method change."
+      "measuredMaximumDifference": 168.97,
+      "reason": "The archived profile returned cloudBaseM before checking the updraft-sink crossing across the bracketing level in hour 22Z, and convective hours inherit the local-density w* calculation."
     }
   },
   "attribution": {

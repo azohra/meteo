@@ -18,6 +18,8 @@ takes:
 |---|---|---|
 | `stationId` | positive integer, required | Numeric station id from `tempestwx.com/station/<id>`. Sets the default `pageUrl` (`https://tempestwx.com/station/<stationId>`). |
 | `token` | string, required | WeatherFlow personal access token (created in the Tempest app or at tempestwx.com), sent as the `token` query parameter. |
+| `deviceId` | positive integer, optional | Numeric Tempest device id. Enables device history (`loadTempestHistory` / `/observations/device/<deviceId>`) and 3 s Rapid Wind WebSocket live streaming (`openTempestLive`). |
+| `hasBattery` | boolean, optional | Declares `battery` telemetry when enabled. |
 
 Configured `latitude`, `longitude`, and `elevationM` act as fallbacks when
 omitted from the payload; payload coordinates take precedence. Observations
@@ -40,15 +42,14 @@ export const meadow: StationConfigInput = {
 
 ## Capabilities
 
-`{ gustLull: true, temperature: true, conditions: true, history: false }`
-(`live`, `battery`, and `recentSummaries` are undeclared and read as `false`
-per [evolution rules](/docs/station/wire-contract/#evolution-rules)).
+`{ gustLull: true, temperature: true, conditions: true, history: Boolean(deviceId || archive), live?: deviceId != null, battery?: hasBattery }`.
 
 Tempest populates every field of the WeatherFlow-shaped `conditions` block
-([wire semantics](/docs/station/wire-contract/#semantics)). Because the REST
-observations endpoint returns only the latest observation, `history` is
-`false` and `history` is always `null`. `samplingWindowSeconds` and
-`recommendedPollSeconds` are both 60. See
+([wire semantics](/docs/station/wire-contract/#semantics)). Supplying `deviceId`
+enables both cloud device history (`loadTempestHistory`) and 3 s Rapid Wind
+WebSocket streaming (`openTempestLive`, `TEMPEST_RAPID_WIND_INTERVAL_SECONDS = 3`);
+attaching a `StationArchive` also enables rolling history without `deviceId`.
+`samplingWindowSeconds` and `recommendedPollSeconds` are both 60. See
 [What your hardware shows](/docs/station/what-your-hardware-shows/) for how
 each capability affects rendered components.
 

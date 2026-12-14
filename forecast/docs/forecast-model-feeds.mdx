@@ -9,12 +9,10 @@ export const feedFacts = {
   "hrdps-west": { transport: "Alpha Datamart, whole-domain GRIB2", availability: "—", cost: "—", verified: "—" },
   "hrdps-continental": { transport: "Datamart, whole-domain GRIB2", availability: "T+2:55 → T+3:55", cost: "~7.8 GiB", verified: "2026-08-08" },
   "hrrr-conus": { transport: "Cloud bucket, byte-ranged GRIB2", availability: "~T+107 min", cost: "—", verified: "2026-08-11" },
-  rrfs: { transport: "noaa-rrfs-pds, byte-ranged GRIB2, two files", availability: "f084 ≈ T+3:33", cost: "—", verified: "2026-08-13" },
+  rrfs: { transport: "noaa-rrfs-ops-pds, byte-ranged GRIB2, two files", availability: "f084 ≈ T+3:33", cost: "—", verified: "2026-08-13" },
   rdps: { transport: "Datamart, whole-domain GRIB2", availability: "complete ≈ T+3:05–3:10", cost: "~4.1 GiB", verified: "2026-08-08" },
   gdps: { transport: "Datamart, whole-domain GRIB2", availability: "complete ≈ T+5:05", cost: "~8.3 GiB", verified: "2026-08-08" },
   gfs: { transport: "Cloud bucket, byte-ranged GRIB2", availability: "—", cost: "—", verified: "2026-08-11" },
-  nam: { transport: "noaa-nam-pds, byte-ranged GRIB2", availability: "complete ≈ T+2:40", cost: "~0.7 GiB", verified: "2026-08-08" },
-  "nam-conus-nest": { transport: "noaa-nam-pds, byte-ranged GRIB2", availability: "complete ≈ T+2:39", cost: "~6.7 GiB", verified: "2026-08-08" },
   reps: { transport: "Datamart, all-members GRIB2", availability: "complete ≈ T+3:40–3:45", cost: "~9.4 GiB", verified: "2026-08-08" },
   geps: { transport: "Datamart, all-members GRIB2", availability: "complete ≈ T+5:07", cost: "~14 GiB", verified: "2026-08-08" },
   raqdps: { transport: "Datamart, whole-domain GRIB2", availability: "—", cost: "~43 MB", verified: "—" },
@@ -41,8 +39,8 @@ update the verification date.
 The catalogue columns (slug, provider, kind, grid, cadence, horizon, and
 status flags) render from `models.json` at build time. Availability, cost per
 run, transport, and verification date come from each model's fact table below
-(an em dash means no dated measurement is recorded there). The fourteen rows
-cover the eleven forecast models, the RAQDPS smoke feed, and the two GOES-18
+(an em dash means no dated measurement is recorded there). The twelve rows
+cover the nine forecast models, the RAQDPS smoke feed, and the two GOES-18
 observation feeds.
 
 <ModelCompareGrid authored={feedFacts} />
@@ -62,8 +60,6 @@ each model's section below.
 | RDPS | PT000 only | instant | 1 h window | hour-max | 9999 | present | omega, 2 levels |
 | GDPS | PT000 only | instant | run total, differenced | hour-max | 9999 | present | omega, 3 levels |
 | GFS | every step | window averages, differenced | resetting buckets, differenced | instant | none | present | omega, all levels |
-| NAM 12 km | every hour | instant | resetting buckets | instant | none | present | omega, all levels |
-| NAM CONUS nest | every hour | instant | resetting buckets | instant | none | present | omega, all levels |
 | REPS | PT000, per member | instant, per member | run total, differenced | none | — | absent | none |
 | GEPS | PT000, per member | run-start integrals, differenced | run total, differenced | none | −1 | no sentinel | none |
 | RAQDPS | — | — | — | — | — | — | — |
@@ -385,7 +381,7 @@ scheduled run.
 
 | Fact | Value |
 | --- | --- |
-| **Transport** | `noaa-rrfs-pds` bucket (`rrfs_public/` default; `METEO_RRFS_BASE` overrides), byte-ranged via `.idx` from `rrfs.tCCz.prslev.3km.fFFF.conus.grib2` plus `rrfs.tCCz.2dfld.3km.fFFF.conus.grib2` (operational naming from SCN 26-48, verified identical across parallel and prototype trees) |
+| **Transport** | `noaa-rrfs-ops-pds` operational bucket (SCN 26-48 default; `METEO_RRFS_BASE` overrides), byte-ranged via `.idx` from `rrfs.tCCz.prslev.3km.fFFF.conus.grib2` plus `rrfs.tCCz.2dfld.3km.fFFF.conus.grib2` |
 | **Availability** | t00z f084 landed ≈ **T+3:33** (bucket timestamps, 2026-08-12) |
 | **Cadence** | Only 00/06/12/18Z publish isobaric `prslev` to 84 h; other hourly cycles publish sub-hourly `2dfld` to 18 h only (verified live 2026-08-13 on para tree) |
 | **Grid & winds** | Single 3 km North America integration distributed as `conus`, `ak`, `hi`, `pr` cutouts (hence slug `rrfs`, not `rrfs-conus`). CONUS matches HRRR's Lambert grid exactly: 1799 × 1059, Latin 38.5°, LoV 262.5°, grid-relative winds (verified by decode 2026-08-13; southern British Columbia test sites 224–236 km inside) |
@@ -416,46 +412,6 @@ Notes:
   operational cutover; re-verify against production paths at cutover. REFS
   (five RRFS plus HRRR-initialized members to 60 h at 00/06/12/18Z, on para
   since 2026-08-11) is a future ensemble candidate alongside REPS and GEPS.
-
-## Retiring feeds
-
-Catalogue entries with a declared `sunset`.
-
-### NAM 12 km and CONUS nest 3 km
-
-NOAA's North American Mesoscale system supplies `nam` and `nam-conus-nest`.
-Both retire **2026-10-06 at 12 UTC** (rescheduled from ~2026-08-31;
-[announcement](https://gribstream.com/blog/noaa-rrfs-refs-operational-august-2026))
-when RRFS and REFS become operational and NAM, HREF, SREF, and HiresW (except
-Guam) terminate per
-[SCN 26-48 Updated](https://www.weather.gov/media/notification/pdf_2026/SCN26-48-Updated_RRFS_and_REFS_Implementation.aaa.pdf).
-Both catalogue entries declare `sunset` (`2026-10-06`, successor `rrfs`).
-
-| Fact | Value |
-| --- | --- |
-| **Transport** | Byte-ranged GRIB2 with `.idx` sidecars on `noaa-nam-pds` |
-| **12 km parent** | `awphys` (AWIPS grid 218), hourly to 36 h then 3-hourly, complete ≈ **T+2:40**; plus three ranged layered-cloud records/hour from `awip12` (identical grid 218, bit-identical common fields; `awip12` has 208 records and no isobaric band vs `awphys`'s 454 records and total cloud only) |
-| **3 km CONUS nest** | `conusnest.hiresf`, complete ≈ **T+2:39**, on HRRR's exact Lambert grid (1799 × 1059, Latin 38.5°, LoV 262.5°; southern British Columbia test sites ~200–236 km inside) |
-| **Levels & omega** | Full 9-level curated band (`TMP`/`RH`/`HGT`/`UGRD`/`VGRD`) and instant `VVEL` (paramId 135, Pa/s) at all nine levels on both products |
-| **Moisture** | Level moisture computed from `RH` (`awphys` has no level `DPT`; nest has `DPT` only at 925/850/700). True 2 m dew point hourly on both |
-| **Winds** | Grid-relative on each product's Lambert cone (nest matches HRRR; parent uses Latin 25°/LoV 265°; ~12° bias if unrotated, confirmed against GFS). Each `UGRD`/`VGRD` pair shares one GRIB message (`.idx` lines N.1/N.2), fetched in one range |
-| **Science fields** | Complete every hour including f00 analysis: surface-based CAPE/CIN (plus ML/MU variants), `HPBL`, and 2 m/10 m surface fields |
-| **Cost** | Nest ~111 MiB/h (**~6.7 GiB/run**); parent ~12 MiB/h (**~0.7 GiB/run**); ~61 records/h each |
-| **Verified** | 2026-08-08 |
-
-Quirks:
-
-- The nest publishes 3 h average flux twins (paramId 235033, PDT 8, `.idx`
-  suffix `ave`) beside instantaneous un-suffixed `SHTFL`/`LHTFL` (PDT 0); the
-  builder skips `ave`.
-- `APCP` buckets reset every 3 h on the nest and every 12 h during the
-  parent's hourly phase (the parent's 3-hourly f39–f84 tail publishes direct
-  `(h−3)–h` records). Because two `APCP` records coexist at parent bucket
-  boundaries (for example `12-24` beside `21-24` at f24), records are selected
-  by exact `.idx` window token, never variable name alone.
-- Nest fields include a sparse GRIB2 section 6 bitmap (~76–105 of 1.9M
-  points). `@azohra/meteo.grib` surfaces masked points through `missingMask`,
-  and the samplers emit absence (`null`) rather than a numeric value.
 
 ## Smoke and observation feeds
 
@@ -574,7 +530,7 @@ justifies its dedicated transport.
 - **ECCC** (HRDPS, RDPS, GDPS, REPS, GEPS, RAQDPS):
   [Environment and Climate Change Canada Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en/);
   derived profiles require attribution.
-- **NOAA** (HRRR, RRFS, GFS, NAM, GOES-18, and RAP if adopted): U.S.
+- **NOAA** (HRRR, RRFS, GFS, GOES-18, and RAP if adopted): U.S.
   government open data; attribution is requested and use implies no NOAA
   endorsement.
 - **ECMWF** open data: CC-BY-4.0 (relevant if IFS is adopted).
@@ -588,6 +544,5 @@ Provider overviews:
 [GEPS](https://eccc-msc.github.io/open-data/msc-data/nwp_geps/readme_geps_en/),
 [HRRR](https://registry.opendata.aws/noaa-hrrr-pds/),
 [GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/),
-[NAM](https://registry.opendata.aws/noaa-nam/),
 [RRFS](https://registry.opendata.aws/noaa-rrfs/), and
 [GOES](https://registry.opendata.aws/noaa-goes/).

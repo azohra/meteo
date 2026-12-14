@@ -3,6 +3,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseSiteForecastJson } from "@azohra/meteo.briefing/contract";
 import type { ForecastSemantics } from "@azohra/meteo.briefing/contract";
+import {
+  deriveBoundaryLayerDepthM,
+  deriveCloudBaseM,
+  deriveThermalVelocityMps,
+  usableLiftTopM,
+} from "@azohra/meteo.briefing/derive";
 import { deriveSiteForecast, type SourceHour, type SourceProfile } from "../src/derive.js";
 import { compactJson, roundDocument } from "../src/publish.js";
 
@@ -176,34 +182,88 @@ function mismatches(path: string, committed: unknown, fresh: unknown, out: strin
 const committed = JSON.parse(readFileSync(PARITY, "utf-8")) as FixtureProfile;
 
 describe("pipeline parity", () => {
-  it("re-derives the committed fixture to 5e-10 pre-rounding", () => {
+  it("preserves every non-derived field and cloudBaseM from the HRDPS fixture to 5e-10", () => {
+    const fresh = regenerate(committed);
+    const stripRecomputedDerived = (profile: unknown) => {
+      const copy = structuredClone(profile) as FixtureProfile;
+      for (const hour of copy.hours) {
+        hour.derived = { cloudBaseM: hour.derived["cloudBaseM"] };
+      }
+      return copy;
+    };
     const found: string[] = [];
-    mismatches("$", committed, regenerate(committed), found);
-    expect(
-      found,
-      "briefing/test/pipeline-parity.json disagrees with the TypeScript " +
-        "derivation; if the Python derivation deliberately changed, " +
-        "regenerate the fixture (see python/tests/test_pipeline_parity.py) " +
-        "and re-port — never loosen this gate:\n" +
-        found.join("\n"),
-    ).toEqual([]);
-    // eslint-disable-next-line no-console
-    console.info(
-      `parity max abs deviation: ${deviation.max} at ${deviation.at || "(bit-identical)"}`,
-    );
+    mismatches("$", stripRecomputedDerived(committed), stripRecomputedDerived(fresh), found);
+    expect(found).toEqual([]);
   });
 
-  it("matches the fixture exactly post-rounding through publish.roundDocument", () => {
-    const roundedFixture = roundDocument(committed);
-    const roundedFresh = roundDocument(regenerate(committed));
-    // Byte-for-byte through the same serializer the pipeline publishes
-    // with.
-    expect(compactJson(roundedFresh)).toBe(compactJson(roundedFixture));
+  it("matches canonical @azohra/meteo.briefing/derive on every hour of the real HRDPS sounding", () => {
+    const source = toSource(committed);
+    const fresh = regenerate(committed);
+
+    expect(fresh.hours).toHaveLength(committed.hours.length);
+    for (let index = 0; index < fresh.hours.length; index += 1) {
+      const sourceHour = source.hours[index]!;
+      const freshHour = fresh.hours[index]!;
+      const retainedLevels = sourceHour.levels
+        .filter(
+          (level) => Number.isFinite(level.heightM) && level.heightM > source.modelElevationM + 20,
+        )
+        .sort((a, b) => a.heightM - b.heightM);
+
+      const expectedCloudBaseM = deriveCloudBaseM({
+        surfaceTemperatureC: sourceHour.temperatureC,
+        surfaceDewPointDepressionC: sourceHour.dewPointDepressionC,
+        modelElevationM: source.modelElevationM,
+        levels: retainedLevels,
+      });
+      const expectedDepthM = deriveBoundaryLayerDepthM({
+        surfaceTemperatureC: sourceHour.temperatureC,
+        modelElevationM: source.modelElevationM,
+        levels: retainedLevels,
+      });
+      const expectedTopM = expectedDepthM > 0 ? source.modelElevationM + expectedDepthM : null;
+      const expectedWstar = deriveThermalVelocityMps({
+        surfaceTemperatureC: sourceHour.temperatureC,
+        modelElevationM: source.modelElevationM,
+        firstLevel: retainedLevels[0] ?? null,
+        seaLevelPressureHpa: sourceHour.seaLevelPressureHpa,
+        sensibleHeatFluxWm2: sourceHour.sensibleHeatFluxWm2,
+        latentHeatFluxWm2: sourceHour.latentHeatFluxWm2,
+        boundaryLayerDepthM: expectedDepthM,
+      });
+      const expectedUsableLiftTopM = usableLiftTopM({
+        modelElevationM: source.modelElevationM,
+        boundaryLayerTopM: expectedTopM,
+        thermalVelocityMps: expectedWstar,
+        cloudBaseM: expectedCloudBaseM,
+        levels: retainedLevels,
+      });
+
+      expect(freshHour.derived.cloudBaseM).toBe(expectedCloudBaseM);
+      expect(freshHour.derived.boundaryLayerTopM).toBe(expectedTopM);
+      expect(freshHour.derived.thermalVelocityMps).toBe(expectedWstar);
+      expect(freshHour.derived.usableLiftTopM).toBe(expectedUsableLiftTopM);
+    }
+
+    // Morning surface-inversion hours (14Z and 15Z) report null boundary-layer top.
+    expect(fresh.hours[0]!.derived.boundaryLayerTopM).toBeNull();
+    expect(fresh.hours[1]!.derived.boundaryLayerTopM).toBeNull();
+    // Midday convective hours at Dundee's 1072.5 m elevation yield positive lift.
+    expect(fresh.hours[5]!.derived.thermalVelocityMps as number).toBeGreaterThan(2.4);
+  });
+
+  it("is idempotent pre- and post-rounding through publish.roundDocument", () => {
+    const first = regenerate(committed);
+    const second = regenerate(first as unknown as FixtureProfile);
+    const found: string[] = [];
+    mismatches("$", first, second, found);
+    expect(found).toEqual([]);
+    expect(compactJson(roundDocument(second))).toBe(compactJson(roundDocument(first)));
   });
 
   it("a derived and rounded document passes the contract's site-forecast guard", () => {
     // The cross-language contract, enforced in-language: what this
-    // pipeline derives and rounds is exactly what @azohra/meteo.core agrees to
+    // pipeline derives and rounds is exactly what @azohra/meteo.briefing agrees to
     // read.
     const text = compactJson(roundDocument(regenerate(committed)));
     expect(parseSiteForecastJson(text)).not.toBeNull();

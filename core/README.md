@@ -24,10 +24,13 @@ Every export here is a deliberate part of the API. Code doesn't move into
 - Schema artifacts: the code that renders each capability's JSON Schema
   artifacts (`schema-artifacts.ts`)
 
-Everything is exported from the package root:
+Math, angle, solar, wind, and failure helpers are exported from the package
+root; schema primitives and artifact renderers are exported from
+`@azohra/meteo.core/schema`:
 
 ```ts
 import { KMH_PER_MPS } from "@azohra/meteo.core";
+import { positionFields } from "@azohra/meteo.core/schema";
 ```
 
 Its only dependency is [zod](https://zod.dev).

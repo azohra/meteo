@@ -1,6 +1,6 @@
 import { isEnsembleValue, type Scalar, type ForecastHour, type SiteForecast } from "../contract.js";
 import { localDateKey, p50 } from "../derive/index.js";
-import type { MeteogramOptions } from "./types.js";
+import type { MeteogramDataOptions } from "./types.js";
 
 export interface ResolvedLevel {
   pressureHpa: number;
@@ -206,7 +206,7 @@ export function capeCappedHour(
 
 export function resolveHourIndices(
   profile: SiteForecast,
-  options: MeteogramOptions,
+  options: Pick<MeteogramDataOptions, "hourIndices" | "hours">,
 ): readonly number[] | undefined {
   if (options.hourIndices) return options.hourIndices;
   const hours = options.hours;

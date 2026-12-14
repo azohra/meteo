@@ -1,17 +1,11 @@
 import { requireResolved } from "../../index.js";
-import { CHART_FALLBACK_WIDTH } from "../../geometry.js";
-import {
-  TREND_CLASS,
-  measuredChartWidth,
-  readoutAriaLive,
-  trendGate,
-  trendScene,
-} from "../../scene/index.js";
+import { TREND_CLASS, readoutAriaLive, trendGate, trendScene } from "../../scene/index.js";
 import type { FormatTime, History, StationStrings } from "../../index.js";
 import type { TrendSeries } from "../../geometry.js";
 import type { TrendScene } from "../../scene/index.js";
 import { ELEMENTS_AMBIENT_HINT } from "../lib/ambient.js";
 import { MeteoStationElement } from "../lib/base.js";
+import { ChartWidthObserver } from "../lib/chart-width.js";
 import { h } from "../lib/h.js";
 import { renderChildren, renderScene } from "../lib/render.js";
 import { PinnedCursor } from "../lib/pinned-cursor.js";
@@ -19,8 +13,7 @@ import { PinnedCursor } from "../lib/pinned-cursor.js";
 export class TrendChartElement extends MeteoStationElement {
   static readonly observedAttributes = ["series", "station-id"];
 
-  #width: number | null = null;
-  #observer: ResizeObserver | null = null;
+  readonly #widthObserver = new ChartWidthObserver(() => this.requestRender());
   #scene: TrendScene | null = null;
   #readout: HTMLElement | null = null;
   #wrap: HTMLElement | null = null;
@@ -31,8 +24,8 @@ export class TrendChartElement extends MeteoStationElement {
   });
 
   protected override disconnected(): void {
-    this.#observer?.disconnect();
-    this.#observer = null;
+    this.#widthObserver.disconnect();
+    this.#wrap = null;
   }
 
   protected override render(): void {
@@ -49,8 +42,10 @@ export class TrendChartElement extends MeteoStationElement {
 
     const gate = trendGate(station, series, words);
     if (gate.kind !== "draw") {
-      this.#observer?.disconnect();
-      this.#observer = null;
+      this.#widthObserver.disconnect();
+      this.#wrap = null;
+      this.#scene = null;
+      this.#readout = null;
       if (gate.kind === "hidden") {
         this.replaceChildren();
       } else {
@@ -59,29 +54,16 @@ export class TrendChartElement extends MeteoStationElement {
       return;
     }
 
-    const wrap = h("div", { class: TREND_CLASS });
-    this.replaceChildren(wrap);
-    this.#observe(wrap);
-    if (this.#width == null) return;
-
-    this.#buildTrend(wrap, gate.history, series, words, formatTime, this.#width, station.name);
-  }
-
-  #observe(wrap: HTMLElement): void {
-    this.#observer?.disconnect();
-    if (typeof ResizeObserver === "undefined") {
-      this.#width = CHART_FALLBACK_WIDTH;
-      this.#observer = null;
-      return;
+    let wrap = this.#wrap;
+    if (wrap == null || wrap.parentElement !== this) {
+      wrap = h("div", { class: TREND_CLASS });
+      this.#wrap = wrap;
+      this.replaceChildren(wrap);
     }
-    this.#observer = new ResizeObserver((entries) => {
-      const width = measuredChartWidth(entries[0]?.contentRect.width ?? 0);
-      if (width !== this.#width) {
-        this.#width = width;
-        this.requestRender();
-      }
-    });
-    this.#observer.observe(wrap);
+    const width = this.#widthObserver.observe(wrap);
+    if (width == null) return;
+
+    this.#buildTrend(wrap, gate.history, series, words, formatTime, width, station.name);
   }
 
   #buildTrend(
@@ -101,7 +83,6 @@ export class TrendChartElement extends MeteoStationElement {
       class: scene.readout.className,
     });
     this.#readout = readout;
-    this.#wrap = wrap;
 
     wrap.replaceChildren(readout, this.#drawSvg());
     this.#updateCursor();
@@ -137,6 +118,8 @@ export class TrendChartElement extends MeteoStationElement {
     const hit = svg?.querySelector(".meteo-hit") ?? null;
     if (svg == null) return;
     for (const mark of [...svg.querySelectorAll(".meteo-cursor, .meteo-cursor-dot")]) mark.remove();
-    for (const node of renderChildren(inspection.cursor)) svg.insertBefore(node as Node, hit);
+    for (const node of renderChildren(inspection.cursor, true)) {
+      svg.insertBefore(node as Node, hit);
+    }
   }
 }

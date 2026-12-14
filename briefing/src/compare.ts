@@ -1,14 +1,19 @@
-import type { SiteForecast } from "./contract.js";
+import type { DirectionArc } from "@azohra/meteo.core";
+import type { SiteContext, SiteContextEntry, SiteForecast } from "./contract.js";
 import { localDateKey } from "./derive/day-window.js";
+import { p50 } from "./derive/ensemble.js";
+import { mountainWaveProfile, type WaveLevelInput } from "./derive/soaring.js";
 import { componentsToWind, windToComponents } from "./derive/wind.js";
 import {
   ANALYZE_VOCABULARY_VERSION,
   analyzeForecast,
+  findingsByKindForDay,
   round1,
   round2,
   windowTouchedDays,
   type AnalyzeThresholdOverrides,
   type AnalyzeThresholds,
+  type CapTimingFinding,
   type CitedInstant,
   type LocalDayKey,
   type PercentileToken,
@@ -18,6 +23,11 @@ import {
   type ForecastAnalysis,
   type WindSummaryFinding,
 } from "./analyze/index.js";
+import {
+  citedInstantFactory,
+  resolveSiteContextEntry,
+  roundDirectionDeg,
+} from "./analyze/kinds/shared.js";
 
 /** The version of the comparison-kind set this module emits. */
 export const COMPARE_VOCABULARY_VERSION = 3;
@@ -629,7 +639,7 @@ export function compareAnalyses(
       directionEntries.push({
         member,
         model: ledger.model,
-        directionDeg: Math.round(combined.directionDeg),
+        directionDeg: roundDirectionDeg(combined.directionDeg),
         speedMps: round2(combined.speedMps),
         modelElevationM: ledger.modelElevationM,
       });
@@ -764,3 +774,398 @@ function bandAtPeak(
   if (band === null) return null;
   return [round1(band[0] - launch), round1(band[1] - launch)];
 }
+
+/** One site's input to `compareSites` — its analysis plus optional profile/context for wave or launch enrichment. */
+export interface SiteOverviewInput {
+  /** Human-readable site label; defaults to `profile?.site.name ?? analysis.site.id`. */
+  siteName?: string;
+  analysis: ForecastAnalysis;
+  /** Optional profile document used to compute mountain-wave / Scorer indicators on `dateKey` and enrich missing launch findings. */
+  profile?: SiteForecast;
+  /** Optional site-context document or entry; used for terrain metadata or fallback launch alignment when `profile` is provided. */
+  siteContext?: SiteContext | SiteContextEntry | null;
+  /** Optional launch-wind arcs; evaluated if `analysis` does not already carry `launchWindow` / `ridgeWindow` findings and `profile` is provided. */
+  launchWindows?: ReadonlyArray<DirectionArc> | null;
+}
+
+export interface SiteDaySummary {
+  siteId: string;
+  siteName: string;
+  model: string;
+  referenceTime: string;
+  day: LocalDayKey;
+  launchAltitudeM: number | null;
+  modelElevationM: number;
+  /** Flyable lift modes present on this day. */
+  modes: ReadonlyArray<"thermal" | "ridge">;
+  thermalWindow: {
+    start: CitedInstant;
+    end: CitedInstant;
+    durationHours: number;
+    peakLiftTopM: number;
+    peakLiftTopAboveLaunchM: number | null;
+    peakThermalVelocityMps: number;
+  } | null;
+  ridgeWindow: {
+    start: CitedInstant;
+    end: CitedInstant;
+    durationHours: number;
+    meanSpeedMps: number;
+    peakSpeedMps: number;
+    meanDirectionDeg: number;
+  } | null;
+  launchAlignment: {
+    onLaunchHours: number;
+    crosswindHours: number;
+    overTheBackHours: number;
+    calmHours: number;
+    leeRotorFlag: boolean;
+  } | null;
+  ceiling: {
+    cloudCapped: boolean;
+    peakUsableLiftTopM: number;
+    cloudBaseM: number;
+    boundaryLayerTopM: number | null;
+  } | null;
+  wind: {
+    maxGustMps: number | null;
+    maxBandWindMps: number | null;
+    exceededLimits: ReadonlyArray<"surfaceWind" | "gust" | "bandWind">;
+  };
+  storms: {
+    peakCapeJkg: number | null;
+    capVerdict: CapTimingFinding["verdict"] | null;
+    precipStartsAt: CitedInstant | null;
+    peakPrecipMmHr: number | null;
+  };
+  smoke: {
+    peakSurfaceUgm3: number;
+    peakAot: number | null;
+    peakColumnMgm2: number | null;
+    semantics: "radiativelyCoupled" | "passive";
+  } | null;
+  wave: {
+    hasTrappedLeeWave: boolean;
+    minScorerDropRatio: number | null;
+    peakAt: CitedInstant | null;
+  } | null;
+  /** True when the forecast does not cover `day` or its quiet-day coverage is truncated. */
+  truncatedOrMissing: boolean;
+}
+
+export interface SiteOverview {
+  day: LocalDayKey;
+  sites: ReadonlyArray<SiteDaySummary>;
+  /** Site IDs offering a thermal or ridge window without a lee-rotor flag or wind-limit breach, ordered by flyable potential. */
+  flyableSiteIds: ReadonlyArray<string>;
+}
+
+/**
+ * Multi-site day overview ("Where should we fly today?"): summarizes each
+ * site's thermal window, ridge window, launch alignment, ceiling, peak lift,
+ * wind limits, storms, smoke, and mountain-wave indicator for one local day.
+ */
+export function compareSites(
+  inputs: ReadonlyArray<SiteOverviewInput>,
+  dateKey: LocalDayKey,
+): SiteOverview {
+  const sites: SiteDaySummary[] = inputs.map((input) => {
+    const contextEntry = resolveSiteContextEntry(input.siteContext, input.analysis.site.id);
+    const needsLaunchReanalysis =
+      input.profile !== undefined &&
+      (input.launchWindows != null || contextEntry !== null) &&
+      findingsByKindForDay(input.analysis, "launchWindow", dateKey).length === 0 &&
+      findingsByKindForDay(input.analysis, "ridgeWindow", dateKey).length === 0;
+    const analysis = needsLaunchReanalysis
+      ? analyzeForecast(input.profile!, {
+          timeZone: input.analysis.timeZone,
+          launch:
+            input.analysis.site.launchAltitudeM !== null
+              ? { elevationM: input.analysis.site.launchAltitudeM }
+              : undefined,
+          launchWindows: input.launchWindows,
+          siteContext: contextEntry,
+          thresholds: input.analysis.thresholds,
+        })
+      : input.analysis;
+
+    const thermalFindings = findingsByKindForDay(analysis, "thermalWindow", dateKey);
+    const bestThermal =
+      thermalFindings.length > 0
+        ? thermalFindings.reduce((best, item) =>
+            item.peakLiftTopM > best.peakLiftTopM ? item : best,
+          )
+        : null;
+    const thermalWindow =
+      bestThermal === null
+        ? null
+        : {
+            start: thermalFindings[0].start,
+            end: thermalFindings[thermalFindings.length - 1].end,
+            durationHours: round1(
+              thermalFindings.reduce((sum, item) => sum + item.durationHours, 0),
+            ),
+            peakLiftTopM: bestThermal.peakLiftTopM,
+            peakLiftTopAboveLaunchM: bestThermal.peakLiftTopAboveLaunchM,
+            peakThermalVelocityMps: Math.max(
+              ...thermalFindings.map((item) => item.peakThermalVelocityMps),
+            ),
+          };
+
+    const ridgeFindings = findingsByKindForDay(analysis, "ridgeWindow", dateKey);
+    const bestRidge =
+      ridgeFindings.length > 0
+        ? ridgeFindings.reduce((best, item) =>
+            item.durationHours > best.durationHours ? item : best,
+          )
+        : null;
+    const ridgeWindow =
+      bestRidge === null
+        ? null
+        : {
+            start: bestRidge.start,
+            end: bestRidge.end,
+            durationHours: bestRidge.durationHours,
+            meanSpeedMps: bestRidge.meanSpeedMps,
+            peakSpeedMps: bestRidge.peakSpeedMps,
+            meanDirectionDeg: bestRidge.meanDirectionDeg,
+          };
+
+    const launchFinding = findingsByKindForDay(analysis, "launchWindow", dateKey)[0] ?? null;
+    const launchAlignment =
+      launchFinding === null
+        ? null
+        : {
+            onLaunchHours:
+              launchFinding.duringWindow?.onLaunchHours ?? launchFinding.hours.onLaunch,
+            crosswindHours:
+              launchFinding.duringWindow?.crosswindHours ?? launchFinding.hours.crosswind,
+            overTheBackHours:
+              launchFinding.duringWindow?.overTheBackHours ?? launchFinding.hours.overTheBack,
+            calmHours: launchFinding.duringWindow?.calmHours ?? launchFinding.hours.calm,
+            leeRotorFlag: launchFinding.duringWindow?.leeRotorFlag ?? launchFinding.leeRotorFlag,
+          };
+
+    const ceilingFindings = findingsByKindForDay(analysis, "liftCeiling", dateKey);
+    const allSegments = ceilingFindings.flatMap((finding) => finding.segments);
+    const bestSegment =
+      allSegments.length > 0
+        ? allSegments.reduce((best, seg) =>
+            seg.evidence.peakUsableLiftTopM > best.evidence.peakUsableLiftTopM ? seg : best,
+          )
+        : null;
+    const ceiling =
+      bestSegment === null
+        ? null
+        : {
+            cloudCapped: allSegments.some((seg) => seg.cause === "cloudCapped"),
+            peakUsableLiftTopM: bestSegment.evidence.peakUsableLiftTopM,
+            cloudBaseM: bestSegment.evidence.cloudBaseM,
+            boundaryLayerTopM: bestSegment.evidence.boundaryLayerTopM,
+          };
+
+    const windSummary = findingsByKindForDay(analysis, "windSummary", dateKey)[0] ?? null;
+    const windExceedances = findingsByKindForDay(analysis, "windExceedance", dateKey);
+    const wind = {
+      maxGustMps:
+        windSummary?.duringWindow?.maxGust?.gustMps ?? windSummary?.maxGust?.gustMps ?? null,
+      maxBandWindMps:
+        windSummary?.duringWindow?.maxWindInBand?.windMps ??
+        windSummary?.maxWindInBand?.windMps ??
+        null,
+      exceededLimits: [...new Set(windExceedances.map((finding) => finding.quantity))],
+    };
+
+    const capTiming = findingsByKindForDay(analysis, "capTiming", dateKey)[0] ?? null;
+    const convectiveDay = findingsByKindForDay(analysis, "convectiveDay", dateKey)[0] ?? null;
+    const quietDay = findingsByKindForDay(analysis, "quietDay", dateKey)[0] ?? null;
+    const storms = {
+      peakCapeJkg: capTiming?.peakCapeJkg ?? convectiveDay?.peakCapeJkg ?? null,
+      capVerdict: capTiming?.verdict ?? null,
+      precipStartsAt:
+        capTiming?.precipStartsAt ??
+        convectiveDay?.precipStartsAt ??
+        quietDay?.context.precipitation?.firstWetAt ??
+        null,
+      peakPrecipMmHr:
+        capTiming?.peakPrecipMmHr ??
+        convectiveDay?.peakPrecipMmHr ??
+        quietDay?.context.precipitation?.peakMmHr ??
+        null,
+    };
+
+    const smokeFinding = findingsByKindForDay(analysis, "smokeImpact", dateKey)[0] ?? null;
+    const smoke =
+      smokeFinding === null
+        ? null
+        : smokeFinding.source === "profile"
+          ? {
+              peakSurfaceUgm3: smokeFinding.peakSurfaceUgm3,
+              peakAot: smokeFinding.peakAot,
+              peakColumnMgm2: null,
+              semantics: smokeFinding.semantics,
+            }
+          : {
+              peakSurfaceUgm3: smokeFinding.peakSurfaceUgm3,
+              peakAot: null,
+              peakColumnMgm2: smokeFinding.peakColumnMgm2,
+              semantics: smokeFinding.semantics,
+            };
+
+    let wave: SiteDaySummary["wave"] = null;
+    if (input.profile) {
+      const cite = citedInstantFactory(analysis.timeZone);
+      const dayHours = input.profile.hours.filter(
+        (hour) => localDateKey(hour.validAt, analysis.timeZone) === dateKey,
+      );
+      let evaluatedAny = false;
+      let hasWave = false;
+      let minDropRatio: number | null = null;
+      let peakAt: CitedInstant | null = null;
+      const crossRidgeBearingDeg = contextEntry?.terrain.aspectDeg;
+      for (const hour of dayHours) {
+        const waveLevels: WaveLevelInput[] = [];
+        for (const level of hour.levels) {
+          const pressureHpa = p50(level.pressureHpa);
+          const heightM = p50(level.heightM);
+          const temperatureC = p50(level.temperatureC);
+          const windSpeedMps = p50(level.windSpeedMps);
+          const windDirectionDeg = p50(level.windDirectionDeg);
+          if (
+            pressureHpa === null ||
+            heightM === null ||
+            temperatureC === null ||
+            windSpeedMps === null ||
+            windDirectionDeg === null
+          ) {
+            continue;
+          }
+          waveLevels.push({
+            pressureHpa,
+            heightM,
+            temperatureC,
+            windSpeedMps,
+            windDirectionDeg,
+          });
+        }
+        if (waveLevels.length < 3) continue;
+        evaluatedAny = true;
+        const result = mountainWaveProfile(waveLevels, {
+          ...(crossRidgeBearingDeg !== undefined ? { crossRidgeBearingDeg } : {}),
+        });
+        if (result.hasTrappedLeeWave && result.minScorerDropRatio !== null) {
+          hasWave = true;
+          if (minDropRatio === null || result.minScorerDropRatio < minDropRatio) {
+            minDropRatio = round2(result.minScorerDropRatio);
+            peakAt = cite(hour.validAt);
+          }
+        }
+      }
+      if (evaluatedAny) {
+        wave = { hasTrappedLeeWave: hasWave, minScorerDropRatio: minDropRatio, peakAt };
+      }
+    }
+
+    const modes: Array<"thermal" | "ridge"> = [];
+    if (thermalWindow !== null) modes.push("thermal");
+    if (ridgeWindow !== null) modes.push("ridge");
+
+    const covered = analysis.coveredDays.includes(dateKey);
+    const truncatedOrMissing =
+      !covered || (modes.length === 0 && quietDay?.coverage.truncated === true);
+
+    return {
+      siteId: analysis.site.id,
+      siteName: input.siteName ?? input.profile?.site.name ?? analysis.site.id,
+      model: analysis.model,
+      referenceTime: analysis.run.referenceTime,
+      day: dateKey,
+      launchAltitudeM: analysis.site.launchAltitudeM,
+      modelElevationM: analysis.site.modelElevationM,
+      modes,
+      thermalWindow,
+      ridgeWindow,
+      launchAlignment,
+      ceiling,
+      wind,
+      storms,
+      smoke,
+      wave,
+      truncatedOrMissing,
+    };
+  });
+
+  const flyableSiteIds = sites
+    .filter(
+      (site) =>
+        !site.truncatedOrMissing &&
+        site.modes.length > 0 &&
+        site.launchAlignment?.leeRotorFlag !== true &&
+        site.wind.exceededLimits.length === 0,
+    )
+    .sort((a, b) => {
+      const aThermal = a.thermalWindow ? 1 : 0;
+      const bThermal = b.thermalWindow ? 1 : 0;
+      if (aThermal !== bThermal) return bThermal - aThermal;
+      const aLift = a.thermalWindow?.peakLiftTopAboveLaunchM ?? a.thermalWindow?.peakLiftTopM ?? 0;
+      const bLift = b.thermalWindow?.peakLiftTopAboveLaunchM ?? b.thermalWindow?.peakLiftTopM ?? 0;
+      if (aLift !== bLift) return bLift - aLift;
+      const aDur = (a.thermalWindow?.durationHours ?? 0) + (a.ridgeWindow?.durationHours ?? 0);
+      const bDur = (b.thermalWindow?.durationHours ?? 0) + (b.ridgeWindow?.durationHours ?? 0);
+      if (aDur !== bDur) return bDur - aDur;
+      return a.siteId.localeCompare(b.siteId);
+    })
+    .map((site) => site.siteId);
+
+  return { day: dateKey, sites, flyableSiteIds };
+}
+
+export {
+  compareRunAnalyses,
+  compareRuns,
+  DEFAULT_LEAD_ANCHOR_LOCAL_HOUR,
+  DEFAULT_SETTLED_THRESHOLDS,
+  RUN_COMPARISON_VOCABULARY_VERSION,
+  type CompareRunAnalysesOptions,
+  type CompareRunsOptions,
+  type CompareRunsSharedOptions,
+  type ExistenceRung,
+  type ExistenceTrajectoryFinding,
+  type IdentityDriftFinding,
+  type MagnitudeRung,
+  type MagnitudeTrajectoryFinding,
+  type RunComparison,
+  type RunComparisonFinding,
+  type RunComparisonFindingKind,
+  type RunTimingVote,
+  type SettledFinding,
+  type TimingTrajectoryFinding,
+} from "./history/compare-runs.js";
+export type { HistoryRevision } from "./history/types.js";
+
+export {
+  extractObservedStationSeries,
+  nearestNormalizedPoint,
+  normalizeObservedPoint,
+  type NormalizedObservationPoint,
+  type NormalizedStationSeries,
+  type ObservedStationSeries,
+  type ObservedWindPoint,
+} from "./observations.js";
+
+export {
+  DEFAULT_LEAD_TIME_BUCKETS,
+  rankModelScorecards,
+  scoreForecastAgainstObservations,
+  type DirectionVerificationMetric,
+  type LeadBucketVerification,
+  type LeadTimeBucket,
+  type ModelVerificationScorecard,
+  type RankScorecardsOptions,
+  type RankedModelScorecard,
+  type ScalarVerificationMetric,
+  type ScorecardRankingMetric,
+  type VerificationMetrics,
+  type VerificationOptions,
+  type VerificationResult,
+} from "./verify.js";

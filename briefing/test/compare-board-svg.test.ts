@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareAnalyses } from "../src/compare.js";
 import {
+  BOARD_BASE_TOKENS,
   BOARD_TOKEN_DEFAULTS,
   buildCompareBoardScene,
   DEFAULT_BOARD_STYLESHEET,
@@ -37,9 +38,14 @@ describe("renderCompareBoardSvg structure", () => {
   it("derives every stylesheet fallback from the exported token map", () => {
     let sheet = DEFAULT_BOARD_STYLESHEET;
     for (const [name, value] of Object.entries(BOARD_TOKEN_DEFAULTS)) {
-      sheet = sheet.replaceAll(`var(--meteo-board-${name}, ${value})`, "");
+      const base = BOARD_BASE_TOKENS[name as keyof typeof BOARD_TOKEN_DEFAULTS];
+      const expr = base
+        ? `var(--meteo-board-${name}, var(${base}, ${value}))`
+        : `var(--meteo-board-${name}, ${value})`;
+      sheet = sheet.replaceAll(expr, "");
     }
-    expect(sheet).not.toContain("var(--meteo-board-");
+    expect(sheet).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(sheet).not.toContain("var(");
   });
 
   it("is accessible: labelled as an image, with text equivalents on every row", () => {

@@ -913,51 +913,51 @@
   <rect x="19.53" y="578.88" width="15.62" height="10.01" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="0" y="588.89" width="15.62" height="9.76" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="19.53" y="588.89" width="15.62" height="9.76" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="54.43" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="15.62" y="598.65" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="54.43" y="598.65" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="54.43" y="594.5" width="15.62" height="4.15" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="15.62" y="614.27" width="15.62" height="4.15" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="54.43" y="614.27" width="15.62" height="4.15" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="38.81" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="54.43" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="54.43" y="594.5" width="15.62" height="4.15" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="0" y="598.65" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="15.62" y="598.65" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="15.62" y="614.27" width="15.62" height="4.15" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="38.81" y="598.65" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="124.49" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="46.87" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="124.49" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="124.49" y="594.5" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="46.87" y="634.05" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="124.49" y="634.05" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="108.87" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="31.24" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="108.87" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="54.43" y="598.65" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="54.43" y="614.27" width="15.62" height="4.15" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="93.24" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="108.87" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="124.49" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="124.49" y="594.5" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="15.62" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="31.24" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="46.87" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="46.87" y="634.05" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="93.24" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="248.73" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="93.73" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="248.73" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="264.35" y="625.75" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="109.35" y="704.59" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="264.35" y="704.59" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="217.49" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="62.49" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="217.49" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="108.87" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="124.49" y="618.42" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="124.49" y="634.05" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="201.87" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="217.49" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="248.73" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="264.35" y="625.75" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="46.87" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="62.49" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="93.73" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="109.35" y="704.59" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="201.87" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="217.49" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="248.73" y="657.72" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="264.35" y="704.59" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="513.09" y="578.88" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="203.09" y="736.32" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="513.09" y="736.32" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="528.71" y="688.23" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="218.71" y="845.68" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="528.71" y="845.68" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="450.6" y="594.5" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="140.6" y="751.94" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
-  <rect x="450.6" y="751.94" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="419.35" y="594.5" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="450.6" y="594.5" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="528.71" y="688.23" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="203.09" y="736.32" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="109.35" y="751.94" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="140.6" y="751.94" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="218.71" y="845.68" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="513.09" y="736.32" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="419.35" y="751.94" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="450.6" y="751.94" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
+  <rect x="528.71" y="845.68" width="15.62" height="15.62" fill="url(#region-decode-hatch)" stroke="var(--meteo-gram-accent-strong, #743008)" stroke-width=".8"/>
   <rect x="0" y="578.88" width="19.53" height="10.01" fill="none" stroke="var(--meteo-gram-ink-soft, #2f454a)" stroke-width="1"/>
   <rect x="0" y="578.88" width="38.81" height="19.77" fill="none" stroke="var(--meteo-gram-ink-soft, #2f454a)" stroke-width="1"/>
   <rect x="0" y="578.88" width="77.62" height="39.54" fill="none" stroke="var(--meteo-gram-ink-soft, #2f454a)" stroke-width="1"/>

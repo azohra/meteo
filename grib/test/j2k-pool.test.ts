@@ -11,8 +11,11 @@ import {
   sampleFieldValuesAsync,
   splitMessages,
 } from "../src/index.js";
+import { createJ2kPoolCore } from "../src/j2k-pool-core.js";
+import type { PoolWorkerLike } from "../src/j2k-pool-core.js";
 import { createNodeJ2kDecoder, createNodeJ2kDecoderPool } from "../src/j2k-node.js";
 import type { J2kDecoderPool } from "../src/j2k-node.js";
+import type { J2kWorkerRequest, J2kWorkerResponse } from "../src/j2k-worker.js";
 
 interface ManifestEntry {
   name: string;
@@ -194,6 +197,177 @@ describePool("J2K worker pool", () => {
     expect(codestream.byteLength).toBeGreaterThan(0);
     expect(Array.from(codestream.subarray(0, 8))).toEqual(head);
     expect(Array.from(indices)).toEqual([0, 5, 9]);
+  });
+
+  it("supports opt-in zero-copy transfer on standalone buffers and safely copies subarrays", async () => {
+    const entry = j2kEntries[0]!;
+    const field = firstField(entry.name);
+    const decodeJ2k = await createNodeJ2kDecoder();
+    const expected = decodeFieldValues(field, { decodeJ2k });
+
+    // Standalone buffer with transfer: true detaches the caller's ArrayBuffer.
+    const standalone = new Uint8Array(field.section7.subarray(5));
+    const decoded = await pool.decode(standalone, { transfer: true });
+    expect(standalone.byteLength).toBe(0);
+    expect(decoded.values.length).toBe(expected.values.length);
+
+    // Same for decodeSampled with transfer: true on standalone buffer.
+    const standalone2 = new Uint8Array(field.section7.subarray(5));
+    const indices = Uint32Array.from([0, 5, 9]);
+    const scaling = {
+      referenceValue: 0,
+      binaryScale: 1,
+      decimalScale: 1,
+      expectedCount: expected.values.length,
+    };
+    const sampled = await pool.decodeSampled(standalone2, scaling, indices, { transfer: true });
+    expect(standalone2.byteLength).toBe(0);
+    expect(indices.byteLength).toBe(12); // caller index view stays intact
+    expect(sampled[0]).toBe(decoded.values[0]);
+    expect(sampled[1]).toBe(decoded.values[5]);
+    expect(sampled[2]).toBe(decoded.values[9]);
+
+    // Subarray with transfer: true falls back to copying so parent buffer is never detached.
+    const view = field.section7.subarray(5);
+    await pool.decode(view, { transfer: true });
+    expect(view.byteLength).toBeGreaterThan(0);
+  });
+
+  it("region-decodes bitmapped DRT 5.40 (rdps-cape-sfc-jasper) via pool.decodeSampled without decodeJ2k", async () => {
+    const field = firstField("rdps-cape-sfc-jasper");
+    const decodeJ2k = await createNodeJ2kDecoder();
+    const full = decodeFieldValues(field, { decodeJ2k });
+    const maskedIndex = full.missingMask!.indexOf(1);
+    const presentIndex = full.missingMask!.indexOf(0);
+    const picks = Uint32Array.from([maskedIndex, presentIndex, full.values.length - 1]);
+    const sampled = await sampleFieldValuesAsync(field, picks, {
+      decodeJ2kSampled: pool.decodeSampled,
+    });
+    for (let i = 0; i < picks.length; i++) {
+      expect(sampled.values[i]).toBe(full.values[picks[i]!]);
+      expect(sampled.missingMask?.[i] === 1).toBe(full.missingMask![picks[i]!] === 1);
+    }
+  });
+});
+
+class MockWorker implements PoolWorkerLike {
+  private readonly messageListeners: Array<(res: J2kWorkerResponse) => void> = [];
+  private readonly errorListeners: Array<(err: Error) => void> = [];
+  private readonly exitListeners: Array<(code: number) => void> = [];
+  readonly received: J2kWorkerRequest[] = [];
+  terminated = false;
+
+  postMessage(message: J2kWorkerRequest): void {
+    this.received.push(message);
+  }
+  on(event: "message", listener: (response: J2kWorkerResponse) => void): this;
+  on(event: "error", listener: (error: Error) => void): this;
+  on(event: "exit", listener: (code: number) => void): this;
+  on(
+    event: "message" | "error" | "exit",
+    listener:
+      | ((response: J2kWorkerResponse) => void)
+      | ((error: Error) => void)
+      | ((code: number) => void),
+  ): this {
+    if (event === "message") {
+      this.messageListeners.push(listener as (response: J2kWorkerResponse) => void);
+    } else if (event === "error") {
+      this.errorListeners.push(listener as (error: Error) => void);
+    } else {
+      this.exitListeners.push(listener as (code: number) => void);
+    }
+    return this;
+  }
+  emitMessage(response: J2kWorkerResponse): void {
+    for (const listener of this.messageListeners) listener(response);
+  }
+  emitError(error: Error): void {
+    for (const listener of this.errorListeners) listener(error);
+  }
+  emitExit(code: number): void {
+    for (const listener of this.exitListeners) listener(code);
+  }
+  async terminate(): Promise<number> {
+    this.terminated = true;
+    return 0;
+  }
+}
+
+describe("J2K pool core failure isolation and O(1) queue", () => {
+  it("error followed by exit removes only the crashed worker and marks the pool dead once zero remain", async () => {
+    const mocks: MockWorker[] = [];
+    const poolPromise = createJ2kPoolCore(2, () => {
+      const worker = new MockWorker();
+      mocks.push(worker);
+      queueMicrotask(() => worker.emitMessage({ type: "ready" }));
+      return worker;
+    });
+    const core = await poolPromise;
+    expect(core.liveWorkers()).toBe(2);
+
+    // idle.pop() dispatches to mocks[1] first, then mocks[0].
+    const jobA = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) });
+    const jobB = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) });
+    const crashing = mocks[1]!;
+    const healthy = mocks[0]!;
+    expect(crashing.received).toHaveLength(1);
+    expect(healthy.received).toHaveLength(1);
+
+    // Emit error THEN exit on the crashing worker — must NOT splice out `healthy`.
+    crashing.emitError(new Error("worker boom"));
+    crashing.emitExit(1);
+    await expect(jobA).rejects.toThrow(/worker boom/);
+    expect(core.liveWorkers()).toBe(1);
+    expect(healthy.terminated).toBe(false);
+
+    // Finish jobB on healthy worker, then run a fresh job on it.
+    healthy.emitMessage({ type: "done", id: healthy.received[0]!.id });
+    await expect(jobB).resolves.toEqual({ type: "done", id: healthy.received[0]!.id });
+
+    const jobC = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) });
+    expect(healthy.received).toHaveLength(2);
+    healthy.emitMessage({ type: "done", id: healthy.received[1]!.id });
+    await expect(jobC).resolves.toEqual({ type: "done", id: healthy.received[1]!.id });
+
+    // Now crash the last surviving worker with an in-flight job and a queued job.
+    const jobD = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) });
+    const jobE = core.runJob({ kind: "field", codestream: new ArrayBuffer(0) });
+    healthy.emitError(new Error("last worker died"));
+    healthy.emitExit(1);
+    await expect(jobD).rejects.toThrow(/last worker died/);
+    await expect(jobE).rejects.toThrow(/last worker died/);
+    expect(core.liveWorkers()).toBe(0);
+
+    // Subsequent submissions reject immediately instead of hanging forever.
+    await expect(core.runJob({ kind: "field", codestream: new ArrayBuffer(0) })).rejects.toThrow(
+      /last worker died/,
+    );
+    await core.close();
+  });
+
+  it("drains a deep FIFO queue in order across compaction boundaries", async () => {
+    let worker!: MockWorker;
+    const core = await createJ2kPoolCore(1, () => {
+      worker = new MockWorker();
+      queueMicrotask(() => worker.emitMessage({ type: "ready" }));
+      return worker;
+    });
+
+    const completed: number[] = [];
+    const promises = Array.from({ length: 160 }, (_, idx) =>
+      core.runJob({ kind: "field", codestream: new ArrayBuffer(0) }).then((res) => {
+        if (res.type === "done") completed.push(idx);
+      }),
+    );
+
+    for (let i = 0; i < 160; i++) {
+      const req = worker.received[i]!;
+      worker.emitMessage({ type: "done", id: req.id });
+    }
+    await Promise.all(promises);
+    expect(completed).toEqual(Array.from({ length: 160 }, (_, idx) => idx));
+    await core.close();
   });
 });
 

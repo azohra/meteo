@@ -37,8 +37,8 @@ and the lookup is in
 |---|---|---|
 | 5.0 | Simple packing | Pure TypeScript |
 | 5.2 | Complex packing | Pure TypeScript |
-| 5.3 | Complex packing with spatial differencing | Pure TypeScript |
-| 5.40 | JPEG 2000 | Through an injected decoder interface, so the codec dependency never enters this package's core |
+| 5.3 | Complex packing with spatial differencing | Pure TypeScript (streaming sampled path skips full-grid allocation in `sampleFieldValues`) |
+| 5.40 | JPEG 2000 | Injected decoder seam, with browser-safe pure-TS `createPureJ2kDecoder` / `createPureJ2kSampledDecoder` (supporting bitmapped fields directly via region decode) or the Node worker pool |
 
 The [fixture
 findings](https://github.com/azohra/meteo/blob/main/grib/test/fixtures/README.md)
@@ -68,8 +68,12 @@ global one.
 - `byteRange`: the inclusive HTTP Range header value for a record,
   open-ended for the last record.
 - `pairSpan`: the combined span of a paired U/V record set.
+- `coalesceRecords`: merges nearby `.idx` records into fewer HTTP Range spans
+  within a configurable gap and size budget.
 - `fetchIndex`: fetch and parse a sidecar (a plain, unranged GET).
 - `fetchRecord`: fetch one record's bytes with a Range request.
+- `fetchRecordBatch`: coalesces and fetches multiple records in batched Range
+  requests, slicing each record's exact byte range from the returned spans.
 
 Only `206 Partial Content` counts as success. A 200 response to a Range
 request is a failure, because it means the server ignored `Range` and sent
@@ -79,6 +83,8 @@ throws with the offending status.
 ## What the core never does
 
 The browser-safe barrel (`@azohra/meteo.grib`) contains no `node:` imports, no
-ambient I/O, and no WASM. Everything that requires Node APIs (the JPEG
-2000 codecs and the worker pool) is isolated in the Node-only
-`@azohra/meteo.grib/j2k-node` subpath.
+ambient I/O, and no WASM. Pure-TypeScript JPEG 2000 decoding
+(`createPureJ2kDecoder`, `createPureJ2kSampledDecoder`) runs in browsers and
+workers as well as Node; everything that requires Node APIs (the
+`worker_threads` pool and the optional WASM OpenJPEG binding) is isolated in
+the Node-only `@azohra/meteo.grib/j2k-node` subpath.

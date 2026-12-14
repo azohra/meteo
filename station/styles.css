@@ -471,10 +471,8 @@
   display: block;
 }
 
-.meteo-wind-chart-svg text,
-.meteo-sample-strip-svg text,
-.meteo-daily-pattern-svg text,
-.meteo-trend-svg text {
+:where(.meteo-wind-chart-svg, .meteo-sample-strip-svg, .meteo-daily-pattern-svg, .meteo-trend-svg)
+  text {
   font-family: var(--meteo-font, ui-sans-serif, system-ui, sans-serif);
   font-size: 10.5px;
   fill: var(--meteo-muted, #62717f);

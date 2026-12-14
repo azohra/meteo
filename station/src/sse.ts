@@ -36,10 +36,15 @@ export async function* sseEvents(
   let eventBytes = 0;
 
   const abortError = () => new DOMException("SSE read aborted", "AbortError");
+  let onAbort: (() => void) | null = null;
   const aborted = options.signal
     ? new Promise<never>((_resolve, reject) => {
-        if (options.signal?.aborted) reject(abortError());
-        options.signal?.addEventListener("abort", () => reject(abortError()), { once: true });
+        if (options.signal?.aborted) {
+          reject(abortError());
+          return;
+        }
+        onAbort = () => reject(abortError());
+        options.signal?.addEventListener("abort", onAbort, { once: true });
       })
     : null;
   /* Mark handled so an abort with no read in flight never surfaces as an
@@ -93,6 +98,7 @@ export async function* sseEvents(
       if (done) return;
     }
   } finally {
+    if (onAbort && options.signal) options.signal.removeEventListener("abort", onAbort);
     await reader.cancel().catch(() => undefined);
   }
 }

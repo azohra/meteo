@@ -1,11 +1,9 @@
 import { DAILY_PATTERN_DEFAULT_SLOT_MINUTES, resolveStation } from "../../index.js";
-import { CHART_FALLBACK_WIDTH } from "../../geometry.js";
 import {
   DAILY_PATTERN_CLASS,
   dailyPatternGate,
   dailyPatternScene,
   dailyPatternSource,
-  measuredChartWidth,
 } from "../../scene/index.js";
 import type {
   FavorableDirection,
@@ -16,6 +14,7 @@ import type {
 } from "../../index.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
+import { ChartWidthObserver } from "../lib/chart-width.js";
 import { h } from "../lib/h.js";
 import { renderChildren } from "../lib/render.js";
 
@@ -33,8 +32,8 @@ export class DailyPatternElement extends MeteoStationElement {
   ];
 
   #points: HistoryPoint[] | undefined;
-  #width: number | null = null;
-  #observer: ResizeObserver | null = null;
+  readonly #widthObserver = new ChartWidthObserver(() => this.requestRender());
+  #wrap: HTMLElement | null = null;
 
   constructor() {
     super();
@@ -50,8 +49,8 @@ export class DailyPatternElement extends MeteoStationElement {
   }
 
   protected override disconnected(): void {
-    this.#observer?.disconnect();
-    this.#observer = null;
+    this.#widthObserver.disconnect();
+    this.#wrap = null;
   }
 
   protected override render(): void {
@@ -68,16 +67,20 @@ export class DailyPatternElement extends MeteoStationElement {
 
     const gate = dailyPatternGate(source, words);
     if (gate.kind === "note") {
-      this.#observer?.disconnect();
-      this.#observer = null;
+      this.#widthObserver.disconnect();
+      this.#wrap = null;
       this.replaceChildren(h("div", { class: gate.className, role: "note" }, gate.text));
       return;
     }
 
-    const wrap = h("div", { class: DAILY_PATTERN_CLASS });
-    this.replaceChildren(wrap);
-    this.#observe(wrap);
-    if (this.#width == null) return;
+    let wrap = this.#wrap;
+    if (wrap == null || wrap.parentElement !== this) {
+      wrap = h("div", { class: DAILY_PATTERN_CLASS });
+      this.#wrap = wrap;
+      this.replaceChildren(wrap);
+    }
+    const width = this.#widthObserver.observe(wrap);
+    if (width == null) return;
 
     this.#buildChart(
       wrap,
@@ -87,26 +90,9 @@ export class DailyPatternElement extends MeteoStationElement {
       favorableDirections,
       unit,
       words,
-      this.#width,
+      width,
       station?.name,
     );
-  }
-
-  #observe(wrap: HTMLElement): void {
-    this.#observer?.disconnect();
-    if (typeof ResizeObserver === "undefined") {
-      this.#width = CHART_FALLBACK_WIDTH;
-      this.#observer = null;
-      return;
-    }
-    this.#observer = new ResizeObserver((entries) => {
-      const width = measuredChartWidth(entries[0]?.contentRect.width ?? 0);
-      if (width !== this.#width) {
-        this.#width = width;
-        this.requestRender();
-      }
-    });
-    this.#observer.observe(wrap);
   }
 
   #buildChart(

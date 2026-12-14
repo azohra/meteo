@@ -3,9 +3,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { deriveSiteForecast, type SourceProfile } from "../src/derive.js";
-import { circularMedian } from "../src/ensemble.js";
-import { roundContract } from "../src/publish.js";
+import {
+  circularMedian,
+  deriveSiteForecast,
+  roundContract,
+  type SourceProfile,
+} from "@azohra/meteo.forecast";
 import {
   ScenarioAssertionError,
   ScenarioCheckError,
@@ -23,9 +26,9 @@ import {
   scenarioPercentileBlocks,
   validateDefinition,
   validateSource,
-} from "../src/scenario/index.js";
+} from "./index.js";
 
-import { loadJson, ROOT, scenarioRepository, type Doc } from "./helpers/scenarios.js";
+import { loadJson, ROOT, scenarioRepository, type Doc } from "./helpers.js";
 
 const ENSEMBLE_IDS = ["ensemble-tight", "ensemble-wide", "ensemble-column-censored"] as const;
 const PERCENTILE_KEYS = ["p10", "p25", "p50", "p75", "p90"] as const;
@@ -107,13 +110,16 @@ describe("deterministic seeded ensemble perturbation", () => {
     const memberCount = recipe.ensemble.members as number;
     const conditionalCounts = profile.hours.map((hour: Doc) => hour.derived.usableLiftTopM.members);
 
-    expect(conditionalCounts.every((count: number) => 0 < count && count <= memberCount)).toBe(
+    expect(conditionalCounts.every((count: number) => 0 <= count && count <= memberCount)).toBe(
       true,
     );
-    expect(conditionalCounts.some((count: number) => count < memberCount)).toBe(true);
+    expect(conditionalCounts.some((count: number) => 0 < count && count < memberCount)).toBe(true);
     for (const [path, block] of blocksOf(profile.hours)) {
-      if (!path.includes("derived.usableLiftTopM")) {
+      if (!path.includes("derived.usableLiftTopM") && !path.includes("derived.boundaryLayerTopM")) {
         expect(block.members, path).toBe(memberCount);
+      } else {
+        expect(block.members, path).toBeGreaterThanOrEqual(0);
+        expect(block.members, path).toBeLessThanOrEqual(memberCount);
       }
     }
   });
@@ -128,9 +134,23 @@ describe("committed ensemble artifacts", () => {
 
       expect(blocks.length).toBeGreaterThan(0);
       for (const [path, block] of blocks) {
-        expect(block.members, path).toBe(recipe.ensemble.members);
+        const isConditional =
+          path.includes("derived.boundaryLayerTopM") || path.includes("derived.usableLiftTopM");
+        if (isConditional) {
+          expect(block.members, path).toBeGreaterThanOrEqual(0);
+          expect(block.members, path).toBeLessThanOrEqual(recipe.ensemble.members);
+        } else {
+          expect(block.members, path).toBe(recipe.ensemble.members);
+        }
         const values = PERCENTILE_KEYS.map((key) => block[key]);
-        expect(values, path).toEqual([...values].sort((a, b) => a - b));
+        if (block.members === 0) {
+          expect(
+            values.every((value) => value === null),
+            path,
+          ).toBe(true);
+        } else {
+          expect(values, path).toEqual([...values].sort((a, b) => a - b));
+        }
         expect(block.ceiledMembers ?? 0, path).toBeLessThanOrEqual(block.members);
       }
     },

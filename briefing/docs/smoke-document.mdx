@@ -59,10 +59,10 @@ units (kg/m³ and kg/m²); the builder converts them to µg/m³ and mg/m² on fe
 See the [forecast model feed reference](/docs/forecast/forecast-model-feeds/)
 for RAQDPS Datamart paths, grid, and run cadence.
 
-RAQDPS publishes no optical-depth field. Deriving AOT from column mass uses
-[`smokeAotFromColumn`](/docs/briefing/derive/) (see
-[Smoke and thermals](/logbook/smoke-and-thermals/)), but read the defect below
-before applying it to RAQDPS data.
+RAQDPS publishes no optical-depth field. Because of the upstream column-field
+defect below, `smokePlumeColumnMgm2` is never converted into optical depth; use
+satellite AOD (e.g., GOES-18 AOD) or an inline model AOT field for radiative
+smoke derating.
 
 ## Column field provider defect
 

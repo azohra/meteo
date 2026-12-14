@@ -5,11 +5,12 @@ import { resolveDisplay, stationFreshnessThresholds } from "../../index.js";
 import {
   STATION_CARD_CLASS,
   cardHeaderNode,
+  cardPartFavorableDirections,
   cardPartThresholds,
   cardPartWiringError,
   summaryNode,
 } from "../../scene/index.js";
-import type { SpeedUnit, Station } from "../../index.js";
+import type { FavorableDirection, SpeedUnit, Station } from "../../index.js";
 import { useFreshness } from "../hooks/useFreshness.js";
 import { mergeStringOverrides } from "../../index.js";
 import type { FormatTime, StationStringOverrides } from "../../index.js";
@@ -24,6 +25,7 @@ type StationCardContextValue = {
   servedAt: string | null;
   receivedAtMs: number | null;
   thresholds: SpeedThresholds | undefined;
+  favorableDirections: FavorableDirection[] | undefined;
   unit: SpeedUnit;
   strings: StationStringOverrides | undefined;
   formatTime: FormatTime;
@@ -45,6 +47,7 @@ function StationCardRoot({
   servedAt: servedAtProp,
   receivedAtMs: receivedAtMsProp,
   thresholds: thresholdsProp,
+  favorableDirections: favorableDirectionsProp,
   unit: unitProp,
   strings: stringsProp,
   formatTime: formatTimeProp,
@@ -55,6 +58,7 @@ function StationCardRoot({
   servedAt?: string;
   receivedAtMs?: number | null;
   thresholds?: SpeedThresholds | null;
+  favorableDirections?: FavorableDirection[] | null;
   unit?: SpeedUnit;
   strings?: StationStringOverrides;
   formatTime?: FormatTime;
@@ -69,7 +73,8 @@ function StationCardRoot({
   const servedAt = servedAtProp ?? ambient?.feed?.servedAt ?? null;
   const receivedAtMs =
     receivedAtMsProp !== undefined ? receivedAtMsProp : (ambient?.receivedAtMs ?? null);
-  const { formatTime, strings, thresholds, unit } = resolveDisplay(ambient, {
+  const { favorableDirections, formatTime, strings, thresholds, unit } = resolveDisplay(ambient, {
+    favorableDirections: favorableDirectionsProp,
     formatTime: formatTimeProp,
     strings: stringsProp,
     thresholds: thresholdsProp,
@@ -77,7 +82,16 @@ function StationCardRoot({
   });
   return (
     <StationCardContext.Provider
-      value={{ station, servedAt, receivedAtMs, thresholds, unit, strings, formatTime }}
+      value={{
+        station,
+        servedAt,
+        receivedAtMs,
+        thresholds,
+        favorableDirections,
+        unit,
+        strings,
+        formatTime,
+      }}
     >
       <article className={STATION_CARD_CLASS} data-status={station.status}>
         {children === undefined ? (
@@ -114,11 +128,13 @@ export function StationCardHeader({
 
 export function StationCardInstrument({
   thresholds,
+  favorableDirections,
   unit,
   strings,
   formatTime,
 }: {
   thresholds?: SpeedThresholds | null;
+  favorableDirections?: FavorableDirection[] | null;
   unit?: SpeedUnit;
   strings?: StationStringOverrides;
   formatTime?: FormatTime;
@@ -126,6 +142,10 @@ export function StationCardInstrument({
   const context = useStationCardContext("Instrument");
   return (
     <CurrentConditions
+      favorableDirections={cardPartFavorableDirections(
+        favorableDirections,
+        context.favorableDirections,
+      )}
       formatTime={formatTime ?? context.formatTime}
       receivedAtMs={context.receivedAtMs}
       servedAt={context.servedAt}
@@ -139,12 +159,14 @@ export function StationCardInstrument({
 
 export function StationCardChart({
   thresholds,
+  favorableDirections,
   unit,
   plotHeight,
   strings,
   formatTime,
 }: {
   thresholds?: SpeedThresholds | null;
+  favorableDirections?: FavorableDirection[] | null;
   unit?: SpeedUnit;
   plotHeight?: number;
   strings?: StationStringOverrides;
@@ -153,6 +175,10 @@ export function StationCardChart({
   const context = useStationCardContext("Chart");
   return (
     <WindHistoryChart
+      favorableDirections={cardPartFavorableDirections(
+        favorableDirections,
+        context.favorableDirections,
+      )}
       formatTime={formatTime ?? context.formatTime}
       plotHeight={plotHeight}
       station={context.station}

@@ -1,4 +1,11 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
@@ -83,6 +90,91 @@ export function writeMonthIndex(archivePath: string): string {
   return path;
 }
 
+/**
+ * Incrementally updates `<archive>.index.json` in O(1) after appending a single
+ * gzip member at `previousLength` without decompressing prior members. Falls
+ * back to a full `writeMonthIndex` scan whenever the sidecar is missing on a
+ * non-empty archive, unreadable, or out of sync with `previousLength`.
+ */
+export function appendMonthIndexEntry(
+  archivePath: string,
+  previousLength: number,
+  entry: MonthIndexMember,
+): string {
+  const path = indexPath(archivePath);
+  const name = archiveName(archivePath);
+  const nextLength = previousLength + entry.byteLength;
+
+  if (previousLength === 0) {
+    const fresh: MonthIndex = {
+      schemaVersion: INDEX_SCHEMA_VERSION,
+      archive: name,
+      archiveLength: nextLength,
+      members: [entry],
+    };
+    writeFileSync(path, JSON.stringify(fresh, null, 2) + "\n");
+    return path;
+  }
+
+  if (existsSync(path)) {
+    const existing = readValidMonthIndex(path, name, previousLength);
+    if (existing !== null) {
+      const updated: MonthIndex = {
+        schemaVersion: INDEX_SCHEMA_VERSION,
+        archive: name,
+        archiveLength: nextLength,
+        members: [...existing.members, entry],
+      };
+      writeFileSync(path, JSON.stringify(updated, null, 2) + "\n");
+      return path;
+    }
+  }
+
+  return writeMonthIndex(archivePath);
+}
+
+function readValidMonthIndex(
+  path: string,
+  expectedArchive: string,
+  expectedLength: number,
+): MonthIndex | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf-8"));
+  } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const doc = raw as Partial<MonthIndex>;
+  if (
+    doc.schemaVersion !== INDEX_SCHEMA_VERSION ||
+    doc.archive !== expectedArchive ||
+    doc.archiveLength !== expectedLength ||
+    !Array.isArray(doc.members)
+  ) {
+    return null;
+  }
+  if (expectedLength === 0) {
+    return doc.members.length === 0 ? (doc as MonthIndex) : null;
+  }
+  if (doc.members.length === 0) return null;
+  let cursor = 0;
+  for (const member of doc.members) {
+    if (
+      typeof member !== "object" ||
+      member === null ||
+      typeof member.byteOffset !== "number" ||
+      typeof member.byteLength !== "number" ||
+      member.byteOffset !== cursor ||
+      member.byteLength <= 0
+    ) {
+      return null;
+    }
+    cursor += member.byteLength;
+  }
+  return cursor === expectedLength ? (doc as MonthIndex) : null;
+}
+
 /** Reads one site-month's already-published archive bytes, empty when the month has no archive yet. */
 export type PublishedHistoryReader = (model: string, siteId: string, month: string) => Uint8Array;
 
@@ -98,7 +190,7 @@ export interface ArchivableProfile {
  * Archives the profile under <historyDir>/<slug>/<YYYY-MM>.jsonl.gz (the
  * month taken from the run's referenceTime), appending one independent
  * gzip member per run — existing bytes are never rewritten — and
- * rewriting the month's sidecar index.
+ * updating the month's sidecar index incrementally in O(1).
  */
 export function appendHistory(
   profile: ArchivableProfile,
@@ -112,9 +204,16 @@ export function appendHistory(
     historyDir,
     publishedHistory,
   );
-  const line = compactJson(profile) + "\n";
-  appendFileSync(archivePath, gzipSync(Buffer.from(line)));
-  writeMonthIndex(archivePath);
+  const previousLength = existsSync(archivePath) ? statSync(archivePath).size : 0;
+  const serializedLine = compactJson(profile);
+  const compressed = gzipSync(Buffer.from(serializedLine + "\n"));
+  appendFileSync(archivePath, compressed);
+  const entry = memberEntry({
+    byteOffset: previousLength,
+    byteLength: compressed.length,
+    lines: [serializedLine],
+  });
+  appendMonthIndexEntry(archivePath, previousLength, entry);
 }
 
 /**
@@ -134,9 +233,16 @@ export function appendHistoryLines(
     return;
   }
   const archivePath = seededMonthArchive(model, siteId, month, historyDir, publishedHistory);
-  const payload = lines.map((line) => compactJson(line) + "\n").join("");
-  appendFileSync(archivePath, gzipSync(Buffer.from(payload)));
-  writeMonthIndex(archivePath);
+  const previousLength = existsSync(archivePath) ? statSync(archivePath).size : 0;
+  const serializedLines = lines.map((line) => compactJson(line));
+  const compressed = gzipSync(Buffer.from(serializedLines.join("\n") + "\n"));
+  appendFileSync(archivePath, compressed);
+  const entry = memberEntry({
+    byteOffset: previousLength,
+    byteLength: compressed.length,
+    lines: serializedLines,
+  });
+  appendMonthIndexEntry(archivePath, previousLength, entry);
 }
 
 /**

@@ -168,7 +168,8 @@ interface CodInfo {
   codeblockHeight: number;
 }
 
-function parseCod(cs: Uint8Array, at: number): CodInfo {
+function parseCod(cs: Uint8Array, at: number, length: number): CodInfo {
+  if (length < 12) throw new J2kFormatError(`COD length ${length} is too short`);
   const scod = u8(cs, at + 4);
   if ((scod & 0x01) !== 0) {
     throw new UnsupportedJ2kError(
@@ -254,6 +255,7 @@ function parseQuantization(
   levels: number,
   label: string,
 ): QcdInfo {
+  if (sAt >= end) throw new J2kFormatError(`${label} length is too short`);
   const s = u8(cs, sAt);
   const style = s & 0x1f;
   if (style !== 0) {
@@ -282,6 +284,7 @@ function parseQcd(cs: Uint8Array, at: number, length: number, levels: number): Q
 }
 
 function parseQcc(cs: Uint8Array, at: number, length: number, levels: number): QcdInfo {
+  if (length < 4) throw new J2kFormatError(`QCC length ${length} is too short`);
   const component = u8(cs, at + 4);
   if (component !== 0) {
     throw new J2kFormatError(`QCC names component ${component} of a single-component image`);
@@ -316,7 +319,7 @@ export function parseCodestream(cs: Uint8Array): CodestreamHeader {
     if (marker === SIZ) {
       siz = parseSiz(cs, p, length);
     } else if (marker === COD) {
-      cod = parseCod(cs, p);
+      cod = parseCod(cs, p, length);
     } else if (marker === QCD) {
       if (cod === undefined) throw new J2kFormatError("QCD appears before COD");
       qcd = parseQcd(cs, p, length, cod.decompositionLevels);

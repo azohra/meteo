@@ -2,18 +2,54 @@
 import Figure from "../figure/Figure.astro";
 import { MODELS, modelBySlug } from "../../lib/catalogue";
 
-const retiring = MODELS.filter((model) => model.sunset).sort((a, b) =>
-  a.sunset!.date.localeCompare(b.sunset!.date) || a.label.localeCompare(b.label),
+const cataloguedRetiring = MODELS.filter((model) => model.sunset).sort(
+  (a, b) => a.sunset!.date.localeCompare(b.sunset!.date) || a.label.localeCompare(b.label),
 );
-if (retiring.length === 0) throw new Error("ModelLifecycleTimeline requires at least one catalogued sunset");
-const description = retiring
-  .map((model) => {
-    const successor = model.sunset!.successor;
-    const successorLabel = successor ? modelBySlug(successor)?.label ?? successor : "no declared successor";
-    return `${model.label} retires ${model.sunset!.date}; successor ${successorLabel}.`;
+
+interface LifecycleRow {
+  label: string;
+  slug: string;
+  date: string;
+  successor: string | null;
+  retired: boolean;
+}
+
+/* Once a retired model leaves models.json, the historical August 2026 logbook
+   figure renders the completed NAM -> RRFS transition recorded in SCN 26-48. */
+const rows: LifecycleRow[] =
+  cataloguedRetiring.length > 0
+    ? cataloguedRetiring.map((model) => ({
+        label: model.label,
+        slug: model.slug,
+        date: model.sunset!.date,
+        successor: model.sunset!.successor,
+        retired: false,
+      }))
+    : [
+        { label: "NAM", slug: "nam", date: "2026-10-06", successor: "rrfs", retired: true },
+        {
+          label: "NAM CONUS nest",
+          slug: "nam-conus-nest",
+          date: "2026-10-06",
+          successor: "rrfs",
+          retired: true,
+        },
+      ];
+
+const description = rows
+  .map((row) => {
+    const successorLabel = row.successor
+      ? (modelBySlug(row.successor)?.label ?? row.successor)
+      : "no declared successor";
+    return `${row.label} ${row.retired ? "retired" : "retires"} ${row.date}; successor ${successorLabel}.`;
   })
   .join(" ");
-const dateFormat = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+const dateFormat = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
 ---
 
 <Figure
@@ -21,26 +57,32 @@ const dateFormat = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "s
   title="Retirement is catalogue data"
   lesson="A model identity can survive ordinary upgrades, while a true succession gets an explicit date and successor slug."
   {description}
-  caption="Every retirement date and successor token is rendered from models.json. A successor absent from the current catalogue remains a future slug, not a selectable model."
+  caption={
+    cataloguedRetiring.length > 0
+      ? "Every retirement date and successor token is rendered from models.json. A successor absent from the current catalogue remains a future slug, not a selectable model."
+      : "Recorded NAM retirement schedule (SCN 26-48). Both NAM slugs have since left models.json while their declared successor remains catalogued."
+  }
   units="UTC calendar dates · catalogue slugs"
 >
   <ol class="lifecycle">
-    {retiring.map((model) => {
-      const successor = model.sunset!.successor;
-      const successorModel = successor ? modelBySlug(successor) : undefined;
+    {rows.map((row) => {
+      const successorModel = row.successor ? modelBySlug(row.successor) : undefined;
       return (
         <li>
           <div class="active">
-            <span>Catalogued feed leg</span><strong>{model.label}</strong><code>{model.slug}</code>
+            <span>{row.retired ? "Retired feed leg" : "Catalogued feed leg"}</span>
+            <strong>{row.label}</strong>
+            <code>{row.slug}</code>
           </div>
           <div class="sunset">
-            <span>Runs expected through</span>
-            <time datetime={model.sunset!.date}>{dateFormat.format(new Date(`${model.sunset!.date}T00:00:00Z`))}</time>
+            <span>{row.retired ? "Retired on" : "Runs expected through"}</span>
+            <time datetime={row.date}>{dateFormat.format(new Date(`${row.date}T00:00:00Z`))}</time>
           </div>
           <div class="successor">
-            <span>Declared successor</span><strong>{successorModel?.label ?? successor ?? "None"}</strong>
-            {successor && <code>{successor}</code>}
-            {!successorModel && successor && <small>future slug; not yet catalogued</small>}
+            <span>Declared successor</span>
+            <strong>{successorModel?.label ?? row.successor ?? "None"}</strong>
+            {row.successor && <code>{row.successor}</code>}
+            {!successorModel && row.successor && <small>future slug; not yet catalogued</small>}
           </div>
         </li>
       );

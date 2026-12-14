@@ -33,16 +33,15 @@ export function findLiftCeilings(
   context: Context,
   windows: ThermalWindowFinding[],
 ): LiftCeilingFinding[] {
-  const { profile, thresholds } = context;
+  const { thresholds, hourByValidAt } = context;
   const margin = thresholds.liftCeiling.cloudCapMarginM;
-  const hoursByValidAt = new Map(profile.hours.map((hour) => [hour.validAt, hour]));
 
   const findings: LiftCeilingFinding[] = [];
   for (const window of windows) {
     type Segment = LiftCeilingFinding["segments"][number];
     const segments: Array<Segment & { peakTop: number }> = [];
     for (const validAt of window.evidence.hours) {
-      const hour = hoursByValidAt.get(validAt)!;
+      const hour = hourByValidAt.get(validAt)!;
       const top = p50(hour.derived.usableLiftTopM);
       const cloudBase = p50(hour.derived.cloudBaseM);
       if (top === null || cloudBase === null) continue;

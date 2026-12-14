@@ -125,7 +125,16 @@ describe("the builder registry", () => {
       );
       expect(result).toBe(0);
       expect(calls).toEqual([
-        ["geps", { sitesPath: sites, outputRoot: join(tmp, "out"), history: true, maxSteps: 3 }],
+        [
+          "geps",
+          {
+            sitesPath: sites,
+            sites: [SITE],
+            outputRoot: join(tmp, "out"),
+            history: true,
+            maxSteps: 3,
+          },
+        ],
       ]);
     } finally {
       process.argv = previousArgv;
@@ -196,7 +205,11 @@ describe("meteo forecast build", () => {
     // --max-steps travels only through the forwarded options; the
     // operator's METEO_MAX_STEPS is never rewritten.
     expect(calls).toEqual([
-      ["gfs", { sitesPath: sites, outputRoot: output, history: true, maxSteps: 3 }, "91"],
+      [
+        "gfs",
+        { sitesPath: sites, sites: [SITE], outputRoot: output, history: true, maxSteps: 3 },
+        "91",
+      ],
     ]);
     expect(existsSync(output)).toBe(true);
     expect(process.env["METEO_MAX_STEPS"]).toBe("91");
@@ -341,7 +354,7 @@ describe("meteo forecast build", () => {
 
     expect(result).toBe(0);
     expect(calls).toEqual([
-      ["gfs", { sitesPath: sites, outputRoot: join(tmp, "out"), history: true }],
+      ["gfs", { sitesPath: sites, sites: [SITE], outputRoot: join(tmp, "out"), history: true }],
     ]);
   });
 
@@ -374,6 +387,80 @@ describe("meteo forecast build", () => {
     expect(await run(["--history"])).toBe(0);
     expect(await run(["--no-history"])).toBe(0);
     expect(calls.map((options) => options.history)).toEqual([true, true, false]);
+  });
+
+  it("--reference-time threads into forecast builders and dry-run, and is refused for GOES", async () => {
+    const tmp = scratch();
+    const sites = writeSites(join(tmp, "sites.json"));
+    const calls: Array<[string, RegistryBuildOptions]> = [];
+    const io = capture();
+
+    const dry = await main(
+      [
+        "forecast",
+        "build",
+        "--model",
+        "gfs",
+        "--sites",
+        sites,
+        "--output",
+        join(tmp, "out"),
+        "--reference-time",
+        "2026-08-16T06:00:00Z",
+        "--dry-run",
+      ],
+      { runBuilder: neverDispatch, ...io },
+    );
+    expect(dry).toBe(0);
+    expect(io.out.join("\n")).toContain("at 2026-08-16T06:00:00Z");
+
+    const result = await main(
+      [
+        "forecast",
+        "build",
+        "--model",
+        "gfs",
+        "--sites",
+        sites,
+        "--output",
+        join(tmp, "out"),
+        "--reference-time",
+        "2026-08-16T06:00:00Z",
+      ],
+      { runBuilder: async (slug, options) => void calls.push([slug, options]), ...capture() },
+    );
+    expect(result).toBe(0);
+    expect(calls).toEqual([
+      [
+        "gfs",
+        {
+          sitesPath: sites,
+          sites: [SITE],
+          outputRoot: join(tmp, "out"),
+          history: true,
+          referenceTime: "2026-08-16T06:00:00Z",
+        },
+      ],
+    ]);
+
+    const goesErr = capture();
+    const goesCode = await main(
+      [
+        "forecast",
+        "build",
+        "--model",
+        "goes18-dsr",
+        "--sites",
+        sites,
+        "--output",
+        join(tmp, "out"),
+        "--reference-time",
+        "2026-08-16T06:00:00Z",
+      ],
+      goesErr,
+    );
+    expect(goesCode).toBe(1);
+    expect(goesErr.err.join("\n")).toContain("does not accept --reference-time");
   });
 
   it("rejects --history combined with --no-history", async () => {
@@ -532,8 +619,7 @@ describe("prepareOutputRoot", () => {
 
 describe("meteo forecast scenarios (removed from the published CLI)", () => {
   it("is an unknown command: scenario tooling lives in the source checkout", async () => {
-    // The scenario core stays exported from the package; the CLI verb and
-    // the repo-root discovery moved to the checkout's own wiring
+    // The scenario generator and repo-root discovery live under internal/
     // (`mise run scenarios:generate` / `mise run scenarios:check`).
     const io = capture();
     expect(await main(["forecast", "scenarios", "check"], io)).toBe(2);
@@ -653,6 +739,29 @@ describe("the dataset as the site catalogue's home", () => {
     expect(io.out.join("\n")).toContain("1 site(s)");
   });
 
+  it("build --sites dataset cleans up its scratch directory even on builder failure", async () => {
+    const tmp = scratch();
+    let seenPath = "";
+    const wire = stubFetch([{ status: 200, body: catalogueBody }]);
+    const io = capture();
+    const result = await main(
+      ["forecast", "build", "--model", "gfs", "--sites", "dataset", "--output", join(tmp, "out")],
+      {
+        dataset: { fetch: wire.fetch },
+        runBuilder: async (_slug, options) => {
+          seenPath = options.sitesPath;
+          expect(existsSync(seenPath)).toBe(true);
+          expect(options.sites).toEqual([SITE]);
+          throw new Error("boom");
+        },
+        ...io,
+      },
+    );
+    expect(result).toBe(1);
+    expect(seenPath).not.toBe("");
+    expect(existsSync(dirname(seenPath))).toBe(false);
+  });
+
   it("build --sites dataset fails loudly when no catalogue is published", async () => {
     const wire = stubFetch([{ status: 404 }]);
     const io = capture();
@@ -693,10 +802,12 @@ describe("the dataset as the site catalogue's home", () => {
       { status: 200 }, // the context PUT
     ]);
     const generated: string[] = [];
+    let scratchOutput = "";
     const io = capture();
     const result = await main(["forecast", "terrain", "--sync"], {
       dataset: { fetch: wire.fetch },
       terrain: async (sites, outputPath) => {
+        scratchOutput = outputPath;
         generated.push(`${sites.length}:${outputPath}`);
         writeFileSync(outputPath, "{}");
         return 0;
@@ -705,6 +816,7 @@ describe("the dataset as the site catalogue's home", () => {
     });
     expect(result).toBe(0);
     expect(generated).toHaveLength(1);
+    expect(existsSync(dirname(scratchOutput))).toBe(false);
     expect(io.out).toEqual(["regenerated site-context for 1 site(s) and published it"]);
     const last = wire.requests[wire.requests.length - 1];
     expect(last.init?.method).toBe("PUT");

@@ -1,4 +1,5 @@
-import type { SmokeDocument } from "../contract.js";
+import type { DirectionArc } from "@azohra/meteo.core";
+import type { SiteContext, SiteContextEntry, SmokeDocument } from "../contract.js";
 import type { AnalysisExtension } from "./frame.js";
 import type { LocalDayKey } from "./kinds/shared.js";
 import type { BandShearFinding } from "./kinds/band-shear.js";
@@ -6,10 +7,12 @@ import type { CapTimingFinding } from "./kinds/cap-timing.js";
 import type { ConvectiveDayFinding } from "./kinds/convective-day.js";
 import type { DataCaveatsFinding } from "./kinds/data-caveats.js";
 import type { EnsembleMembershipFinding } from "./kinds/ensemble-membership.js";
+import type { LaunchWindowFinding } from "./kinds/launch-window.js";
 import type { ThermalWindowFinding } from "./kinds/thermal-window.js";
 import type { LiftCeilingFinding } from "./kinds/lift-ceiling.js";
 import type { PercentileCrossingFinding } from "./kinds/percentile-crossing.js";
 import type { QuietDayFinding } from "./kinds/quiet-day.js";
+import type { RidgeWindowFinding } from "./kinds/ridge-window.js";
 import type { SmokeImpactFinding } from "./kinds/smoke-impact.js";
 import type { TerrainMismatchFinding } from "./kinds/terrain-mismatch.js";
 import type { WindDirectionFinding } from "./kinds/wind-direction.js";
@@ -17,7 +20,7 @@ import type { WindExceedanceFinding } from "./kinds/wind-exceedance.js";
 import type { WindSummaryFinding } from "./kinds/wind-summary.js";
 
 /** Version of the finding schema emitted by this module. Incremented on breaking changes to finding kinds or fields. */
-export const ANALYZE_VOCABULARY_VERSION = 5;
+export const ANALYZE_VOCABULARY_VERSION = 6;
 
 export type { CitedInstant, LocalDayKey } from "./kinds/shared.js";
 
@@ -26,10 +29,12 @@ export type { CapTimingFinding } from "./kinds/cap-timing.js";
 export type { ConvectiveDayFinding } from "./kinds/convective-day.js";
 export type { DataCaveat, DataCaveatsFinding } from "./kinds/data-caveats.js";
 export type { EnsembleMembershipFinding } from "./kinds/ensemble-membership.js";
+export type { LaunchWindAlignment, LaunchWindowFinding } from "./kinds/launch-window.js";
 export type { ThermalWindowFinding } from "./kinds/thermal-window.js";
 export type { LiftCeilingFinding } from "./kinds/lift-ceiling.js";
 export type { PercentileCrossingFinding, PercentileToken } from "./kinds/percentile-crossing.js";
 export type { QuietDayFinding } from "./kinds/quiet-day.js";
+export type { RidgeWindowFinding } from "./kinds/ridge-window.js";
 export type {
   SmokeImpactFinding,
   SmokeImpactJoinedFinding,
@@ -47,6 +52,8 @@ export type ForecastFinding =
   | CapTimingFinding
   | ConvectiveDayFinding
   | ThermalWindowFinding
+  | LaunchWindowFinding
+  | RidgeWindowFinding
   | PercentileCrossingFinding
   | QuietDayFinding
   | LiftCeilingFinding
@@ -77,6 +84,18 @@ export interface AnalyzeThresholds {
   windSummary: { bandMarginM: number; persistenceFractionOfMax: number };
   windDirection: { directionFloorMps: number };
   bandShear: { minLayerThicknessM: number; endpointFloorMps: number };
+  launchWindow: {
+    directionFloorMps: number;
+    leeRotorMinSpeedMps: number;
+    aspectHalfWidthDeg: number;
+  };
+  ridgeWindow: {
+    minSpeedMps: number;
+    maxSpeedMps: number;
+    maxGustMps: number;
+    maxGustSpreadMps: number;
+    maxPrecipMmHr: number;
+  };
 }
 
 /** Default analysis thresholds recorded on each finding. These are configurable conventions that can be overridden per call. */
@@ -94,6 +113,14 @@ export const DEFAULT_ANALYZE_THRESHOLDS: AnalyzeThresholds = {
   windSummary: { bandMarginM: 200, persistenceFractionOfMax: 0.8 },
   windDirection: { directionFloorMps: 1 },
   bandShear: { minLayerThicknessM: 30, endpointFloorMps: 2 },
+  launchWindow: { directionFloorMps: 1, leeRotorMinSpeedMps: 2.5, aspectHalfWidthDeg: 45 },
+  ridgeWindow: {
+    minSpeedMps: 4,
+    maxSpeedMps: 9,
+    maxGustMps: 12,
+    maxGustSpreadMps: 4.5,
+    maxPrecipMmHr: 0.2,
+  },
 };
 
 /** Per-kind threshold overrides merged over `DEFAULT_ANALYZE_THRESHOLDS`. */
@@ -104,12 +131,18 @@ export type AnalyzeThresholdOverrides = {
 export interface AnalyzeOptions {
   /** IANA timezone for local timestamps and day keys. Defaults to `site.timeZone`, or UTC (with a `timesAreUtc` caveat) if absent. */
   timeZone?: string;
-  /** Launch elevation for launch-relative calculations. When omitted, calculations fall back to `site.modelElevationM` and `terrainMismatch` is not emitted. */
+  /** Launch elevation for launch-relative calculations. When omitted, falls back to `siteContext` elevation when supplied, else `site.modelElevationM` (and `terrainMismatch` is not emitted). */
   launch?: { elevationM: number } | null;
+  /** Acceptable launch-wind arcs as meteorological FROM bearings (core's `DirectionArc`). Enables `launchWindow` and `ridgeWindow` findings. */
+  launchWindows?: ReadonlyArray<DirectionArc> | null;
+  /** Site ground-truth document (`site-context.json`) or single `SiteContextEntry`. Supplies launch elevation when `launch` is omitted and slope-aspect orientation when `launchWindows` is omitted. */
+  siteContext?: SiteContext | SiteContextEntry | null;
   /** Per-kind threshold overrides merged over defaults. */
   thresholds?: AnalyzeThresholdOverrides;
   /** Same-site smoke document joined by `validAt` when the profile omits `hours[].smoke`. Ignored if the profile already includes smoke data. */
   smoke?: SmokeDocument | null;
+  /** When true and passive profile smoke with AOT is present, derates `w*` and re-derives `usableLiftTopM` before thermal-window classification. No-op for radiatively coupled profiles or without AOT. */
+  smokeAdjusted?: boolean;
   /** User-supplied wind limits for `windExceedance`. No defaults are built in; if omitted, no `windExceedance` findings are emitted. */
   windCeilings?: WindCeilings;
   /** Custom extractors run after the built-in extractors. Their outputs are recorded under `extensions` rather than `findings`. Duplicate names throw. */
@@ -143,6 +176,8 @@ export interface ForecastAnalysis {
   coveredDays: LocalDayKey[];
   /** Resolved thresholds applied to this analysis, echoed for comparison validation. */
   thresholds: AnalyzeThresholds;
+  /** Present and true when `options.smokeAdjusted` derated at least one passive-smoke hour before window classification. */
+  smokeAdjusted?: true;
   findings: ForecastFinding[];
   /** Outputs from `AnalyzeOptions.extensions`; omitted when no extensions were passed. */
   extensions?: ReadonlyArray<{ extension: string; statements: unknown[] }>;

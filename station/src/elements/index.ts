@@ -27,6 +27,7 @@ import { TrendChartElement } from "./elements/TrendChartElement.js";
 import { WindArrowElement } from "./elements/WindArrowElement.js";
 import { WindHistoryChartElement } from "./elements/WindHistoryChartElement.js";
 import { WindRoseElement } from "./elements/WindRoseElement.js";
+import { WindSampleStripElement } from "./elements/WindSampleStripElement.js";
 import {
   StationCardChartElement,
   StationCardElement,
@@ -65,6 +66,7 @@ export { TrendChartElement } from "./elements/TrendChartElement.js";
 export { WindArrowElement } from "./elements/WindArrowElement.js";
 export { WindHistoryChartElement } from "./elements/WindHistoryChartElement.js";
 export { WindRoseElement } from "./elements/WindRoseElement.js";
+export { WindSampleStripElement } from "./elements/WindSampleStripElement.js";
 export {
   StationCardChartElement,
   StationCardElement,
@@ -105,6 +107,7 @@ export const meteoElementTags = {
   "meteo-wind-arrow": WindArrowElement,
   "meteo-wind-history-chart": WindHistoryChartElement,
   "meteo-wind-rose": WindRoseElement,
+  "meteo-wind-sample-strip": WindSampleStripElement,
   "meteo-station-card-chart": StationCardChartElement,
   "meteo-station-card-header": StationCardHeaderElement,
   "meteo-station-card-instrument": StationCardInstrumentElement,

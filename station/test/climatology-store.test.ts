@@ -64,4 +64,32 @@ describe("createStationClimatologyStore", () => {
     expect(store.getSnapshot().document).toBeNull();
     expect(store.getSnapshot().error).toEqual({ kind: "contract" });
   });
+
+  it("evaluates lazy fetchInit per request and composes caller AbortSignal", async () => {
+    let token = "first";
+    const seenAuth: Array<string | null> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        seenAuth.push(new Headers(init?.headers).get("Authorization"));
+        if (init?.signal?.aborted) throw new DOMException("aborted", "AbortError");
+        return new Response(JSON.stringify(DOCUMENT), { status: 200 });
+      }),
+    );
+    const controller = new AbortController();
+    const store = createStationClimatologyStore("/api/climatology?station=bluff", {
+      fetchInit: () => ({
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      }),
+    });
+    await store.load();
+    token = "second";
+    await store.refresh();
+    expect(seenAuth).toEqual(["Bearer first", "Bearer second"]);
+
+    controller.abort();
+    await store.refresh();
+    expect(store.getSnapshot().error).toEqual({ kind: "network" });
+  });
 });

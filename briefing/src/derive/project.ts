@@ -1,4 +1,10 @@
-import type { ForecastDerived, ForecastLevel, SiteForecast, ForecastSurface } from "../contract.js";
+import type {
+  ForecastDerived,
+  ForecastLevel,
+  ForecastSmoke,
+  SiteForecast,
+  ForecastSurface,
+} from "../contract.js";
 import { localDateKey } from "./day-window.js";
 
 export interface ProjectForecastOptions {
@@ -13,6 +19,7 @@ export interface ProjectForecastOptions {
     surface?: readonly (keyof ForecastSurface)[];
     levels?: readonly (keyof ForecastLevel)[];
     derived?: readonly (keyof ForecastDerived)[];
+    smoke?: readonly (keyof ForecastSmoke)[];
   };
 }
 
@@ -22,6 +29,7 @@ export interface ProjectedForecastHour {
   surface: Partial<ForecastSurface>;
   levels: Array<Partial<ForecastLevel>>;
   derived: Partial<ForecastDerived>;
+  smoke?: Partial<ForecastSmoke>;
 }
 
 export type ProjectedSiteForecast = Omit<SiteForecast, "hours"> & {
@@ -62,6 +70,7 @@ export function projectForecast(
         ? []
         : hour.levels.map((level) => pickFields(level, fields?.levels)),
       derived: pickFields(hour.derived, fields?.derived),
+      ...(hour.smoke !== undefined ? { smoke: pickFields(hour.smoke, fields?.smoke) } : {}),
     })),
   };
 }

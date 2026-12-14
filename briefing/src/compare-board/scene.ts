@@ -120,7 +120,13 @@ export function buildCompareBoardScene(
     }),
   );
 
-  return { dateKey, timeZone, axis, rows };
+  return {
+    dateKey,
+    timeZone,
+    axis,
+    rows,
+    ...(options.units !== undefined ? { units: options.units } : {}),
+  };
 }
 
 interface DayContext {

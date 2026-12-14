@@ -82,7 +82,10 @@ publishes `parcelLclM`; a saturated surface places cloud base at
 
 The surface parcel cools dry adiabatically at 0.0098 °C/m. Walking upward
 until the parcel is no longer warmer than the model environment, the code
-interpolates the crossing inside that layer as `boundaryLayerTopM`.
+interpolates the crossing inside that layer as `boundaryLayerTopM`. When the
+parcel is not buoyant even at the first retained level (a surface inversion or
+stable lowest layer), boundary-layer depth is 0 and `boundaryLayerTopM`
+publishes `null`.
 
 If the parcel remains warmer than the entire sounding, `boundaryLayerTopM`
 returns the top level — a column ceiling, not proof that mixing stops there.
@@ -92,19 +95,29 @@ Ensemble profiles record this censoring explicitly via `ceiledMembers`.
 
 ## 5. Turn surface heating into w\*
 
-Deardorff's thermal velocity scale combines virtual heat flux and
-boundary-layer depth `D` (metres):
+Deardorff's thermal velocity scale combines virtual heat flux, local surface
+air density, surface potential temperature, and boundary-layer depth `D`
+(metres):
 
 ```
-Q_v = SHTFL + 0.000245268 × T_K × LHTFL
-θ   = T_K × (1015 / p_first)^0.28482
-w*  = ((0.0075516 / θ) × Q_v × D)⅓
+p_sfc = p_first × exp((g × (z_first − modelElevationM)) / (R_d × T_mean))
+ρ     = (p_sfc × 100) / (R_d × T_K)
+θ     = T_K × (1000 / p_sfc)^(R_d / c_p)
+Q_v   = SHTFL + 0.000245268 × T_K × LHTFL
+w*    = ((g / θ) × (Q_v / (ρ × c_p)) × D)⅓
 ```
 
-The latent term accounts for moisture buoyancy, and `0.0075516` folds gravity,
-air density, and heat capacity into compatible units. When `Q_v ≤ 0` or
-`D ≤ 0`, `w*` is 0, so night, rain, and suppressed heating yield zero thermal
-velocity by construction.
+The latent term accounts for moisture buoyancy, and `p_sfc` is reduced
+hydrostatically from the first retained pressure level (falling back to
+hypsometric reduction from `seaLevelPressureHpa`) so high-elevation launches
+reflect their thinner local air rather than sea-level density. When `Q_v ≤ 0`
+or `D ≤ 0`, `w*` is 0, so night, rain, surface inversions, and suppressed
+heating yield zero thermal velocity by construction.
+
+The canonical cloud-base, boundary-layer, and thermal-velocity functions live
+once in `@azohra/meteo.briefing/derive` (`deriveCloudBaseM`,
+`deriveBoundaryLayerDepthM`, `deriveThermalVelocityMps`) and are called
+directly by `forecast/src/derive.ts`.
 
 ## 6. Find usable lift
 

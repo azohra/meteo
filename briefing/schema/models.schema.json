@@ -47,7 +47,7 @@
           "typicalPublicationLagHours": {
             "type": "number",
             "exclusiveMinimum": 0,
-            "description": "Upper end of normal for THIS dataset's publish of a run after its referenceTime, hours: provider complete-availability plus pipeline overhead (≤15 min poll + build), rounded up. Judge freshness against runIntervalHours + this; thresholds stay consumer-owned. Seeded 2026-08-10 from the dated [verified] availability times in the portal's forecast-model-feeds reference; re-verify against the accumulated run archive ~September 2026."
+            "description": "Upper end of normal for this dataset's publish of a run after its referenceTime, hours: provider availability plus pipeline overhead, rounded up. Judge freshness against runIntervalHours + this; thresholds stay consumer-owned."
           },
           "sunset": {
             "description": "Machine-readable retirement notice: no runs expected after date (UTC calendar date); successor names the replacing catalogue slug, or null for end-of-life with no replacement. Absent when no retirement is announced.",
@@ -220,7 +220,7 @@
       }
     },
     "smokeModels": {
-      "description": "Smoke-document models (RAQDPS today) — separate from models so pre-smoke consumers keep parsing the catalogue. Absence means the catalogue predates smoke documents.",
+      "description": "Smoke-document models — separate from models so pre-smoke consumers keep parsing the catalogue. Absence means the catalogue predates smoke documents.",
       "type": "array",
       "items": {
         "type": "object",
@@ -259,7 +259,7 @@
           "typicalPublicationLagHours": {
             "type": "number",
             "exclusiveMinimum": 0,
-            "description": "Upper end of normal for THIS dataset's publish of a run after its referenceTime, hours — semantics, 2026-08-10 forecast-model-feeds seeding, and ~September 2026 re-verification intent exactly as on the profile entries."
+            "description": "Upper end of normal for this dataset's publish of a run after its referenceTime, hours — same freshness semantics as profile model entries."
           },
           "kind": {
             "type": "string",
@@ -287,7 +287,7 @@
       }
     },
     "observationModels": {
-      "description": "Observation datasets (GOES-18 DSR today) — separate from models so pre-observation consumers keep parsing the catalogue. Absence means the catalogue predates observations.",
+      "description": "Observation datasets — separate from models so pre-observation consumers keep parsing the catalogue. Absence means the catalogue predates observations.",
       "type": "array",
       "items": {
         "type": "object",

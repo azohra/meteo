@@ -16,6 +16,7 @@ export * from "./daily-pattern.js";
 export * from "./recent-summaries.js";
 export * from "./rose.js";
 export * from "./sample-strip.js";
+export * from "./serialize.js";
 export * from "./sparkline.js";
 export * from "./strip.js";
 export * from "./table.js";

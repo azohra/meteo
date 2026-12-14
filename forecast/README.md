@@ -23,6 +23,8 @@ commands take the form `meteo <capability> <command>`:
 pnpm add @azohra/meteo.forecast
 pnpm exec meteo forecast build --model hrrr-conus --sites ./club-sites.json --output ./public/data --dry-run
 pnpm exec meteo forecast terrain --sites ./club-sites.json
+pnpm exec meteo forecast terrain --sync
+pnpm exec meteo forecast publish --model hrrr-conus --data ./public/data
 ```
 
 In a checkout of this repository, run `mise run //forecast:build` first, then
@@ -31,7 +33,9 @@ use `node forecast/dist/cli.js forecast ...` in place of `pnpm exec meteo`.
 ## Documentation
 
 The full documentation is at <https://meteo.azohra.com/docs/forecast/>, and
-its source is in [`docs/`](docs/). Operators should start with
+its source is in [`docs/`](docs/). For a complete workflow and club page in
+one place, follow the [Club starter](https://meteo.azohra.com/docs/club-starter/);
+operators configuring custom schedules should start with
 [Configure launches](https://meteo.azohra.com/docs/forecast/configure-launches/).
 The reference pages include:
 

@@ -102,6 +102,7 @@ export function overlayAvailability(
     smoke: strips.has("smoke"),
     observedIrradiance: strips.has("observedIrradiance"),
     observedAot: strips.has("observedAot"),
+    stationObservations: scene.stationOverlay !== null,
     pressure: strips.has("pressure"),
     precipitation: strips.has("precipitation"),
     boundaryLayerTop: series.has("boundaryLayerTop"),

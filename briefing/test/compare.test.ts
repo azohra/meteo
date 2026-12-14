@@ -166,7 +166,7 @@ describe("compareAnalyses — the coherence-validated door", () => {
   it("refuses vocabulary version skew, naming the member, both versions, and the remedy", () => {
     const stale: ForecastAnalysis = { ...analyzed(hrrr()), vocabularyVersion: 3 };
     expect(() => compareAnalyses([stale, analyzed(reps())])).toThrow(
-      /vocabulary version skew: member hrrr-conus@2026-08-08T18:00:00Z has vocabularyVersion 3, expected 5; re-analyze/,
+      /vocabulary version skew: member hrrr-conus@2026-08-08T18:00:00Z has vocabularyVersion 3, expected 6; re-analyze/,
     );
   });
 

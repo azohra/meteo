@@ -324,6 +324,16 @@ describe("memoryCache", () => {
     expect(await cache.get("key-0")).toBe("refreshed");
     expect(await cache.get("key-1")).toBeNull();
   });
+
+  it("honors an injected clock for TTL expiration instead of wall-clock Date.now()", async () => {
+    let nowMs = 1_700_000_000_000;
+    const cache = memoryCache(() => new Date(nowMs));
+    await cache.put("k", "v", 30);
+    nowMs += 29_999;
+    expect(await cache.get("k")).toBe("v");
+    nowMs += 1;
+    expect(await cache.get("k")).toBeNull();
+  });
 });
 
 describe("workersCache", () => {

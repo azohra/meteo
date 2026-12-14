@@ -1082,3 +1082,16 @@ it("skips a pinned run the dataset already publishes", async () => {
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+it("rejects pinned reference times that are not a GEPS cycle", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "geps-test-"));
+  try {
+    const sitesPath = join(scratch, "sites.json");
+    writeFileSync(sitesPath, JSON.stringify({ schemaVersion: 2, sites: [SITE] }));
+    await expect(buildGeps({ sitesPath, referenceTime: "2026-08-07T06:00:00Z" })).rejects.toThrow(
+      /not a GEPS cycle/,
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});

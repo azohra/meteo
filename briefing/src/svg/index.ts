@@ -1,5 +1,6 @@
 import { el, escapeXml, text, type AttrValue } from "../xml.js";
-import type { BarbPlacement, MeteogramScene } from "../scene/types.js";
+import { convertTemperature, type TemperatureUnit } from "../units.js";
+import type { BarbPlacement, MeteogramScene, StationObservationMark } from "../scene/types.js";
 import type { KeySpec } from "../scene/key.js";
 import { short } from "../scene/path.js";
 import { DEFAULT_STYLESHEET } from "./theme.js";
@@ -7,6 +8,7 @@ import { DEFAULT_STYLESHEET } from "./theme.js";
 export {
   DEFAULT_STYLESHEET,
   FIELD_STYLE_DEFAULTS,
+  GRAM_BASE_TOKENS,
   SERIES_TOKENS,
   STABILITY_TOKEN_DEFAULTS,
   TOKEN_DEFAULTS,
@@ -17,6 +19,11 @@ export interface RenderMeteogramSvgOptions {
   stylesheet?: string | null;
   /** Prefix for generated element ids — give each Meteogram on a page its own so pattern ids cannot collide. Default "meteo-gram". */
   idPrefix?: string;
+}
+
+export interface RenderKeySvgOptions extends RenderMeteogramSvgOptions {
+  /** Maximum SVG width in px; when set, key items wrap cleanly onto multiple rows for mobile viewports. Omit to keep the single-row reference layout. */
+  maxWidthPx?: number;
 }
 
 function stripScaleLabel(value: number): string {
@@ -70,6 +77,79 @@ function renderBarb(barb: BarbPlacement): string {
   );
 }
 
+function renderStationMark(mark: StationObservationMark, temperatureUnit: TemperatureUnit): string {
+  const parts: string[] = [];
+  if (mark.barb) {
+    if (mark.barb.calm) {
+      const shared = {
+        cx: short(mark.x),
+        cy: short(mark.y),
+        r: short(4 * mark.barb.scale),
+        fill: "none",
+      };
+      parts.push(
+        el("circle", { ...shared, class: "meteo-gram-barb-halo", "stroke-width": 2.6 }),
+        el("circle", { ...shared, class: "meteo-gram-station-barb", "stroke-width": 1.4 }),
+      );
+    } else {
+      const barbParts: string[] = [
+        el("path", {
+          d: mark.barb.shaftPath,
+          class: "meteo-gram-barb-halo",
+          "stroke-width": 2.8,
+          fill: "none",
+          "stroke-linecap": "round",
+        }),
+        ...mark.barb.pennantPaths.map((pennant) =>
+          el("path", { d: pennant, class: "meteo-gram-barb-fill-halo", "stroke-width": 1 }),
+        ),
+        el("path", {
+          d: mark.barb.shaftPath,
+          class: "meteo-gram-station-barb",
+          "stroke-width": 1.5,
+          fill: "none",
+          "stroke-linecap": "round",
+        }),
+        ...mark.barb.pennantPaths.map((pennant) =>
+          el("path", { d: pennant, class: "meteo-gram-station-barb-fill", "stroke-width": 1 }),
+        ),
+      ];
+      parts.push(
+        el(
+          "g",
+          {
+            transform: `translate(${short(mark.x)} ${short(mark.y)}) rotate(${short(mark.barb.directionDeg)}) scale(${mark.barb.scale})`,
+          },
+          barbParts.join(""),
+        ),
+      );
+    }
+  }
+  const r = 3.2;
+  parts.push(
+    el("path", {
+      d: `M${short(mark.x)} ${short(mark.y - r)} L${short(mark.x + r)} ${short(mark.y)} L${short(mark.x)} ${short(mark.y + r)} L${short(mark.x - r)} ${short(mark.y)} Z`,
+      class: "meteo-gram-station-anchor",
+      "stroke-width": 1.2,
+    }),
+  );
+  if (mark.temperatureC !== null) {
+    parts.push(
+      text(
+        {
+          x: short(mark.x),
+          y: short(mark.y + 13),
+          "text-anchor": "middle",
+          class: "meteo-gram-station-temp meteo-gram-haloed-text meteo-gram-mono",
+          "stroke-width": 2.2,
+        },
+        `${Math.round(convertTemperature(mark.temperatureC, temperatureUnit))}°`,
+      ),
+    );
+  }
+  return parts.join("");
+}
+
 /**
  * One wind-window mark: colour is never the only encoding, so the two
  * states also differ in shape — in-window hours draw a filled triangle,
@@ -106,30 +186,52 @@ export function renderMeteogramSvg(
   if (stylesheet) body.push(el("style", {}, `\n${stylesheet}\n`));
 
   const hatchId = `${idPrefix}-cloud-hatch`;
-  body.push(
+  const plotClipId = `${idPrefix}-plot-clip`;
+  const defs: string[] = [
     el(
-      "defs",
-      {},
+      "pattern",
+      {
+        id: hatchId,
+        width: 7,
+        height: 7,
+        patternUnits: "userSpaceOnUse",
+        patternTransform: "rotate(45)",
+      },
+      el("line", {
+        x1: 0,
+        y1: 0,
+        x2: 0,
+        y2: 7,
+        class: "meteo-gram-cloud-hatch-line",
+        "stroke-width": 1.2,
+      }),
+    ),
+    el(
+      "clipPath",
+      { id: plotClipId },
+      el("rect", {
+        x: short(plotLeft),
+        y: short(plotTop),
+        width: short(plotWidth),
+        height: short(plotHeight),
+      }),
+    ),
+  ];
+  for (const strip of scene.strips) {
+    defs.push(
       el(
-        "pattern",
-        {
-          id: hatchId,
-          width: 7,
-          height: 7,
-          patternUnits: "userSpaceOnUse",
-          patternTransform: "rotate(45)",
-        },
-        el("line", {
-          x1: 0,
-          y1: 0,
-          x2: 0,
-          y2: 7,
-          class: "meteo-gram-cloud-hatch-line",
-          "stroke-width": 1.2,
+        "clipPath",
+        { id: `${idPrefix}-strip-${strip.key}-clip` },
+        el("rect", {
+          x: short(plotLeft),
+          y: short(strip.top),
+          width: short(plotWidth),
+          height: short(strip.height),
         }),
       ),
-    ),
-  );
+    );
+  }
+  body.push(el("defs", {}, defs.join("")));
 
   if (scene.stripDivider) {
     body.push(
@@ -153,6 +255,7 @@ export function renderMeteogramSvg(
   }
 
   for (const strip of scene.strips) {
+    const stripClipId = `${idPrefix}-strip-${strip.key}-clip`;
     body.push(
       el("rect", {
         x: plotLeft,
@@ -173,8 +276,9 @@ export function renderMeteogramSvg(
         opacity: 0.45,
       }),
     );
+    const stripContent: string[] = [];
     if (strip.measuredToX !== undefined) {
-      body.push(
+      stripContent.push(
         el("rect", {
           x: short(strip.measuredToX),
           y: strip.top,
@@ -194,7 +298,7 @@ export function renderMeteogramSvg(
         class: cell.className,
       };
       if (cell.opacity !== undefined) attrs["opacity"] = short(cell.opacity);
-      body.push(el("rect", attrs));
+      stripContent.push(el("rect", attrs));
     }
     for (const row of strip.rows ?? []) {
       for (const cell of row.cells) {
@@ -207,27 +311,19 @@ export function renderMeteogramSvg(
           class: cell.className,
         };
         if (cell.opacity !== undefined) attrs["opacity"] = short(cell.opacity);
-        body.push(el("rect", attrs));
+        stripContent.push(el("rect", attrs));
       }
-      body.push(
-        text(
-          {
-            x: plotLeft + plotWidth + 8,
-            y: short(row.top + row.height / 2 + 2.5),
-            class: "meteo-gram-strip-row-label meteo-gram-mono",
-          },
-          row.label,
-        ),
-      );
     }
     if (strip.bandPath) {
-      body.push(el("path", { d: strip.bandPath, class: `${strip.className}-band` }));
+      stripContent.push(el("path", { d: strip.bandPath, class: `${strip.className}-band` }));
     }
     if (strip.areaPath) {
-      body.push(el("path", { d: strip.areaPath, class: `${strip.className}-area`, opacity: 0.3 }));
+      stripContent.push(
+        el("path", { d: strip.areaPath, class: `${strip.className}-area`, opacity: 0.3 }),
+      );
     }
     if (strip.linePath) {
-      body.push(
+      stripContent.push(
         el("path", {
           d: strip.linePath,
           class: strip.className,
@@ -239,7 +335,7 @@ export function renderMeteogramSvg(
       );
     }
     for (const dot of strip.dots ?? []) {
-      body.push(
+      stripContent.push(
         el("circle", {
           cx: short(dot.x),
           cy: short(dot.y),
@@ -249,13 +345,28 @@ export function renderMeteogramSvg(
       );
     }
     for (const dot of strip.degradedDots ?? []) {
-      body.push(
+      stripContent.push(
         el("circle", {
           cx: short(dot.x),
           cy: short(dot.y),
           r: 1.8,
           class: `${strip.className}-degraded-dot`,
         }),
+      );
+    }
+    if (stripContent.length > 0) {
+      body.push(el("g", { "clip-path": `url(#${stripClipId})` }, stripContent.join("")));
+    }
+    for (const row of strip.rows ?? []) {
+      body.push(
+        text(
+          {
+            x: plotLeft + plotWidth + 8,
+            y: short(row.top + row.height / 2 + 2.5),
+            class: "meteo-gram-strip-row-label meteo-gram-mono",
+          },
+          row.label,
+        ),
       );
     }
     body.push(
@@ -317,6 +428,7 @@ export function renderMeteogramSvg(
       class: "meteo-gram-frame",
     }),
   );
+  const clippedFields: string[] = [];
   for (const layer of scene.fields) {
     for (const { className, path } of layer.paths) {
       const attrs: Record<string, AttrValue> = {
@@ -325,8 +437,11 @@ export function renderMeteogramSvg(
         "fill-rule": "evenodd",
       };
       if (className === "meteo-gram-cloud-dense") attrs["fill"] = `url(#${hatchId})`;
-      body.push(el("path", attrs));
+      clippedFields.push(el("path", attrs));
     }
+  }
+  if (clippedFields.length > 0) {
+    body.push(el("g", { "clip-path": `url(#${plotClipId})` }, `\n${clippedFields.join("\n")}\n`));
   }
   if (scene.scales.hourCount > 0 && scene.highlightSelectedHour) {
     const { stripTop } = scene.scales;
@@ -373,6 +488,7 @@ export function renderMeteogramSvg(
     );
   }
 
+  const feetLeft = scene.units?.altitude === "ft";
   for (const tick of scene.axes.altitude) {
     body.push(
       el("line", {
@@ -385,11 +501,11 @@ export function renderMeteogramSvg(
       }),
       text(
         { x: plotLeft - 8, y: short(tick.y + 3), "text-anchor": "end", class: "meteo-gram-tick" },
-        tick.labelMetres,
+        feetLeft ? tick.labelFeet : tick.labelMetres,
       ),
       text(
         { x: plotLeft + plotWidth + 8, y: short(tick.y + 3), class: "meteo-gram-tick" },
-        tick.labelFeet,
+        feetLeft ? tick.labelMetres : tick.labelFeet,
       ),
     );
   }
@@ -462,9 +578,12 @@ export function renderMeteogramSvg(
     );
   }
 
+  const clippedSeries: string[] = [];
   for (const entry of scene.series) {
     if (entry.bandPath) {
-      body.push(el("path", { d: entry.bandPath, class: `${entry.className.split(" ")[0]}-band` }));
+      clippedSeries.push(
+        el("path", { d: entry.bandPath, class: `${entry.className.split(" ")[0]}-band` }),
+      );
     }
   }
   for (const entry of scene.series) {
@@ -489,7 +608,10 @@ export function renderMeteogramSvg(
       halo["stroke-dasharray"] = entry.dash;
       main["stroke-dasharray"] = entry.dash;
     }
-    body.push(el("path", halo), el("path", main));
+    clippedSeries.push(el("path", halo), el("path", main));
+  }
+  if (clippedSeries.length > 0) {
+    body.push(el("g", { "clip-path": `url(#${plotClipId})` }, `\n${clippedSeries.join("\n")}\n`));
   }
 
   for (const marker of scene.markers) {
@@ -507,6 +629,24 @@ export function renderMeteogramSvg(
     );
   }
   for (const barb of scene.barbs) body.push(renderBarb(barb));
+  const temperatureUnit: TemperatureUnit = scene.units?.temperature ?? "C";
+  if (scene.stationOverlay) {
+    for (const mark of scene.stationOverlay.marks) {
+      body.push(renderStationMark(mark, temperatureUnit));
+    }
+    body.push(
+      text(
+        {
+          x: plotLeft + plotWidth - 6,
+          y: plotTop + 12,
+          "text-anchor": "end",
+          class: "meteo-gram-station-provenance meteo-gram-haloed-text",
+          "stroke-width": 2.4,
+        },
+        scene.stationOverlay.provenanceLabel,
+      ),
+    );
+  }
   if (scene.selection?.barb) {
     const ringed = scene.selection.barb;
     body.push(
@@ -584,7 +724,7 @@ const KEY_BAR_H = 22;
  * stroke width and class, so the tokens theme the key exactly as they
  * theme the chart. Default `idPrefix` is "meteo-gram-key".
  */
-export function renderKeySvg(spec: KeySpec, options: RenderMeteogramSvgOptions = {}): string {
+export function renderKeySvg(spec: KeySpec, options: RenderKeySvgOptions = {}): string {
   const idPrefix = options.idPrefix ?? "meteo-gram-key";
   const stylesheet = options.stylesheet === undefined ? DEFAULT_STYLESHEET : options.stylesheet;
 
@@ -595,6 +735,7 @@ export function renderKeySvg(spec: KeySpec, options: RenderMeteogramSvgOptions =
     | { kind: "smokeHaze"; label: string }
     | { kind: "measuredDimming"; label: string }
     | { kind: "windWindow"; label: string }
+    | { kind: "stationObservation"; label: string }
     | { kind: "note"; label: string }
     | { kind: "ramp"; label: string; classes: ReadonlyArray<string> };
   const items: RowItem[] = [
@@ -611,6 +752,9 @@ export function renderKeySvg(spec: KeySpec, options: RenderMeteogramSvgOptions =
       ? [{ kind: "measuredDimming" as const, label: spec.measuredDimming.label }]
       : []),
     ...(spec.windWindow ? [{ kind: "windWindow" as const, label: spec.windWindow.label }] : []),
+    ...(spec.stationObservation
+      ? [{ kind: "stationObservation" as const, label: spec.stationObservation.label }]
+      : []),
     ...spec.ramps.map((entry) => ({
       kind: "ramp" as const,
       label: entry.label,
@@ -628,18 +772,49 @@ export function renderKeySvg(spec: KeySpec, options: RenderMeteogramSvgOptions =
           : KEY_CHIP_W;
   const itemWidth = (item: RowItem) =>
     itemSwatchWidth(item) + KEY_LABEL_GAP + Math.ceil(item.label.length * KEY_LABEL_CHAR_PX);
-  const rowWidth =
-    items.reduce((sum, item) => sum + itemWidth(item), 0) +
-    KEY_ENTRY_GAP * Math.max(items.length - 1, 0);
+  const measureRow = (row: ReadonlyArray<RowItem>) =>
+    row.reduce((sum, item) => sum + itemWidth(item), 0) +
+    KEY_ENTRY_GAP * Math.max(row.length - 1, 0);
+
+  const wrappedRows: RowItem[][] = [];
+  if (options.maxWidthPx !== undefined && options.maxWidthPx > 0 && items.length > 0) {
+    const innerBudget = Math.max(1, options.maxWidthPx - 2 * KEY_PAD);
+    let current: RowItem[] = [];
+    let currentWidth = 0;
+    for (const item of items) {
+      const w = itemWidth(item);
+      if (current.length > 0 && currentWidth + KEY_ENTRY_GAP + w > innerBudget) {
+        wrappedRows.push(current);
+        current = [item];
+        currentWidth = w;
+      } else {
+        currentWidth = current.length === 0 ? w : currentWidth + KEY_ENTRY_GAP + w;
+        current.push(item);
+      }
+    }
+    if (current.length > 0) wrappedRows.push(current);
+  } else if (items.length > 0) {
+    wrappedRows.push(items);
+  }
+
+  const maxRowWidth = wrappedRows.reduce((max, row) => Math.max(max, measureRow(row)), 0);
   const title = spec.stability?.title ?? "";
   const titleWidth = spec.stability
     ? Math.ceil(title.length * KEY_TITLE_CHAR_PX) + KEY_TITLE_GAP
     : 0;
   const minStabilityWidth = spec.stability
-    ? titleWidth + KEY_MIN_CELL_W * spec.stability.classes.length
+    ? options.maxWidthPx !== undefined && options.maxWidthPx > 0
+      ? Math.min(
+          Math.max(1, options.maxWidthPx - 2 * KEY_PAD),
+          titleWidth + KEY_MIN_CELL_W * spec.stability.classes.length,
+        )
+      : titleWidth + KEY_MIN_CELL_W * spec.stability.classes.length
     : 0;
-  const width = Math.max(rowWidth, minStabilityWidth) + 2 * KEY_PAD;
-  const rowBottom = items.length > 0 ? 6 + KEY_ROW_H : 6;
+  const width =
+    options.maxWidthPx !== undefined && options.maxWidthPx > 0
+      ? Math.max(options.maxWidthPx, maxRowWidth + 2 * KEY_PAD)
+      : Math.max(maxRowWidth, minStabilityWidth) + 2 * KEY_PAD;
+  const rowBottom = wrappedRows.length > 0 ? 6 + wrappedRows.length * KEY_ROW_H : 6;
   const barTop = rowBottom + 14;
   const height = spec.stability ? barTop + KEY_BAR_H + 10 : rowBottom + 6;
 
@@ -673,88 +848,102 @@ export function renderKeySvg(spec: KeySpec, options: RenderMeteogramSvgOptions =
     );
   }
 
-  let x = (width - rowWidth) / 2;
-  const swatchY = 6 + KEY_ROW_H / 2;
-  for (const item of items) {
-    if (item.kind === "series") {
-      const attrs: Record<string, AttrValue> = {
-        d: `M${short(x)} ${short(swatchY)} H${short(x + KEY_SWATCH_W)}`,
-        class: item.className,
-        fill: "none",
-        "stroke-width": KEY_SWATCH_STROKE,
-        "stroke-linecap": "round",
-      };
-      if (item.dash) attrs["stroke-dasharray"] = item.dash;
-      body.push(el("path", attrs));
-      x += KEY_SWATCH_W;
-    } else if (item.kind === "ramp") {
-      const rampY = short(swatchY - KEY_CHIP_H / 2);
-      item.classes.forEach((className, index) => {
+  wrappedRows.forEach((row, rowIndex) => {
+    const thisRowWidth = measureRow(row);
+    let x = options.maxWidthPx !== undefined ? KEY_PAD : (width - thisRowWidth) / 2;
+    const swatchY = 6 + rowIndex * KEY_ROW_H + KEY_ROW_H / 2;
+    for (const item of row) {
+      if (item.kind === "series") {
+        const attrs: Record<string, AttrValue> = {
+          d: `M${short(x)} ${short(swatchY)} H${short(x + KEY_SWATCH_W)}`,
+          class: item.className,
+          fill: "none",
+          "stroke-width": KEY_SWATCH_STROKE,
+          "stroke-linecap": "round",
+        };
+        if (item.dash) attrs["stroke-dasharray"] = item.dash;
+        body.push(el("path", attrs));
+        x += KEY_SWATCH_W;
+      } else if (item.kind === "ramp") {
+        const rampY = short(swatchY - KEY_CHIP_H / 2);
+        item.classes.forEach((className, index) => {
+          body.push(
+            el("rect", {
+              x: short(x + index * KEY_RAMP_CELL_W),
+              y: rampY,
+              width: KEY_RAMP_CELL_W,
+              height: KEY_CHIP_H,
+              class: className,
+            }),
+          );
+        });
         body.push(
           el("rect", {
-            x: short(x + index * KEY_RAMP_CELL_W),
+            x: short(x),
             y: rampY,
-            width: KEY_RAMP_CELL_W,
+            width: item.classes.length * KEY_RAMP_CELL_W,
             height: KEY_CHIP_H,
-            class: className,
+            class: "meteo-gram-key-frame",
+            "stroke-width": 0.7,
           }),
         );
-      });
-      body.push(
-        el("rect", {
-          x: short(x),
-          y: rampY,
-          width: item.classes.length * KEY_RAMP_CELL_W,
-          height: KEY_CHIP_H,
-          class: "meteo-gram-key-frame",
-          "stroke-width": 0.7,
-        }),
-      );
-      x += item.classes.length * KEY_RAMP_CELL_W;
-    } else if (item.kind === "windWindow") {
-      body.push(
-        renderWindWindowMark(x + KEY_CHIP_W / 4, swatchY, true),
-        renderWindWindowMark(x + (3 * KEY_CHIP_W) / 4, swatchY, false),
-      );
-      x += KEY_CHIP_W;
-    } else if (item.kind === "note") {
-      // Text-only: no swatch.
-    } else {
-      const chipX = short(x);
-      const chipY = short(swatchY - KEY_CHIP_H / 2);
-      const chip: Record<string, AttrValue> = {
-        x: chipX,
-        y: chipY,
-        width: KEY_CHIP_W,
-        height: KEY_CHIP_H,
-      };
-      if (item.kind === "hatch") chip["fill"] = `url(#${idPrefix}-cloud-hatch)`;
-      else if (item.kind === "smokeHaze") {
-        chip["class"] = "meteo-gram-smoke-cell";
-        chip["opacity"] = 0.5;
-      } else if (item.kind === "measuredDimming") {
-        chip["class"] = "meteo-gram-dim-cell";
-        chip["opacity"] = 0.5;
-      } else chip["class"] = "meteo-gram-key-band";
-      body.push(
-        el("rect", chip),
-        el("rect", {
+        x += item.classes.length * KEY_RAMP_CELL_W;
+      } else if (item.kind === "windWindow") {
+        body.push(
+          renderWindWindowMark(x + KEY_CHIP_W / 4, swatchY, true),
+          renderWindWindowMark(x + (3 * KEY_CHIP_W) / 4, swatchY, false),
+        );
+        x += KEY_CHIP_W;
+      } else if (item.kind === "stationObservation") {
+        const cx = x + KEY_CHIP_W / 2;
+        const r = 3.5;
+        body.push(
+          el("path", {
+            d: `M${short(cx)} ${short(swatchY - r)} L${short(cx + r)} ${short(swatchY)} L${short(cx)} ${short(swatchY + r)} L${short(cx - r)} ${short(swatchY)} Z`,
+            class: "meteo-gram-station-anchor",
+            "stroke-width": 1.2,
+          }),
+        );
+        x += KEY_CHIP_W;
+      } else if (item.kind === "note") {
+        // Text-only: no swatch.
+      } else {
+        const chipX = short(x);
+        const chipY = short(swatchY - KEY_CHIP_H / 2);
+        const chip: Record<string, AttrValue> = {
           x: chipX,
           y: chipY,
           width: KEY_CHIP_W,
           height: KEY_CHIP_H,
-          class: "meteo-gram-key-frame",
-          "stroke-width": 0.7,
-        }),
+        };
+        if (item.kind === "hatch") chip["fill"] = `url(#${idPrefix}-cloud-hatch)`;
+        else if (item.kind === "smokeHaze") {
+          chip["class"] = "meteo-gram-smoke-cell";
+          chip["opacity"] = 0.5;
+        } else if (item.kind === "measuredDimming") {
+          chip["class"] = "meteo-gram-dim-cell";
+          chip["opacity"] = 0.5;
+        } else chip["class"] = "meteo-gram-key-band";
+        body.push(
+          el("rect", chip),
+          el("rect", {
+            x: chipX,
+            y: chipY,
+            width: KEY_CHIP_W,
+            height: KEY_CHIP_H,
+            class: "meteo-gram-key-frame",
+            "stroke-width": 0.7,
+          }),
+        );
+        x += KEY_CHIP_W;
+      }
+      x += KEY_LABEL_GAP;
+      body.push(
+        text({ x: short(x), y: short(swatchY + 3.5), class: "meteo-gram-key-label" }, item.label),
       );
-      x += KEY_CHIP_W;
+      x += Math.ceil(item.label.length * KEY_LABEL_CHAR_PX) + KEY_ENTRY_GAP;
     }
-    x += KEY_LABEL_GAP;
-    body.push(
-      text({ x: short(x), y: short(swatchY + 3.5), class: "meteo-gram-key-label" }, item.label),
-    );
-    x += Math.ceil(item.label.length * KEY_LABEL_CHAR_PX) + KEY_ENTRY_GAP;
-  }
+  });
 
   if (spec.stability) {
     const barX = KEY_PAD + titleWidth;

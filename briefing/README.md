@@ -1,10 +1,11 @@
 # `@azohra/meteo.briefing`
 
 Read the forecasts the meteo engine publishes. This package validates
-each published document, derives and analyzes its values, compares models
-and successive runs, and draws the result as a Meteogram, a sounding, or a
-compare board. It runs in Node, workers, and browsers; only `/history`
-needs Node.
+each published document, derives and analyzes its values, compares models,
+sites, and successive runs, scores forecasts against live station observations,
+draws Meteograms, soundings, polar hodographs, and compare boards, and ships
+ready-to-mount React and custom-element display bindings. It runs in Node 22+,
+workers, and browsers; only `/history` needs Node (`node:zlib`).
 
 ```sh
 pnpm add @azohra/meteo.briefing
@@ -14,16 +15,21 @@ pnpm add @azohra/meteo.briefing
 
 | Entry point | What it is |
 |---|---|
-| `@azohra/meteo.briefing` | The package root. It re-exports the contract: document types, Zod schemas, and parse guards that never throw, for every published document kind. |
-| `@azohra/meteo.briefing/contract` | The contract itself: `SiteForecast`, the smoke and observation documents, manifests, catalogues, the runs index, and their parsers. |
-| `@azohra/meteo.briefing/derive` | Pure meteorological derivations of published values: lapse rates, the virtual-temperature parcel ascent and its thermal index, shear, usable-lift top at a chosen sink rate, moisture, smoke transmittance, projection, alignment, and local-day helpers. |
-| `@azohra/meteo.briefing/analyze` | `analyzeForecast`: typed findings over one forecast (thermal window, cap timing, wind exceedance, smoke impact, and the rest of a closed vocabulary), plus the public `AnalysisFrame` for your own extensions. |
-| `@azohra/meteo.briefing/compare` | `compareForecasts` and `compareAnalyses`: cross-model agreement, spread, and divergence findings for one site. |
-| `@azohra/meteo.briefing/transport` | Consistent loading of published documents: run-stamp guards, retries, and misses told apart from failures. |
-| `@azohra/meteo.briefing/history` | The append-only archive reader and `compareRuns` convergence. This is the one Node-only subpath (`node:zlib`). |
-| `@azohra/meteo.briefing/meteogram` | The Meteogram: a renderer-independent scene graph (layout, hit-testing, key spec) and a deterministic SVG serializer with its token defaults. |
-| `@azohra/meteo.briefing/sounding` | The sounding: one forecast hour as a vertical profile of temperature, dew point, a lifted parcel, and wind, as a renderer-independent scene graph and an SVG serializer. |
-| `@azohra/meteo.briefing/compare-board` | The compare board: one local day for every member of a comparison, on one shared clock, as a renderer-agnostic scene plus a minimal SVG serializer. |
+| `@azohra/meteo.briefing` | Curated, tree-shakeable, browser-safe root barrel: contracts (`parse*` and `safeParse*`), configurable `DisplayUnits` helpers, pure derivations, `analyzeForecast`, `compareForecasts`, `compareSites`, `compareRuns`, verification scorecards (`scoreForecastAgainstObservations`, `rankModelScorecards`), `ObservedStationSeries`, and HTTP transport loaders. |
+| `@azohra/meteo.briefing/contract` | Document contracts (`SiteForecast`, smoke, observation, manifests, catalogues, site context, runs index), Zod schemas, and both `parse*` (nullable) and `safeParse*` (structured `ParseIssue[]`) guards. |
+| `@azohra/meteo.briefing/derive` | Pure meteorological and soaring derivations: lapse rates, virtual-temperature parcel ascent and thermal index, shear, usable-lift top at a chosen sink rate, mountain-wave Scorer profile, moisture, smoke transmittance, projection, alignment, and local-day helpers. |
+| `@azohra/meteo.briefing/analyze` | `analyzeForecast`: typed per-profile findings (thermal window, launch-arc alignment and lee-rotor checks, ridge-soaring windows, lift ceiling, cap timing, wind exceedance, smoke impact, shear, and caveats), plus the public `AnalysisFrame` for extensions. |
+| `@azohra/meteo.briefing/compare` | `compareForecasts` and `compareAnalyses` (cross-model), `compareSites` (multi-site day overview), `compareRuns` (run convergence), `scoreForecastAgainstObservations` and `rankModelScorecards` (forecast-vs-observation verification), and `ObservedStationSeries`. |
+| `@azohra/meteo.briefing/transport` | Consistent loading of published documents (`loadForecast`, `loadSmoke`, `loadObservation`, `loadSiteSet`, `loadRuns`, `loadModels`, `loadSites`, `loadSiteContext`): run-stamp guards, retries, and discriminated misses. |
+| `@azohra/meteo.briefing/history` | Append-only monthly gzip archive reader and `compareRuns` convergence. This is the one Node-only subpath (`node:zlib`). |
+| `@azohra/meteo.briefing/meteogram` | The Meteogram: renderer-independent scene graph (configurable `DisplayUnits`, live `stationObservations` overlay, Fritsch-Carlson monotone splines, hit-testing, key spec) and deterministic SVG serializer. |
+| `@azohra/meteo.briefing/sounding` | The sounding: single-hour vertical profile with dry/moist adiabats, parcel buoyancy shading, trigger temperature, LCL, wind-barb ladder, configurable units, hit-testing, and SVG serializer. |
+| `@azohra/meteo.briefing/hodograph` | The polar hodograph: level wind spiral, altitude colour scale, climb-band shear vector, hit-testing, configurable units, and SVG serializer. |
+| `@azohra/meteo.briefing/compare-board` | The compare board: one local day across models on a shared clock, interactive row hit-testing, configurable units, and SVG serializer. |
+| `@azohra/meteo.briefing/client` | Framework-free live polling store (`createBriefingStore`) and pure Meteogram selection state reducer. |
+| `@azohra/meteo.briefing/react` | React components and hooks (`BriefingProvider`, `useBriefing`, `ForecastDeck`, `Meteogram`, `Sounding`, `Hodograph`, `CompareBoard`, `SiteOverviewBoard`). |
+| `@azohra/meteo.briefing/elements` | Matching light-DOM custom elements (`<meteo-briefing>`, `<meteo-forecast-deck>`, `<meteo-meteogram>`, `<meteo-sounding>`, `<meteo-hodograph>`, `<meteo-compare-board>`, `<meteo-site-overview>`). Import `/elements/register` to define all elements. |
+| `@azohra/meteo.briefing/styles.css` | Shared default stylesheet (`@layer meteo-briefing`) aligned with `--meteo-*` tokens from `@azohra/meteo.station/styles.css`. |
 
 The documents come from the forecast engine,
 [`@azohra/meteo.forecast`](../forecast/).

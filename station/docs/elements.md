@@ -47,11 +47,9 @@ descendant tags:
 - `src` is the handler's mount base; polling, optional `/current` folding
   (when `station` is set), and clock rules follow
   [Client data](/docs/station/client-data/). `poll-seconds` and
-  `current-poll-seconds` override cadence, `paused` halts polling while
-  keeping the held document, and `refresh()` fetches immediately. There is no
-  `live` attribute; subscribe to `/live` with
-  [`createStationLiveStore`](/docs/station/client-data/#the-live-store) or
-  React's `useStationLive`.
+  `current-poll-seconds` override cadence, `live` subscribes to `${src}/live`
+  for live-capable stations when `station` is set, `paused` halts polling while
+  keeping the held document, and `refresh()` fetches immediately.
 - Without `src`, set the `feed` and `receivedAtMs` properties directly.
 - `unit`, `locale`, and `thresholds` work as attributes; `strings`,
   `formatTime`, `thresholds`, and `fetchInit` work as JS properties.
@@ -81,10 +79,8 @@ Invalid JSON logs a warning and counts as omitted.
 Tags follow the same capability gating, calm rules, and absence behaviour as
 their React twins ([Components](/docs/station/react/#components),
 [Primitives](/docs/station/react/#primitives), and
-[What your hardware shows](/docs/station/what-your-hardware-shows/)). Two
-React components have no tag: `Readout` (internal to charts) and
-`WindSampleStrip` (live samples reach custom elements via
-[`createStationLiveStore`](/docs/station/client-data/#the-live-store)).
+[What your hardware shows](/docs/station/what-your-hardware-shows/)). Only
+`Readout` (internal to charts) has no standalone tag.
 
 | Tag | React twin | Tag-specific attributes and properties |
 |---|---|---|
@@ -92,6 +88,7 @@ React components have no tag: `Readout` (internal to charts) and
 | `<meteo-station-card-header>` `-instrument` `-chart` `-summary` | `StationCard.Header` et al. | Instrument and chart take `thresholds`/`unit` (chart also `plot-height`); all four take `strings`/`formatTime`. Throws outside `<meteo-station-card>` |
 | `<meteo-current-conditions>` | `CurrentConditions` | `thresholds`, `unit` |
 | `<meteo-wind-history-chart>` | `WindHistoryChart` | `plot-height`, `window-hours`, `compare-offset-days` (`1\|2\|3`), `night-shading`, `thresholds`, `unit` |
+| `<meteo-wind-sample-strip>` | `WindSampleStrip` | `plot-height`, `station-name`, `favorable-directions`, `unit`; `samples` property (or ambient `station.samples` under `<meteo-station-feed live>`) |
 | `<meteo-trend-chart>` | `TrendChart` | `series="temperature\|pressure"` (required) |
 | `<meteo-wind-rose>` | `WindRose` | `sector-count` (default 16), `thresholds`, `favorable-directions` ([below](#favourable-directions)); `points` property |
 | `<meteo-daily-pattern>` | `DailyPattern` | `slot-minutes` (default 180), `utc-offset-minutes` (default 0), `plot-height`, `thresholds`, `unit`, `favorable-directions`; `points` property |

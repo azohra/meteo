@@ -1,6 +1,7 @@
 import type { Station } from "../contract.js";
 import type { FreshnessStatus, SpeedThresholds, SpeedUnit } from "../derive.js";
 import { summaryEntries } from "../format.js";
+import type { FavorableDirection } from "../instruments.js";
 import type { FormatTime, StationStrings } from "../strings.js";
 import { freshnessBadgeNode } from "./glyphs.js";
 import { el, keyed, type SceneNode } from "./node.js";
@@ -11,6 +12,13 @@ export function cardPartThresholds(
   own: SpeedThresholds | null | undefined,
   card: SpeedThresholds | undefined,
 ): SpeedThresholds | null {
+  return (own === undefined ? card : (own ?? undefined)) ?? null;
+}
+
+export function cardPartFavorableDirections(
+  own: FavorableDirection[] | null | undefined,
+  card: FavorableDirection[] | undefined,
+): FavorableDirection[] | null {
   return (own === undefined ? card : (own ?? undefined)) ?? null;
 }
 

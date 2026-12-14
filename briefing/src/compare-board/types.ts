@@ -4,6 +4,7 @@ import type {
   PercentileToken,
   QuietDayFinding,
 } from "../analyze/index.js";
+import type { DisplayUnits } from "../units.js";
 
 /** Options for one board: one local day, one zone. Default span 07:00–21:00 local, movable per call. */
 export interface CompareBoardOptions {
@@ -17,6 +18,8 @@ export interface CompareBoardOptions {
   dayEndHour?: number;
   /** Local hours given tick marks on the axis. Default [8, 12, 16, 20]. */
   tickHours?: ReadonlyArray<number>;
+  /** Optional display unit preferences carried through to serializers (`speed`, `altitude`). Defaults preserve SI (`mps`, `m`). */
+  units?: DisplayUnits;
 }
 
 /** One labelled hour on the shared axis. */
@@ -210,4 +213,6 @@ export interface CompareBoardScene {
   timeZone: string;
   axis: CompareBoardAxis;
   rows: CompareBoardRow[];
+  /** Optional display units supplied on `CompareBoardOptions`; absent means SI (`mps`, `m`). */
+  units?: DisplayUnits;
 }

@@ -49,10 +49,17 @@ export function saturationVaporPressureHpa(temperatureC: number): number {
 /**
  * Water-vapour mixing ratio, kg/kg, from dew point and total pressure:
  * w = ε e / (p − e) with e = e_s(Td) (Wallace & Hobbs 2006, eq. 3.63).
+ * Non-positive or non-finite pressures return 0; when vapour pressure meets
+ * or exceeds total pressure (p <= e), the dry-air denominator clamps to a
+ * positive floor so the result stays finite and monotonic rather than
+ * dividing by zero or turning negative.
  */
 export function mixingRatioKgKg(dewPointC: number, pressureHpa: number): number {
+  if (!Number.isFinite(pressureHpa) || pressureHpa <= 0) return 0;
   const e = saturationVaporPressureHpa(dewPointC);
-  return (EPSILON * e) / (pressureHpa - e);
+  if (!Number.isFinite(e) || e <= 0) return 0;
+  const dryPressureHpa = Math.max(pressureHpa - e, pressureHpa * 1e-6);
+  return (EPSILON * e) / dryPressureHpa;
 }
 
 /** Saturation mixing ratio, kg/kg: the mixing ratio of just-saturated air, w_s = ε e_s(T) / (p − e_s(T)). */

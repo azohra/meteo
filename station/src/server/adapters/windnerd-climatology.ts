@@ -9,6 +9,7 @@ import {
   type ClimatologyYear,
   type StationClimatology,
 } from "../../contract-climatology.js";
+import type { HistoryPoint } from "../../contract.js";
 import { thresholdsToMps } from "../../derive.js";
 import type { SpeedThresholds } from "../../derive.js";
 import type { WindnerdStationConfig } from "../config.js";
@@ -37,10 +38,12 @@ export const CLIMATOLOGY_DEFAULT_SECTOR_COUNT = 16;
 /* Owners can delete records in any year, so a closed year is no more final than
  * the running one. */
 const YEAR_CACHE_TTL_SECONDS = 21_600;
+const YEAR_FETCH_CONCURRENCY = 4;
 
 export type WindnerdClimatologyOptions = {
   /** The consumer's speed-band bounds — a judgment parameter with no
-   * default; it shapes every bandCounts stack and joins the cache key. */
+   * default; it shapes every bandCounts stack during folding (the raw
+   * yearly records cache is threshold-independent). */
   thresholds: SpeedThresholds;
   /** Calendar years to reach back, the current one included. */
   years?: number;
@@ -54,8 +57,9 @@ export type WindnerdClimatologyOptions = {
 };
 
 /** Builds the climatology cube from the vendor's yearly archive: one
- * records request per calendar year (cached 6 hours), folded into (month, slot, sector) sums in the
- * station's STANDARD time. Any refused year fails the whole document —
+ * records request per station-standard-time calendar year (cached 6 hours,
+ * fetched with bounded concurrency), folded into (month, slot, sector) sums in
+ * the station's STANDARD time. Any refused year fails the whole document —
  * a silently missing year would read as an outage. */
 export async function loadWindnerdClimatology(
   config: WindnerdStationConfig,
@@ -84,34 +88,51 @@ export async function loadWindnerdClimatology(
     utcOffsetMinutes,
   });
   const now = environment.now();
-  const currentYear = now.getUTCFullYear();
+  const offsetMs = utcOffsetMinutes * 60_000;
+  /* Year boundaries follow the station's standard clock so each slice matches
+   * the local-standard-time year bucketed by foldClimatologyPoints. */
+  const currentYear = new Date(now.getTime() + offsetMs).getUTCFullYear();
+  const yearList = Array.from(
+    { length: yearsBack },
+    (_, index) => currentYear - (yearsBack - 1) + index,
+  );
+
+  const slices = await mapWithConcurrency(
+    yearList,
+    YEAR_FETCH_CONCURRENCY,
+    async (year): Promise<{ year: number; from: number; to: number; points: HistoryPoint[] }> => {
+      const from = Date.UTC(year, 0, 1) - offsetMs;
+      const yearEnd = Date.UTC(year + 1, 0, 1) - offsetMs;
+      const to = Math.min(yearEnd, now.getTime());
+      const url = new URL(options.recordsUrl ?? WINDNERD_RECORDS_URL);
+      url.searchParams.set("location_id", String(config.locationId));
+      url.searchParams.set("from", new Date(from).toISOString());
+      url.searchParams.set("to", new Date(yearEnd).toISOString());
+      url.searchParams.set("period", String(CLIMATOLOGY_RECORD_PERIOD_MINUTES));
+      const records = parseWindnerdRecords(
+        await fetchUpstreamText(environment, {
+          url,
+          cacheKey: `windnerd/climo/${config.locationId}/${year}/${utcOffsetMinutes}/${CLIMATOLOGY_RECORD_PERIOD_MINUTES}`,
+          cacheTtlSeconds: YEAR_CACHE_TTL_SECONDS,
+          subject: `WindNerd location ${config.locationId} climatology ${year}`,
+        }),
+        config.locationId,
+        config.hasPressure,
+      );
+      return { year, from, to, points: windnerdHistoryPoints(records, config) };
+    },
+  );
+
   const years: ClimatologyYear[] = [];
-  for (let year = currentYear - (yearsBack - 1); year <= currentYear; year += 1) {
-    const from = Date.UTC(year, 0, 1);
-    const to = Math.min(Date.UTC(year + 1, 0, 1), now.getTime());
-    const url = new URL(options.recordsUrl ?? WINDNERD_RECORDS_URL);
-    url.searchParams.set("location_id", String(config.locationId));
-    url.searchParams.set("from", new Date(from).toISOString());
-    url.searchParams.set("to", new Date(Date.UTC(year + 1, 0, 1)).toISOString());
-    url.searchParams.set("period", String(CLIMATOLOGY_RECORD_PERIOD_MINUTES));
-    const records = parseWindnerdRecords(
-      await fetchUpstreamText(environment, {
-        url,
-        cacheKey: `windnerd/climo/${config.locationId}/${year}/${CLIMATOLOGY_RECORD_PERIOD_MINUTES}`,
-        cacheTtlSeconds: YEAR_CACHE_TTL_SECONDS,
-        subject: `WindNerd location ${config.locationId} climatology ${year}`,
-      }),
-      config.locationId,
-      config.hasPressure,
-    );
-    const points = windnerdHistoryPoints(records, config);
-    foldClimatologyPoints(accumulator, points);
+  for (const slice of slices) {
+    foldClimatologyPoints(accumulator, slice.points);
+    const elapsedMs = Math.max(0, slice.to - slice.from);
     years.push({
-      year,
-      sampleCount: points.length,
-      expectedCount: Math.floor((to - from) / (CLIMATOLOGY_RECORD_PERIOD_MINUTES * 60_000)),
+      year: slice.year,
+      sampleCount: slice.points.length,
+      expectedCount: Math.floor(elapsedMs / (CLIMATOLOGY_RECORD_PERIOD_MINUTES * 60_000)),
       coveredSlotCount: 0 /* filled from the fold below */,
-      expectedSlotCount: Math.floor((to - from) / (slotMinutes * 60_000)),
+      expectedSlotCount: Math.floor(elapsedMs / (slotMinutes * 60_000)),
     });
   }
   const coveredByYear = coveredSlotCountByYear(accumulator);
@@ -135,6 +156,25 @@ export async function loadWindnerdClimatology(
     years,
     cells: accumulatedCells(accumulator),
   };
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = Array.from<R>({ length: items.length });
+  let nextIndex = 0;
+  const workerCount = Math.min(limit, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const current = nextIndex;
+      nextIndex += 1;
+      results[current] = await mapper(items[current] as T, current);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 /* The station's standard offset, from the cached location block. Unknown

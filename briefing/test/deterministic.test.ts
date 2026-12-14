@@ -5,7 +5,7 @@ import {
   type DeterministicSiteForecast,
   type SiteForecast,
 } from "../src/contract.js";
-import { deterministicProfile, ensembleProfile } from "./fixtures.js";
+import { deterministicProfile, ensembleProfile, ensembleValue } from "./fixtures.js";
 
 describe("isDeterministicProfile", () => {
   it("accepts a deterministic document", () => {
@@ -43,5 +43,19 @@ describe("isDeterministicProfile", () => {
       const widened: SiteForecast = profile satisfies DeterministicSiteForecast;
       expect(widened.model).toBe("hrdps-continental");
     }
+  });
+
+  it("rejects an undeclared ensemble value embedded in surface, derived, or levels", () => {
+    const badSurface = deterministicProfile();
+    badSurface.hours[0].surface.temperatureC = ensembleValue({ p50: 25 });
+    expect(isDeterministicProfile(badSurface)).toBe(false);
+
+    const badDerived = deterministicProfile();
+    badDerived.hours[0].derived.thermalVelocityMps = ensembleValue({ p50: 1.5 });
+    expect(isDeterministicProfile(badDerived)).toBe(false);
+
+    const badLevel = deterministicProfile();
+    badLevel.hours[0].levels[0].windSpeedMps = ensembleValue({ p50: 5 });
+    expect(isDeterministicProfile(badLevel)).toBe(false);
   });
 });

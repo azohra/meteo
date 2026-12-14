@@ -134,15 +134,12 @@
     },
     {
       "id": "cap-stays-below-launch",
-      "description": "Even at peak heating the boundary-layer top remains below launch.",
+      "description": "Even at peak heating the warm cap prevents a convective boundary layer from forming.",
       "actual": {
         "field": "derived.boundaryLayerTopM",
         "hour": 4
       },
-      "operator": "less-than",
-      "expected": {
-        "field": "launch.elevationM"
-      }
+      "operator": "absent"
     }
   ]
 }

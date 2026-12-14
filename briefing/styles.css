@@ -1,0 +1,436 @@
+/* Default skin for @azohra/meteo.briefing interactive views.
+ *
+ * Token convention (aligned with @azohra/meteo.station/styles.css):
+ * - `--meteo-*` is the SHARED platform skin — surfaces, ink, muted text,
+ *   borders, grid lines, accent, cursor, typography, radius, shadow, and
+ *   semantic status/band colours. Overriding `--meteo-*` on `.meteo-root`
+ *   restyles both `station` and `briefing` in one place.
+ * - `--meteo-gram-*`, `--meteo-sounding-*`, `--meteo-hodo-*`, and
+ *   `--meteo-board-*` fall through to `--meteo-*` for chrome while keeping
+ *   per-chart override hooks for fine-grained customization.
+ *
+ * Everything lives inside `@layer meteo-briefing` so unlayered consumer rules
+ * always outrank it without specificity fights. */
+
+@layer meteo-briefing {
+
+:where(.meteo-root) {
+  color-scheme: light dark;
+  --meteo-surface: light-dark(#ffffff, #10161d);
+  --meteo-surface-raised: light-dark(#f4f6f9, #212d3a);
+  --meteo-ink: light-dark(#17232e, #e7edf3);
+  --meteo-muted: light-dark(#62717f, #95a4b3);
+  --meteo-border: light-dark(#dbe2e9, #2b3844);
+  --meteo-grid: light-dark(#e5eaef, #28333e);
+  --meteo-accent: light-dark(#0f7490, #45c3e0);
+  --meteo-cursor: light-dark(#d97706, #f5a623);
+  --meteo-freshness-live: light-dark(#12813d, #34d399);
+  --meteo-freshness-aging: light-dark(#b45309, #fbbf24);
+  --meteo-freshness-stale: light-dark(#bb1d1d, #f87171);
+  --meteo-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --meteo-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --meteo-radius: 12px;
+  --meteo-shadow:
+    0 1px 2px light-dark(rgb(23 35 46 / 0.06), rgb(0 0 0 / 0.35)),
+    0 8px 24px light-dark(rgb(23 35 46 / 0.05), rgb(0 0 0 / 0.3));
+
+  /* Chart chrome bridges: follow the shared skin in both light and dark modes. */
+  --meteo-gram-halo-barb: light-dark(#355963, #0d1114);
+}
+
+:where(.meteo-root[data-theme="light"]) {
+  color-scheme: light;
+}
+
+:where(.meteo-root[data-theme="dark"]) {
+  color-scheme: dark;
+}
+
+/* ---------- shared base ---------- */
+
+.meteo-briefing-deck,
+.meteo-briefing-card,
+.meteo-briefing-meteogram,
+.meteo-briefing-sounding,
+.meteo-briefing-hodograph,
+.meteo-briefing-compare-board,
+.meteo-briefing-overview {
+  font-family: var(--meteo-font, ui-sans-serif, system-ui, sans-serif);
+  color: var(--meteo-ink, #17232e);
+  box-sizing: border-box;
+}
+
+.meteo-briefing-deck *,
+.meteo-briefing-card *,
+.meteo-briefing-meteogram *,
+.meteo-briefing-sounding *,
+.meteo-briefing-hodograph *,
+.meteo-briefing-compare-board *,
+.meteo-briefing-overview * {
+  box-sizing: border-box;
+}
+
+.meteo-briefing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem;
+  background: var(--meteo-surface, #ffffff);
+  border: 1px solid var(--meteo-border, #dbe2e9);
+  border-radius: var(--meteo-radius, 12px);
+  box-shadow: var(
+    --meteo-shadow,
+    0 1px 2px rgb(23 35 46 / 0.06),
+    0 8px 24px rgb(23 35 46 / 0.05)
+  );
+}
+
+.meteo-briefing-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+}
+
+.meteo-briefing-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.9rem;
+}
+
+.meteo-briefing-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--meteo-ink, #17232e);
+}
+
+.meteo-briefing-subtitle {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--meteo-muted, #62717f);
+  font-variant-numeric: tabular-nums;
+}
+
+.meteo-briefing-microlabel {
+  font-size: 0.68rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--meteo-muted, #62717f);
+}
+
+/* ---------- toolbars & controls ---------- */
+
+.meteo-briefing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+}
+
+.meteo-briefing-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.meteo-briefing-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 30px;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--meteo-border, #dbe2e9);
+  background: var(--meteo-surface-raised, #f4f6f9);
+  color: var(--meteo-ink, #17232e);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.meteo-briefing-pill:hover {
+  border-color: var(--meteo-accent, #0f7490);
+}
+
+.meteo-briefing-pill:focus-visible,
+.meteo-briefing-stage:focus-visible,
+.meteo-briefing-select:focus-visible,
+.meteo-briefing-sort-btn:focus-visible,
+.meteo-briefing-row-btn:focus-visible {
+  outline: 2px solid var(--meteo-accent, #0f7490);
+  outline-offset: 2px;
+}
+
+.meteo-briefing-pill[aria-pressed="true"],
+.meteo-briefing-pill[aria-selected="true"] {
+  background: var(--meteo-accent, #0f7490);
+  border-color: var(--meteo-accent, #0f7490);
+  color: light-dark(#ffffff, #0d1319);
+}
+
+.meteo-briefing-select {
+  min-height: 30px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid var(--meteo-border, #dbe2e9);
+  background: var(--meteo-surface-raised, #f4f6f9);
+  color: var(--meteo-ink, #17232e);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* ---------- agreement banner ---------- */
+
+.meteo-briefing-agreement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--meteo-surface-raised, #f4f6f9);
+  border: 1px solid var(--meteo-border, #dbe2e9);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.meteo-briefing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: var(--meteo-muted, #62717f);
+}
+
+.meteo-briefing-badge[data-tone="good"] {
+  color: var(--meteo-freshness-live, #12813d);
+}
+
+.meteo-briefing-badge[data-tone="warn"] {
+  color: var(--meteo-freshness-aging, #b45309);
+}
+
+.meteo-briefing-badge[data-tone="alert"] {
+  color: var(--meteo-freshness-stale, #bb1d1d);
+}
+
+.meteo-briefing-badge[data-tone="accent"] {
+  color: var(--meteo-accent, #0f7490);
+}
+
+/* ---------- live readout inspector bar ---------- */
+
+.meteo-briefing-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  min-height: 1.65rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 8px;
+  background: var(--meteo-surface-raised, #f4f6f9);
+  font-size: 0.8rem;
+  color: var(--meteo-muted, #62717f);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.meteo-briefing-readout strong {
+  color: var(--meteo-ink, #17232e);
+  font-weight: 700;
+}
+
+.meteo-briefing-readout-pin {
+  color: var(--meteo-cursor, #d97706);
+  font-weight: 700;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.meteo-briefing-readout-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28rem;
+}
+
+.meteo-briefing-readout-label {
+  font-size: 0.72rem;
+  color: var(--meteo-muted, #62717f);
+}
+
+.meteo-briefing-readout-value {
+  font-family: var(--meteo-font-mono, ui-monospace, monospace);
+  font-weight: 600;
+  color: var(--meteo-ink, #17232e);
+}
+
+/* ---------- interactive SVG stages ---------- */
+
+.meteo-briefing-stage {
+  position: relative;
+  width: 100%;
+  border-radius: 8px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.meteo-briefing-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ---------- companion Sounding + Hodograph grid ---------- */
+
+.meteo-briefing-companions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 780px) {
+  .meteo-briefing-companions {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
+/* ---------- compare board ---------- */
+
+.meteo-briefing-compare-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.meteo-briefing-compare-scroll svg {
+  display: block;
+  min-width: 760px;
+  width: 100%;
+  height: auto;
+}
+
+.meteo-briefing-compare-row {
+  cursor: pointer;
+}
+
+.meteo-briefing-compare-row:hover .meteo-board-lane {
+  stroke: var(--meteo-accent, #0f7490);
+}
+
+/* ---------- multi-site overview table ---------- */
+
+.meteo-briefing-overview-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.meteo-briefing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.meteo-briefing-table th {
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--meteo-border, #dbe2e9);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--meteo-muted, #62717f);
+  white-space: nowrap;
+}
+
+.meteo-briefing-table td {
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid var(--meteo-grid, #e5eaef);
+  vertical-align: middle;
+}
+
+.meteo-briefing-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.meteo-briefing-table tbody tr[data-clickable="true"] {
+  cursor: pointer;
+}
+
+.meteo-briefing-table tbody tr[data-clickable="true"]:hover {
+  background: var(--meteo-surface-raised, #f4f6f9);
+}
+
+.meteo-briefing-table tbody tr[data-selected="true"] {
+  background: color-mix(in srgb, var(--meteo-accent, #0f7490) 10%, transparent);
+}
+
+.meteo-briefing-sort-btn {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.meteo-briefing-row-btn {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--meteo-ink, #17232e);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meteo-briefing-row-btn:hover {
+  color: var(--meteo-accent, #0f7490);
+}
+
+.meteo-briefing-mono {
+  font-family: var(--meteo-font-mono, ui-monospace, monospace);
+}
+
+/* ---------- empty / loading states ---------- */
+
+.meteo-briefing-empty {
+  padding: 0.85rem 1rem;
+  font-size: 0.85rem;
+  font-style: italic;
+  color: var(--meteo-muted, #62717f);
+  background: var(--meteo-surface-raised, #f4f6f9);
+  border: 1px dashed var(--meteo-border, #dbe2e9);
+  border-radius: var(--meteo-radius, 12px);
+}
+
+}

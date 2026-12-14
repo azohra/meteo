@@ -5,7 +5,7 @@ description: "What each field means for each model, and what it means when a mod
 
 import CapabilityMatrix from "../../site/src/components/docs/CapabilityMatrix.astro";
 
-Eleven models publish through one contract, but their fields differ in
+Nine models publish through one contract, but their fields differ in
 definition, cadence, and availability. The model catalogue
 ([`models.json`](https://github.com/azohra/meteo/blob/main/forecast/models.json))
 declares what each model publishes and what each token means so renderers keep
@@ -106,7 +106,7 @@ Three levels of cloud data exist across the catalogue:
 
 - `cloudProfile: true` (GFS only): per-pressure-level cloud fraction from the
   model itself.
-- `cloudLayers: true` (HRRR, RRFS, GFS, NAM): low, middle, and high layer
+- `cloudLayers: true` (HRRR, RRFS, GFS): low, middle, and high layer
   fractions, rendered in the layered cloud strip.
 - Both `false` (all ECCC models): total column cloud percentage only, so the
   layered strip is omitted.

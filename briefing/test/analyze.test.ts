@@ -1307,9 +1307,9 @@ describe("windSummary.duringWindow", () => {
       "windSummary",
     ).find((finding) => finding.day === "2026-08-08")!;
     expect(saturday.maxGust?.gustMps).toBe(3.9);
-    expect(saturday.duringWindow?.windowHours).toHaveLength(7);
-    expect(saturday.duringWindow?.windowHours[0]).toBe("2026-08-08T19:00:00Z");
-    expect(saturday.duringWindow?.windowHours[6]).toBe("2026-08-09T01:00:00Z");
+    expect(saturday.duringWindow?.evidence.hours).toHaveLength(7);
+    expect(saturday.duringWindow?.evidence.hours[0]).toBe("2026-08-08T19:00:00Z");
+    expect(saturday.duringWindow?.evidence.hours[6]).toBe("2026-08-09T01:00:00Z");
     expect(saturday.duringWindow?.maxGust).toEqual({
       gustMps: 3.9,
       meanWindMps: 2.72,
@@ -1321,7 +1321,6 @@ describe("windSummary.duringWindow", () => {
       heightM: 2581.5,
       at: { validAt: "2026-08-08T23:00:00Z", local: "2026-08-08T16:00" },
     });
-    expect(saturday.duringWindow?.evidence.hours).toEqual(saturday.duringWindow?.windowHours);
     expect(saturday.duringWindow?.evidence.windGustMps).toEqual([
       2.33, 2.15, 2.59, 3.23, 3.9, 3.74, 3.46,
     ]);
@@ -1343,7 +1342,7 @@ describe("windSummary.duringWindow", () => {
     ).find((finding) => finding.day === "2026-08-09")!;
     expect(sunday.maxGust?.gustMps).toBe(7.23);
     expect(sunday.maxGust?.at.local).toBe("2026-08-09T02:00");
-    expect(sunday.duringWindow?.windowHours).toEqual(["2026-08-09T18:00:00Z"]);
+    expect(sunday.duringWindow?.evidence.hours).toEqual(["2026-08-09T18:00:00Z"]);
     expect(sunday.duringWindow?.maxGust?.gustMps).toBe(3.05);
     expect(sunday.duringWindow?.maxGust?.at.local).toBe("2026-08-09T11:00");
     expect(sunday.duringWindow?.evidence.windGustMps).toEqual([3.05]);
@@ -1369,7 +1368,7 @@ describe("windSummary.duringWindow", () => {
       analyzeForecast(reps(), ERIE).findings,
       "windSummary",
     ).find((finding) => finding.day === "2026-08-08")!;
-    expect(saturday.duringWindow?.windowHours).toEqual(["2026-08-08T21:00:00Z"]);
+    expect(saturday.duringWindow?.evidence.hours).toEqual(["2026-08-08T21:00:00Z"]);
     expect(saturday.duringWindow?.maxGust).toBeUndefined();
     expect(saturday.duringWindow?.evidence.windGustMps).toEqual([null]);
     expect(saturday.duringWindow?.evidence.bandMaxWindMps).toEqual([1.78]);
@@ -1922,5 +1921,86 @@ describe("the extension door (the public frame)", () => {
     );
     expect(statement.deterministic).toBe(false);
     expect(statement.stepHours).toBe(3);
+  });
+});
+
+describe("direction rounding and unified climb-band padding", () => {
+  it("never emits 360° when rounding near-north wind directions", () => {
+    const profile = hrrr();
+    // Force every hour's wind direction to 359.7° — Math.round alone would emit 360.
+    for (const hour of profile.hours) {
+      hour.surface.windDirectionDeg = 359.7;
+      for (const level of hour.levels) {
+        level.windDirectionDeg = 359.7;
+      }
+    }
+    const analysis = analyzeForecast(profile, {
+      ...ERIE,
+      launchWindows: [{ fromDeg: 330, toDeg: 30 }],
+    });
+    const dirs = ofKind<WindDirectionFinding>(analysis.findings, "windDirection");
+    expect(dirs.length).toBeGreaterThan(0);
+    for (const d of dirs) {
+      expect(d.surfaceVectorMean.directionDeg).toBe(0);
+      expect(d.surface.start.directionDeg).toBe(0);
+      expect(d.surface.peakLift.directionDeg).toBe(0);
+      expect(d.surface.end.directionDeg).toBe(0);
+      if (d.bandVectorMean?.directionDeg != null) {
+        expect(d.bandVectorMean.directionDeg).toBe(0);
+      }
+    }
+    const summaries = ofKind<WindSummaryFinding>(analysis.findings, "windSummary");
+    for (const s of summaries) {
+      if (s.maxWindInBand?.directionDeg != null) {
+        expect(s.maxWindInBand.directionDeg).toBe(0);
+      }
+    }
+  });
+
+  it("applies the same climb-band margin padding in windDirection and bandShear as in windSummary", () => {
+    // Place one level 37 m below launch and one 40 m above usableLiftTop (both
+    // inside the 75 m climb-band margin) so we verify windDirection & bandShear
+    // include levels inside [launch - bandMarginM, usableLiftTop + bandMarginM].
+    const profile = hrrr();
+    const day0Hours = profile.hours.slice(0, 6);
+    const trimmed = {
+      ...profile,
+      hours: day0Hours.map((hour, index) => ({
+        ...hour,
+        derived: {
+          ...hour.derived,
+          usableLiftTopM: 2200,
+          boundaryLayerTopM: 2200,
+          thermalVelocityMps: 1.8,
+        },
+        levels: [
+          {
+            pressureHpa: 875,
+            heightM: 1210, // 37 m below Erie launch (1247 m) — inside 75 m margin
+            temperatureC: 20,
+            dewPointC: 5,
+            windSpeedMps: 2,
+            windDirectionDeg: 180,
+          },
+          {
+            pressureHpa: 775,
+            heightM: 2240, // 40 m above usableLiftTop (2200 m) — inside 75 m margin
+            temperatureC: 10,
+            dewPointC: -5,
+            windSpeedMps: 10, // 8 m/s shear across ~1030 m -> ~7.8 m/s per km
+            windDirectionDeg: 180,
+          },
+        ],
+        validAt: `2026-08-08T${String(19 + index).padStart(2, "0")}:00:00Z`,
+      })),
+    };
+    const analysis = analyzeForecast(trimmed, ERIE);
+    const windDir = ofKind<WindDirectionFinding>(analysis.findings, "windDirection");
+    expect(windDir.length).toBeGreaterThan(0);
+    expect(windDir[0]!.bandVectorMean?.directionDeg).toBe(180);
+
+    const shear = ofKind<BandShearFinding>(analysis.findings, "bandShear");
+    expect(shear.length).toBeGreaterThan(0);
+    expect(shear[0]!.maxShear.ratePerKm).toBeGreaterThan(6);
   });
 });

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 /* Shared plumbing for the scenario suites: the repository root, raw JSON
    reads, and a disposable copy of the committed scenarios/ tree. */
 
-export const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+export const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 export type Doc = Record<string, any>;
 

@@ -1,11 +1,13 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { parseManifestJson } from "@azohra/meteo.briefing/contract";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseManifestJson, RUNS_INDEX_SCHEMA_VERSION } from "@azohra/meteo.briefing/contract";
 import { documentPaths } from "@azohra/meteo.briefing/transport";
+import { runConcurrent } from "./builders/common.js";
 import { cataloguedModelSlugs, packagedModelsPath } from "./catalogue.js";
 import { PublisherConfigurationError } from "./config.js";
 import {
   fetchPublished,
+  fetchPublishedS3WithEtag,
   prefetchedManifestReader,
   publishedManifest,
   RETRYABLE_S3_CODES,
@@ -16,13 +18,21 @@ import {
   type DatasetOptions,
 } from "./dataset.js";
 import { transportBackoff } from "./providers/transport.js";
-import { writeRunsIndex } from "./publish.js";
+import { runsIndex, writeJson } from "./publish.js";
 
-/* Upload order: history archives, then site profiles, then the manifest
-   (the publication's commit point; nothing it references may appear after
-   it), then runs.json last, regenerated from the published manifests so
-   concurrent lanes converge on whoever writes it last. Every key comes
-   from the reader contract's documentPaths; this module spells no path. */
+/* Upload order: history archives and site profiles upload concurrently
+   (bounded by UPLOAD_CONCURRENCY), then the manifest uploads strictly
+   after every referenced object has landed (the publication's commit
+   point), then runs.json advances last via an ETag-guarded If-Match
+   read-merge-write so overlapping provider lanes never clobber one
+   another. Every key comes from the reader contract's documentPaths;
+   this module spells no path. */
+
+/** Maximum concurrent S3 object PUTs for non-manifest data objects. */
+export const UPLOAD_CONCURRENCY = 6;
+const RUNS_CAS_MAX_RETRIES = 3;
+
+class PreconditionFailedError extends Error {}
 
 /* Cache lifetimes are operator-chosen to match a deployment's tick and
    CDN. A closed month archive never changes again, so closedMonths may
@@ -190,9 +200,15 @@ export async function publishModel(
   if (options.dryRun) {
     return { verdict: "would-publish", objects: plan.length + 1 };
   }
-  for (const upload of plan) {
-    await putObject(upload.key, readFileSync(upload.path), upload, options);
-  }
+  const dataUploads = plan.slice(0, -1);
+  const manifestUpload = plan[plan.length - 1]!;
+  await runConcurrent(
+    dataUploads.map(
+      (upload) => () => putObject(upload.key, readFileSync(upload.path), upload, options),
+    ),
+    UPLOAD_CONCURRENCY,
+  );
+  await putObject(manifestUpload.key, readFileSync(manifestUpload.path), manifestUpload, options);
 
   // Read-back canary: the publication must parse with the reader's guard the
   // moment it lands, so a writer/reader break surfaces here — in the
@@ -207,16 +223,109 @@ export async function publishModel(
     );
   }
 
-  const runsPath = join(dataRoot, "runs.json");
-  const reader = await prefetchedManifestReader(cataloguedModelSlugs(), options);
-  writeRunsIndex(reader, runsPath);
-  await putObject(
-    documentPaths.runs(),
-    readFileSync(runsPath),
-    { cacheControl: options.cacheLifetimes?.live ?? TRIAL_LIVE_TTL, contentType: JSON_TYPE },
+  await advanceRunsIndex(
+    modelSlug,
+    { referenceTime: parsed.referenceTime, generatedAt: parsed.generatedAt },
+    join(dataRoot, "runs.json"),
+    options.cacheLifetimes?.live ?? TRIAL_LIVE_TTL,
     options,
   );
   return { verdict: "published", objects: plan.length + 1 };
+}
+
+interface RunsIndexEntry {
+  referenceTime: string;
+  generatedAt: string;
+}
+
+function parseRunsDocument(payload: Uint8Array): Record<string, RunsIndexEntry> | null {
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(payload)) as {
+      runs?: Record<string, unknown>;
+    };
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      parsed.runs === null ||
+      typeof parsed.runs !== "object" ||
+      Array.isArray(parsed.runs)
+    ) {
+      return null;
+    }
+    const entries: Record<string, RunsIndexEntry> = {};
+    for (const [slug, value] of Object.entries(parsed.runs)) {
+      if (
+        value !== null &&
+        typeof value === "object" &&
+        typeof (value as { referenceTime?: unknown }).referenceTime === "string" &&
+        typeof (value as { generatedAt?: unknown }).generatedAt === "string"
+      ) {
+        entries[slug] = {
+          referenceTime: (value as RunsIndexEntry).referenceTime,
+          generatedAt: (value as RunsIndexEntry).generatedAt,
+        };
+      }
+    }
+    return entries;
+  } catch {
+    return null;
+  }
+}
+
+async function advanceRunsIndex(
+  modelSlug: string,
+  entry: RunsIndexEntry,
+  runsPath: string,
+  cacheControl: string,
+  options: DatasetOptions,
+): Promise<void> {
+  const runsKey = documentPaths.runs();
+  for (let attempt = 0; attempt <= RUNS_CAS_MAX_RETRIES; attempt += 1) {
+    const existing = await fetchPublishedS3WithEtag(runsKey, options);
+    const existingRuns = existing === null ? null : parseRunsDocument(existing.payload);
+    let merged: { schemaVersion: number; runs: Record<string, RunsIndexEntry> };
+    if (existingRuns !== null) {
+      merged = {
+        schemaVersion: RUNS_INDEX_SCHEMA_VERSION,
+        runs: { ...existingRuns, [modelSlug]: entry },
+      };
+    } else {
+      const reader = await prefetchedManifestReader(cataloguedModelSlugs(), options);
+      const bootstrapped = runsIndex(cataloguedModelSlugs(), reader);
+      merged = {
+        schemaVersion: bootstrapped.schemaVersion,
+        runs: { ...bootstrapped.runs, [modelSlug]: entry },
+      };
+    }
+    mkdirSync(dirname(runsPath), { recursive: true });
+    writeJson(runsPath, merged, { compact: false });
+    const conditional =
+      existing === null
+        ? { ifNoneMatch: "*" }
+        : existing.etag !== null
+          ? { ifMatch: existing.etag }
+          : {};
+    try {
+      await putObject(
+        runsKey,
+        readFileSync(runsPath),
+        { cacheControl, contentType: JSON_TYPE, ...conditional },
+        options,
+      );
+      return;
+    } catch (error) {
+      if (error instanceof PreconditionFailedError && attempt < RUNS_CAS_MAX_RETRIES) {
+        continue;
+      }
+      if (error instanceof PreconditionFailedError) {
+        throw new Error(
+          `PUT ${s3ObjectName(runsKey)} failed after ${RUNS_CAS_MAX_RETRIES} precondition retries`,
+          { cause: error },
+        );
+      }
+      throw error;
+    }
+  }
 }
 
 /**
@@ -252,24 +361,36 @@ export async function publishSiteContext(
 async function putObject(
   key: string,
   body: Uint8Array,
-  headers: { cacheControl: string; contentType: string },
+  headers: {
+    cacheControl: string;
+    contentType: string;
+    ifMatch?: string;
+    ifNoneMatch?: string;
+  },
   options: DatasetOptions,
 ): Promise<void> {
   // Copied into a fresh ArrayBuffer so the bytes satisfy BodyInit regardless
   // of the source buffer's backing store.
   const bytes = new Uint8Array(body);
+  const requestHeaders: Record<string, string> = {
+    "cache-control": headers.cacheControl,
+    "content-type": headers.contentType,
+  };
+  if (headers.ifMatch !== undefined) {
+    requestHeaders["if-match"] = headers.ifMatch;
+  }
+  if (headers.ifNoneMatch !== undefined) {
+    requestHeaders["if-none-match"] = headers.ifNoneMatch;
+  }
   const init = {
     method: "PUT" as const,
-    headers: {
-      "cache-control": headers.cacheControl,
-      "content-type": headers.contentType,
-    },
+    headers: requestHeaders,
     body: bytes,
   };
 
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    let exchange: { status: number; payload: Uint8Array } | null = null;
+    let exchange: { status: number; payload: Uint8Array; etag: string | null } | null = null;
     try {
       exchange = await signedS3Fetch(key, init, options);
     } catch (error) {
@@ -279,6 +400,11 @@ async function putObject(
     if (exchange !== null) {
       if (exchange.status === 200) return;
       const code = s3ErrorCode(exchange.payload);
+      if (exchange.status === 412 || code === "PreconditionFailed") {
+        throw new PreconditionFailedError(
+          `PUT ${s3ObjectName(key)} failed with ${code ?? exchange.status}`,
+        );
+      }
       if (!RETRYABLE_S3_CODES.has(code ?? "") && exchange.status < 500) {
         throw new Error(`PUT ${s3ObjectName(key)} failed with ${code ?? exchange.status}`);
       }

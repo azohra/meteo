@@ -24,11 +24,12 @@ import SectionHeader from "./SectionHeader.astro";
       <svg viewBox="0 0 980 330" role="img" aria-labelledby="home-path-svg-title home-path-svg-desc">
         <title id="home-path-svg-title">From providers and stations to your page</title>
         <desc id="home-path-svg-desc">
-          Forecast row: ECCC and NOAA model files feed the forecast engine, which publishes public
-          JSON at stable paths. Station row: WindNerd,
-          Tempest, and Campbell stations pass through vendor adapters into one documented
-          contract, and a feed handler you mount serves them. The &#64;azohra packages draw
-          both on your own site or app, as Meteograms and live station displays.
+          Forecast row: ECCC and NOAA model files (HRDPS, RDPS, GDPS, REPS, GEPS, HRRR, RRFS, and
+          GFS) feed the forecast engine, which publishes public JSON at stable paths. Station row:
+          WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, and METAR stations pass
+          through vendor adapters into one documented contract, and a feed handler you mount serves
+          them. The &#64;azohra packages draw both on your own site or app, as Meteograms and live
+          station displays.
         </desc>
 
         <defs>
@@ -42,13 +43,13 @@ import SectionHeader from "./SectionHeader.astro";
         <text x="20" y="200" class="hp-lane">Station: weather stations to one feed</text>
 
         <!-- forecast lane -->
-        <rect x="20" y="44" width="176" height="96" class="hp-card"/>
+        <rect x="20" y="44" width="188" height="96" class="hp-card"/>
         <text x="34" y="68" class="hp-name">ECCC · NOAA</text>
         <text x="34" y="86" class="hp-note">HRDPS · RDPS · GDPS</text>
-        <text x="34" y="100" class="hp-note">HRRR · GFS · NAM</text>
+        <text x="34" y="100" class="hp-note">HRRR · RRFS · GFS</text>
         <text x="34" y="122" class="hp-sub hp-mono">provider model fields</text>
 
-        <path d="M196 92 H236" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M208 92 H236" class="hp-flow" marker-end="url(#hp-head)"/>
 
         <rect x="236" y="44" width="196" height="96" class="hp-card"/>
         <text x="250" y="68" class="hp-name">Forecast engine</text>
@@ -68,13 +69,14 @@ import SectionHeader from "./SectionHeader.astro";
         <path d="M736 92 H770 V148" class="hp-flow" marker-end="url(#hp-head)"/>
 
         <!-- station lane -->
-        <rect x="20" y="214" width="176" height="96" class="hp-card"/>
-        <text x="34" y="238" class="hp-name">Weather stations</text>
-        <text x="34" y="256" class="hp-note">WindNerd · Tempest</text>
-        <text x="34" y="270" class="hp-note">Campbell · your own</text>
-        <text x="34" y="292" class="hp-sub hp-mono">station hardware</text>
+        <rect x="20" y="214" width="188" height="96" class="hp-card"/>
+        <text x="34" y="236" class="hp-name">Weather stations</text>
+        <text x="34" y="252" class="hp-note">WindNerd · Tempest · Ecowitt</text>
+        <text x="34" y="266" class="hp-note">Campbell · Holfuy · METAR</text>
+        <text x="34" y="280" class="hp-note">OpenWindMap · your own</text>
+        <text x="34" y="299" class="hp-sub hp-mono">station hardware</text>
 
-        <path d="M196 262 H236" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M208 262 H236" class="hp-flow" marker-end="url(#hp-head)"/>
 
         <rect x="236" y="214" width="196" height="96" class="hp-card"/>
         <text x="250" y="238" class="hp-name">Vendor adapters</text>
@@ -108,6 +110,8 @@ import SectionHeader from "./SectionHeader.astro";
     </p>
 
     <div class="home-path__footnotes">
+      <a href="/docs/club-starter/">Club starter guide</a>
+      <a href="/playground/">Try the playground</a>
       <a href="/docs/">Explore the architecture</a>
     </div>
   </div>
@@ -228,7 +232,9 @@ import SectionHeader from "./SectionHeader.astro";
 
   .home-path__footnotes {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
+    gap: 0.6rem 1.4rem;
     margin-block-start: 1.1rem;
   }
 

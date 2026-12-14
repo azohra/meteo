@@ -35,6 +35,7 @@ const expectedRoutes = [
   "/station/",
   "/forecast/",
   "/briefing/",
+  "/playground/",
   "/logbook/",
   ...logbookRoutes(),
   "/about/",

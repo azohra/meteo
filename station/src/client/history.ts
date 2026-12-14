@@ -18,17 +18,22 @@ export type StationHistoryQuery = {
  * serving history its own way supplies any function of this shape. */
 export type StationHistoryFetcher = (query: StationHistoryQuery) => Promise<StationHistory | null>;
 
+type FetchInitOption = RequestInit | (() => RequestInit | undefined);
+
 /** The default fetcher, against the mounted handler's /history route. */
 export function stationHistoryFetcher(
   base: string,
   stationId: string,
-  fetchInit?: RequestInit,
+  fetchInit?: FetchInitOption,
 ): StationHistoryFetcher {
   return async (query) => {
     try {
+      const init = typeof fetchInit === "function" ? fetchInit() : fetchInit;
+      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+      const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
       const response = await fetch(historyEndpoint(base, stationId, query), {
-        ...fetchInit,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ...init,
+        signal,
       });
       if (!response.ok) return null;
       return parseStationHistoryJson(await response.text());
@@ -127,7 +132,8 @@ export function archiveDayWindow(dateValue: string): ArchiveWindow | null {
   /* Date() rolls impossible values over into the next month; a rolled-over
    * date was not a real one. */
   if (at.getFullYear() !== year || at.getMonth() !== month - 1 || at.getDate() !== day) return null;
-  return { fromMs: at.getTime(), toMs: at.getTime() + DAY_MS };
+  const next = new Date(year, month - 1, day + 1);
+  return { fromMs: at.getTime(), toMs: next.getTime() };
 }
 
 /** The YYYY-MM-DD value naming an instant's local day. */

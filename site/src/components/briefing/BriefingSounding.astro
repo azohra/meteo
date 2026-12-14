@@ -3,6 +3,10 @@
    instant, passed by validAt: the same selection contract a consumer
    uses to drive a sounding from a Meteogram. */
 import {
+  buildHodographScene,
+  renderHodographSvg,
+} from "@azohra/meteo.briefing/hodograph";
+import {
   buildSoundingKeySpec,
   buildSoundingScene,
   renderSoundingKeySvg,
@@ -44,8 +48,21 @@ const soundingScene =
     floorM: meteogramScene.scales.floorM,
     topM: meteogramScene.scales.topM,
     heightPx: 520,
+    overlays: {
+      dryAdiabats: true,
+      moistAdiabats: true,
+      buoyancy: true,
+      triggerTemperature: true,
+    },
   }) ?? fail("the convective-cycle profile no longer publishes its selected hour");
 const soundingSvg = renderSoundingSvg(soundingScene, { idPrefix: "briefing-sounding" });
+const hodographScene =
+  buildHodographScene(scenario.profile, {
+    validAt,
+    launch: scenario.launch,
+    sizePx: 300,
+  }) ?? fail("the convective-cycle profile no longer builds a hodograph at its selected hour");
+const hodographSvg = renderHodographSvg(hodographScene, { idPrefix: "briefing-hodograph" });
 const keySvg = renderSoundingKeySvg(buildSoundingKeySpec(soundingScene), {
   idPrefix: "briefing-sounding-key",
 });
@@ -69,28 +86,29 @@ const caption =
 
 <section class="bf-sounding" aria-labelledby="briefing-sounding-title">
   <div class="bf-sounding-inner section-inner">
-    <h2 id="briefing-sounding-title">Vertical soundings</h2>
+    <h2 id="briefing-sounding-title">Vertical soundings and polar hodographs</h2>
     <p class="bf-section-lede">
-      While a Meteogram spans the day, the <code>/sounding</code> subpath plots one
-      <code>validAt</code> hour vertically up to the model's highest published pressure level.
-      It renders temperature and dew point at each published level, a lifted parcel with its
-      lifted condensation level (LCL), derived heights, and wind barbs by altitude. See the
+      While a Meteogram spans the day, <code>/sounding</code> plots one
+      <code>validAt</code> hour vertically with dry and moist adiabats, parcel buoyancy shading,
+      trigger temperature, lifted condensation level (LCL), and wind barbs, while
+      <code>/hodograph</code> draws the polar wind spiral and climb-band shear vector for the same
+      hour. Scrub hours live in the <a href="/playground/">interactive playground</a> or see the
       <a href="/docs/briefing/sounding/">sounding reference</a> for options and layout details.
     </p>
 
     <div class="bf-sounding-frame">
       <Figure
         id="briefing-sounding-figure"
-        title={`${scenario.label} and ${hourLabel} sounding`}
+        title={`${scenario.label}, ${hourLabel} sounding, and hodograph`}
         lesson={scenario.lesson}
-        description={`${scenario.accessibilityDescription} Beside the Meteogram, a sounding of the ${hourLabel} hour: temperature, dew point, and a lifted parcel against altitude, with wind barbs at each published level.`}
+        description={`${scenario.accessibilityDescription} Beside the Meteogram, a vertical sounding of the ${hourLabel} hour with adiabats and buoyancy shading, and a polar hodograph of the wind spiral.`}
         caption={caption}
         units="altitude m · temperature °C · wind km/h · w* m/s"
         {scenario}
         headingLevel="h3"
         size="content"
       >
-        <div class="bf-sounding-pair">
+        <div class="bf-sounding-trio">
           <div
             class="meteo-gram-scroll bf-sounding-meteogram"
             role="region"
@@ -104,6 +122,7 @@ const caption =
             />
           </div>
           <div class="bf-sounding-profile" set:html={soundingSvg} />
+          <div class="bf-sounding-hodo" set:html={hodographSvg} />
         </div>
         <div
           slot="legend"
@@ -131,9 +150,9 @@ const caption =
     margin-block-start: 1.4rem;
   }
 
-  .bf-sounding-pair {
+  .bf-sounding-trio {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr) minmax(0, 0.72fr);
     gap: 1rem;
     align-items: start;
   }
@@ -144,7 +163,8 @@ const caption =
     max-width: none;
   }
 
-  .bf-sounding-profile :global(svg) {
+  .bf-sounding-profile :global(svg),
+  .bf-sounding-hodo :global(svg) {
     display: block;
     inline-size: 100%;
     block-size: auto;
@@ -156,8 +176,18 @@ const caption =
     block-size: auto;
   }
 
-  @media (max-width: 900px) {
-    .bf-sounding-pair {
+  @media (max-width: 1024px) {
+    .bf-sounding-trio {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .bf-sounding-meteogram {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 680px) {
+    .bf-sounding-trio {
       grid-template-columns: minmax(0, 1fr);
     }
   }

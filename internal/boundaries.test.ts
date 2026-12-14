@@ -258,7 +258,10 @@ describe("dependency direction (derived from the manifest)", () => {
         for (const specifier of importSpecifiers(file)) {
           const scoped = scopedPackageName(specifier);
           if (scoped === FOUNDATION.package) {
-            expect(specifier, `${file} imports ${specifier}`).toBe(FOUNDATION.package);
+            expect(
+              isPublicImport(specifier, FOUNDATION.package),
+              `${file} imports ${specifier}`,
+            ).toBe(true);
             continue;
           }
           if (scoped !== null && CAPABILITY_PACKAGES.has(scoped)) {
@@ -380,12 +383,17 @@ describe("internal layering (derived from the manifest)", () => {
 });
 
 describe("capability profiles", () => {
-  it("briefing stays free of DOM, React, and browser modules — a framework import would break the Node-only ingest pipelines", () => {
-    for (const file of sourceFiles("briefing")) {
+  it("briefing's non-binding subpaths stay free of React, element registration, and stylesheets — those stay behind ./react, ./elements, and ./styles.css", () => {
+    const coreFiles = sourceFiles("briefing").filter(
+      (file) => !file.includes("briefing/src/react") && !file.includes("briefing/src/elements"),
+    );
+    for (const file of coreFiles) {
       for (const specifier of importSpecifiers(file)) {
         expect(specifier, `${file} imports ${specifier}`).not.toMatch(
           /^(react|react-dom|svelte|vue)(\/|$)/,
         );
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(/register\.js$/);
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(/\.css$/);
       }
     }
   });
@@ -418,6 +426,15 @@ describe("capability profiles", () => {
 
   it("briefing/sounding/scene stays renderer-independent under the same law as the Meteogram's scene tier", () => {
     for (const file of sourceFiles("briefing/src/sounding/scene")) {
+      for (const specifier of importSpecifiers(file)) {
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(/(^|\/)svg\//);
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(/^node:/);
+      }
+    }
+  });
+
+  it("briefing/hodograph/scene stays renderer-independent under the same law as the Meteogram's scene tier", () => {
+    for (const file of sourceFiles("briefing/src/hodograph/scene")) {
       for (const specifier of importSpecifiers(file)) {
         expect(specifier, `${file} imports ${specifier}`).not.toMatch(/(^|\/)svg\//);
         expect(specifier, `${file} imports ${specifier}`).not.toMatch(/^node:/);

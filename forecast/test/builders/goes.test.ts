@@ -99,7 +99,7 @@ class FakeGranule implements GranuleReader {
   }
 }
 
-const BUILD_ENV = ["METEO_GOES_BACKFILL_HOURS"] as const;
+const BUILD_ENV = ["METEO_GOES_BACKFILL_HOURS", "METEO_GOES_BASE"] as const;
 let savedEnv: Partial<Record<string, string | undefined>> = {};
 beforeEach(() => {
   savedEnv = {};
@@ -287,9 +287,10 @@ describe("scanKeysSince", () => {
     expect(stats.requests).toBe(2);
   });
 
-  it("retries a 5xx listing with the GOES backoff, then succeeds", async () => {
+  it("retries 5xx and 429 listings with the shared transport backoff, then succeeds", async () => {
     const delays: number[] = [];
     const wire = stubFetch([
+      { status: 429 },
       { status: 503 },
       { status: 200, body: listingXml([granuleKey("DSRF", 222, "06", "20262220610213")]) },
     ]);
@@ -305,13 +306,34 @@ describe("scanKeysSince", () => {
         sleep: async (ms) => {
           delays.push(ms);
         },
+        random: () => 0.5,
       },
     );
 
     expect(keys).toHaveLength(1);
-    expect(delays).toEqual([1000]); // 2^0 seconds after the first failure
-    expect(stats.requests).toBe(2);
-    expect(stats.retries).toBe(1);
+    expect(delays).toEqual([15_000, 30_000]);
+    expect(stats.requests).toBe(3);
+    expect(stats.retries).toBe(2);
+  });
+
+  it("honors METEO_GOES_BASE when scanning and sampling granules", async () => {
+    process.env["METEO_GOES_BASE"] = "https://goes-mirror.test/bucket/";
+    const wire = stubFetch([
+      { status: 200, body: listingXml([granuleKey("DSRF", 222, "06", "20262220610213")]) },
+    ]);
+
+    const keys = await scanKeysSince(
+      product,
+      new Date("2026-08-10T06:01:00Z"),
+      new Date("2026-08-10T06:05:00Z"),
+      new DownloadCounters(),
+      { fetch: wire.fetch, sleep: noSleep },
+    );
+
+    expect(keys).toHaveLength(1);
+    expect(wire.requests[0]!.url).toBe(
+      "https://goes-mirror.test/bucket/?list-type=2&prefix=ABI-L2-DSRF/2026/222/06/",
+    );
   });
 
   it("a client error is fatal on the spot, never retried", async () => {

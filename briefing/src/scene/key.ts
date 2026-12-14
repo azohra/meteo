@@ -64,6 +64,8 @@ export interface KeySpec {
   measuredDimming: { id: string; label: string } | null;
   /** The wind-window marker pair — filled triangle in, open circle out; null when the scene drew no wind-window row. */
   windWindow: { id: string; label: string } | null;
+  /** The overlaid surface-station mark — diamond anchor and observed wind; null when the scene drew no station overlay. */
+  stationObservation: { id: string; label: string } | null;
 }
 
 export interface KeySpecOptions {
@@ -156,10 +158,12 @@ export function buildKeySpec(scene: MeteogramScene, options: KeySpecOptions = {}
   for (const { id, label } of KEY_SERIES_ORDER) {
     const entry = drawn.get(id);
     if (!entry) continue;
+    const defaultLabel =
+      id === "meteo-gram-isotherm-freezing" && scene.units?.temperature === "F" ? "32 °F" : label;
     series.push({
       key: entry.key,
       id,
-      label: labels[id] ?? label,
+      label: labels[id] ?? defaultLabel,
       className: entry.className,
       dash: entry.dash,
       strokeWidth: entry.strokeWidth,
@@ -258,6 +262,13 @@ export function buildKeySpec(scene: MeteogramScene, options: KeySpecOptions = {}
             id: "meteo-gram-wind-window",
             label:
               labels["meteo-gram-wind-window"] ?? "Surface wind in (filled) / out of launch window",
+          }
+        : null,
+    stationObservation:
+      scene.stationOverlay && scene.stationOverlay.marks.length > 0
+        ? {
+            id: "meteo-gram-station",
+            label: labels["meteo-gram-station"] ?? scene.stationOverlay.provenanceLabel,
           }
         : null,
   };

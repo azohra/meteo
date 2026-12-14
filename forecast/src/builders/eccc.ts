@@ -15,7 +15,6 @@ import type { Site } from "../sites.js";
 import {
   DownloadCounters,
   concurrencyLimit,
-  exists,
   keepAliveFetch,
   type TransportFetch,
 } from "../providers/transport.js";
@@ -24,6 +23,7 @@ import {
   emptyHour,
   isCompleteLevel,
   parseCycleStamp,
+  probeLatestCompleteRun,
   profileInstant,
   requiredValue,
   runConcurrent,
@@ -278,22 +278,13 @@ export async function latestCompleteRun(
   fetchImpl: TransportFetch = keepAliveFetch,
   now: () => Date = () => new Date(),
 ): Promise<DatamartRun | null> {
-  const current = now();
   const lastHour = model.forecastHours[model.forecastHours.length - 1]!;
-  for (const dayOffset of [0, 1]) {
-    const day = new Date(current.getTime() - dayOffset * 86_400_000);
-    const date = day.toISOString().slice(0, 10).replaceAll("-", "");
-    for (const hour of model.runHours) {
-      if (dayOffset === 0 && Number.parseInt(hour, 10) > current.getUTCHours()) {
-        continue;
-      }
-      const probe = fileUrl(model, date, hour, lastHour, model.probeVariable);
-      if (await exists(probe, fetchImpl)) {
-        return { date, hour };
-      }
-    }
-  }
-  return null;
+  return probeLatestCompleteRun(
+    model.runHours,
+    (date, hour) => [fileUrl(model, date, hour, lastHour, model.probeVariable)],
+    fetchImpl,
+    now,
+  );
 }
 
 export function previousScheduledHour(schedule: readonly number[], forecastHour: number): number {
@@ -461,10 +452,15 @@ async function sampleProfiles(
   const gustTask = (hourIndex: number) => async (): Promise<void> => {
     const forecastHour = forecastSlots[hourIndex]!.forecastHour;
     let hourMax: Record<string, number | null>;
-    let instantGust: Record<string, number | null>;
+    let instantGust: Record<string, number | null> | null = null;
     try {
       hourMax = await sample(model.gustMaxVariable!, forecastHour);
-      instantGust = await sample(model.gustInstantVariable!, forecastHour);
+      // Spot-check the first forecast hour against the instantaneous gust file
+      // to guard against upstream encoding regressions without downloading a
+      // redundant whole-domain file on every forecast hour.
+      if (hourIndex === 0 && model.gustInstantVariable !== undefined) {
+        instantGust = await sample(model.gustInstantVariable, forecastHour);
+      }
     } catch (error) {
       if (error instanceof NotFoundError) {
         return;
@@ -477,7 +473,7 @@ async function sampleProfiles(
       if (maxValue === null || maxValue === undefined) {
         continue;
       }
-      const instantValue = instantGust[slug];
+      const instantValue = instantGust?.[slug];
       if (
         instantValue !== null &&
         instantValue !== undefined &&

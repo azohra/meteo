@@ -18,12 +18,16 @@ import {
   parseObservationManifest,
   parseSiteForecast,
   parseSiteForecastJson,
+  safeParseSiteForecast,
+  safeParseSiteForecastJson,
+  safeParseModelCatalogue,
+  safeParseSitesCatalogueJson,
   runsIndexSchema,
   sitesCatalogueSchema,
   forecastManifestSchema,
   siteForecastSchema,
 } from "../src/contract.js";
-import { renderSchemaArtifact } from "@azohra/meteo.core";
+import { renderSchemaArtifact } from "@azohra/meteo.core/schema";
 import { schemaArtifacts } from "../src/internal/schema-artifacts.js";
 import {
   catalogue,
@@ -675,5 +679,36 @@ describe("JSON Schema generation", () => {
       const onDisk = readFileSync(join(__dirname, "..", "schema", artifact.fileName), "utf-8");
       expect(onDisk, artifact.fileName).toBe(renderSchemaArtifact(artifact));
     }
+  });
+});
+
+describe("safeParse* diagnostic helpers", () => {
+  it("returns { ok: true, value } on valid documents and structured issues on invalid input", () => {
+    const valid = safeParseSiteForecast(deterministicProfile());
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.value.model).toBe("hrdps-continental");
+    }
+
+    const badJson = safeParseSiteForecastJson("{not valid json");
+    expect(badJson.ok).toBe(false);
+    if (!badJson.ok) {
+      expect(badJson.issues[0]!.code).toBe("invalid_json");
+    }
+
+    const badVersion = safeParseSiteForecast({ ...deterministicProfile(), schemaVersion: 99 });
+    expect(badVersion.ok).toBe(false);
+    if (!badVersion.ok) {
+      expect(badVersion.issues.some((issue) => issue.path.includes("schemaVersion"))).toBe(true);
+    }
+
+    const badCatalogue = safeParseModelCatalogue({ schemaVersion: 1, models: [{ slug: 42 }] });
+    expect(badCatalogue.ok).toBe(false);
+    if (!badCatalogue.ok) {
+      expect(badCatalogue.issues.length).toBeGreaterThan(0);
+    }
+
+    const validSites = safeParseSitesCatalogueJson(JSON.stringify(sitesCatalogue()));
+    expect(validSites.ok).toBe(true);
   });
 });

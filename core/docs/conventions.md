@@ -53,7 +53,8 @@ packages.
 
 `meanDirectionDeg(directionsDeg)` computes the unit-vector circular mean of
 from-directions, weighting every direction equally regardless of speed, and
-returns `null` on empty input. Arithmetic averages fail across north (350°
+returns `null` on empty input or cancelling directions (such as opposite
+bearings). Arithmetic averages fail across north (350°
 and 10° average to 180°); the circular mean returns 0°.
 
 ## Units
@@ -64,7 +65,7 @@ Speeds are computed in m/s, with km/h as a display conversion.
 - `kmhToMps(value)`: divides by `KMH_PER_MPS`.
 - `msToKmh(value)`: multiplies by `KMH_PER_MPS`.
 - `plausibleWindMps(value, subject)`: returns the wind speed unchanged, or
-  throws when it falls outside 0–140 m/s. The `subject` string appears in
+  throws when it is non-finite or falls outside 0–140 m/s. The `subject` string appears in
   the error message so decoders and adapters fail with their source named.
 
 ## Angles
@@ -82,12 +83,13 @@ or a launch's wind window — uses one shared shape from
 [`arcs.ts`](https://github.com/azohra/meteo/blob/main/core/src/arcs.ts).
 
 - `DirectionArc`: `{ fromDeg, toDeg }`, meteorological FROM bearings in
-  degrees clockwise from north. `fromDeg > toDeg` wraps through north, and
-  both boundaries are inclusive. `fromDeg === toDeg` represents a single
-  bearing rather than a full circle.
+  degrees clockwise from north. `fromDeg > toDeg` wraps through north,
+  `toDeg - fromDeg >= 360` spans the full circle, and both boundaries are
+  inclusive. `fromDeg === toDeg` represents a single bearing rather than a
+  full circle.
 - `inDirectionArcs(directionDeg, arcs)`: whether a bearing falls inside any
   arc in the list; an empty list matches no bearings.
-- `directionArcSpanDeg(arc)`: the arc's clockwise span in `[0, 360)`.
+- `directionArcSpanDeg(arc)`: the arc's clockwise span in `[0, 360]`.
 
 ```ts
 import { inDirectionArcs } from "@azohra/meteo.core";

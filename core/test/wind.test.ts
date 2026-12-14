@@ -51,4 +51,11 @@ describe("meanDirectionDeg", () => {
   it("bisects two equal-weight directions", () => {
     expect(meanDirectionDeg([0, 90])).toBeCloseTo(45, 10);
   });
+
+  it("is null when directions cancel to a zero resultant vector", () => {
+    expect(meanDirectionDeg([0, 180])).toBeNull();
+    expect(meanDirectionDeg([90, 270])).toBeNull();
+    expect(meanDirectionDeg([0, 120, 240])).toBeNull();
+    expect(meanDirectionDeg([0, 90, 180, 270])).toBeNull();
+  });
 });

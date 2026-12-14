@@ -19,12 +19,8 @@ import {
   validateDefinition,
   validateScenarioIndex,
   validateSource,
-} from "../src/scenario/index.js";
-import {
-  SCENARIO_INDEX_SCHEMA_PATH,
-  renderScenarioIndexSchema,
-} from "../src/internal/schema-artifacts.js";
-import { loadJson, ROOT, scenarioRepository, type Doc } from "./helpers/scenarios.js";
+} from "./index.js";
+import { loadJson, ROOT, scenarioRepository, type Doc } from "./helpers.js";
 
 const TEACHING_SCENARIOS = [
   "convective-cycle",
@@ -386,7 +382,9 @@ describe("scenario generation", () => {
     const profile = generateScenario(definition, { repositoryRoot: ROOT }) as Doc;
 
     expect(profile.hours.map((hour: Doc) => hour.surface.temperatureC)).toEqual([10, 12]);
-    expect(profile.hours[1].derived.thermalVelocityMps).toBe(1.44);
+    // Local surface-elevation air density (~900 m MSL) gives 1.5 m/s vs the old
+    // sea-level constant's 1.44 m/s bias.
+    expect(profile.hours[1].derived.thermalVelocityMps).toBe(1.5);
     expect(profile.hours[1].surface.windDirectionDeg).toBe(240);
     expect(profile.semantics).toEqual(definition.semantics);
     expect(profile.site.timeZone).toBe(definition.timeZone);
@@ -501,11 +499,6 @@ describe("scenario generation", () => {
 });
 
 describe("scenario index contract validation", () => {
-  it("emits scenarios/index.schema.json byte-identically — regenerate with mise run schemas", () => {
-    const onDisk = readFileSync(join(ROOT, SCENARIO_INDEX_SCHEMA_PATH), "utf-8");
-    expect(onDisk).toBe(renderScenarioIndexSchema());
-  });
-
   it("accepts the committed index and rejects a shape-invalid one with Python's envelope", () => {
     validateScenarioIndex(
       loadJson(join(ROOT, "scenarios", "index.json")),
@@ -574,9 +567,7 @@ describe("teaching lessons are visible in the committed artifacts", () => {
     expect(cycle.hours[5].surface.sensibleHeatFluxWm2).toBeGreaterThan(
       cycle.hours[0].surface.sensibleHeatFluxWm2,
     );
-    expect(cycle.hours[5].derived.boundaryLayerTopM).toBeGreaterThan(
-      cycle.hours[0].derived.boundaryLayerTopM,
-    );
+    expect(cycle.hours[0].derived.boundaryLayerTopM).toBeNull();
     expect(cycle.hours[5].derived.boundaryLayerTopM).toBeGreaterThan(
       cycle.hours[4].derived.boundaryLayerTopM,
     );
@@ -650,16 +641,12 @@ describe("teaching lessons are visible in the committed artifacts", () => {
         entry.launch.elevationM,
       ]),
     );
-    expect(eroding.hours[0].derived.boundaryLayerTopM).toBeLessThan(
-      launches["morning-inversion-erodes"],
-    );
+    expect(eroding.hours[0].derived.boundaryLayerTopM).toBeNull();
     expect(eroding.hours[4].derived.boundaryLayerTopM).toBeGreaterThan(
       launches["morning-inversion-erodes"],
     );
     expect(persistent.hours[4].surface.sensibleHeatFluxWm2).toBeGreaterThanOrEqual(300);
-    expect(persistent.hours[4].derived.boundaryLayerTopM).toBeLessThan(
-      launches["persistent-inversion"],
-    );
+    expect(persistent.hours[4].derived.boundaryLayerTopM).toBeNull();
   });
 
   it("cloud, shear and gust lessons are visible in profile values", () => {

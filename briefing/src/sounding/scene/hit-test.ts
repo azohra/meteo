@@ -4,7 +4,22 @@ import {
   yForAltitude as yForAltitudeOnScale,
 } from "../../scene/altitude-axis.js";
 import { interpolateVertical } from "../../scene/field.js";
-import type { SoundingReading, SoundingScene } from "./types.js";
+import type { MountRect } from "../../scene/hit-test.js";
+import type { SoundingBarb, SoundingReading, SoundingScene, SoundingSelection } from "./types.js";
+
+/** Client-pixel position -> sounding scene coordinates against the mount rect; zero-area rect returns null. */
+export function clientPointToScene(
+  scene: SoundingScene,
+  rect: MountRect,
+  clientX: number,
+  clientY: number,
+): { x: number; y: number } | null {
+  if (rect.width === 0 || rect.height === 0) return null;
+  return {
+    x: ((clientX - rect.left) / rect.width) * scene.width,
+    y: ((clientY - rect.top) / rect.height) * scene.height,
+  };
+}
 
 export function yForAltitude(scene: SoundingScene, altitudeM: number): number {
   return yForAltitudeOnScale(scene.scales, altitudeM);
@@ -20,6 +35,38 @@ export function xForTemperature(scene: SoundingScene, temperatureC: number): num
   return (
     plotLeft + plotWidth * ((temperatureC - temperatureMinC) / (temperatureMaxC - temperatureMinC))
   );
+}
+
+/** The drawn wind barb nearest a scene y on the sounding's ladder; null when no barbs drew. */
+export function nearestDrawnBarb(scene: SoundingScene, y: number): SoundingBarb | null {
+  let nearest: SoundingBarb | null = null;
+  for (const barb of scene.barbs) {
+    if (nearest === null || Math.abs(barb.y - y) < Math.abs(nearest.y - y)) {
+      nearest = barb;
+    }
+  }
+  return nearest;
+}
+
+/**
+ * Resolves an altitude selection to scene geometry: horizontal hairline across
+ * the plot and the nearest drawn wind barb. Clamps altitude to `[floorM, topM]`.
+ */
+export function resolveSoundingSelection(
+  scene: SoundingScene,
+  selection: { altitudeM: number },
+): SoundingSelection | null {
+  const { plotLeft, plotWidth, floorM, topM } = scene.scales;
+  if (!Number.isFinite(selection.altitudeM)) return null;
+  const altitudeM = Math.min(topM, Math.max(floorM, selection.altitudeM));
+  const y = yForAltitude(scene, altitudeM);
+  return {
+    altitudeM,
+    y,
+    x1: plotLeft,
+    x2: plotLeft + plotWidth,
+    barb: nearestDrawnBarb(scene, y),
+  };
 }
 
 /**

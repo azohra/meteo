@@ -6,21 +6,9 @@ import {
   isSmokeAwareProfile,
   SMOKE_TRANSMITTANCE_K_MIDDAY,
   smokeAdjustedThermalVelocityMps,
-  smokeAotFromColumn,
   smokeHoursByValidAt,
   smokeTransmittance,
 } from "../src/derive/smoke.js";
-
-describe("smokeAotFromColumn", () => {
-  it("converts a plume column through the cited extinction efficiency", () => {
-    expect(smokeAotFromColumn(200)).toBeCloseTo(0.94, 10);
-  });
-
-  it("treats a clean or noisy-negative column as no smoke", () => {
-    expect(smokeAotFromColumn(0)).toBe(0);
-    expect(smokeAotFromColumn(-0.1)).toBe(0);
-  });
-});
 
 describe("smokeTransmittance", () => {
   it("is 1 for clear air", () => {
@@ -43,7 +31,7 @@ describe("smokeTransmittance", () => {
   });
 
   it("matches the observed severe-smoke range: gentle, not exp(−τ)", () => {
-    const f = smokeTransmittance(smokeAotFromColumn(200));
+    const f = smokeTransmittance(0.94);
     expect(f).toBeGreaterThan(0.85);
     expect(f).toBeLessThan(0.87);
   });

@@ -7,7 +7,7 @@ import ModelDisagreementLab from "../../site/src/components/labs/ModelDisagreeme
 import CapabilityMatrix from "../../site/src/components/docs/CapabilityMatrix.astro";
 import ModelHorizonChart from "../../site/src/components/docs/ModelHorizonChart.astro";
 
-Nine deterministic models publish through the same profile contract with
+Seven deterministic models publish through the same profile contract with
 different resolutions, lead times, pressure levels, and capabilities. Two
 ensembles publish beside them ([Ensemble values](/docs/briefing/ensemble-values/)).
 Choose models by lead time and required terrain detail, then compare them to
@@ -20,10 +20,8 @@ Pass the slug in the first column to `--model`:
 | `hrdps-west` | 1 km | 12 h | 48 h | experimental feed |
 | `hrdps-continental` | 2.5 km | 6 h | 48 h | |
 | `hrrr-conus` | 3 km | 6 h | 48 h | |
-| `nam-conus-nest` | 3 km | 6 h | 60 h | retires 2026-10-06 |
-| `rrfs` | 3 km | 6 h | 84 h | experimental feed; NAM's declared successor |
+| `rrfs` | 3 km | 6 h | 84 h | experimental feed |
 | `rdps` | 10 km | 6 h | 84 h | |
-| `nam` | 12 km | 6 h | 84 h | retires 2026-10-06 |
 | `gdps` | 15 km | 12 h | 240 h | |
 | `gfs` | 25 km | 6 h | 384 h | |
 
@@ -37,15 +35,10 @@ for these fields; per-model publication times and transfer costs are in the
 
 | Question | Begin with | Then compare |
 | --- | --- | --- |
-| What will the launch do today? | HRDPS 1 km (experimental) / 2.5 km, HRRR, RRFS (experimental) or NAM nest 3 km | each other, then observations |
+| What will the launch do today? | HRDPS 1 km (experimental) / 2.5 km, HRRR, or RRFS (experimental) | each other, then observations |
 | How stable is tomorrow's forecast? | the same high-resolution models | RDPS |
-| Is the weekend worth protecting? | RDPS, NAM 12 km, RRFS, GDPS | GFS trend |
+| Is the weekend worth protecting? | RDPS, RRFS, GDPS | GFS trend |
 | Is next week worth watching? | GDPS / GFS | wait for shorter-range guidance |
-
-Both NAM entries declare a `sunset` in `models.json` (successor `rrfs`); check
-the [feed reference](/docs/forecast/forecast-model-feeds/) and
-[adopting a retiring model](/logbook/adopting-a-retiring-model/) before
-building durable workflows on them.
 
 Global models resolve synoptic ridges and troughs days ahead, not local
 thermal timing on a single ridge — use them to flag promising windows, not to

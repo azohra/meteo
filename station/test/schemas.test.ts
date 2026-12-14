@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { renderJsonArtifact, renderSchemaArtifact } from "@azohra/meteo.core";
+import { renderJsonArtifact, renderSchemaArtifact } from "@azohra/meteo.core/schema";
 import { parseStationFeed } from "../src/contract.js";
 import { exampleArtifacts, schemaArtifacts } from "../src/internal/schema-artifacts.js";
 

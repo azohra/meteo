@@ -128,7 +128,7 @@ describe("parseStationConfig", () => {
     ).toThrow();
   });
 
-  it("normalizes an ecowitt MAC to uppercase and requires the gateway's elevation", () => {
+  it("normalizes an ecowitt MAC to uppercase and accepts optional elevation", () => {
     const base = {
       vendor: "ecowitt",
       id: "yard",
@@ -142,10 +142,10 @@ describe("parseStationConfig", () => {
     expect(config.mac).toBe("34:94:54:AA:BB:CC");
     expect(config.hasBattery).toBe(true);
 
-    expect(() => parseStationConfig(base)).toThrow(/barometer's elevation/);
-    expect(() => parseStationConfig({ ...base, elevationM: null })).toThrow(
-      /barometer's elevation/,
-    );
+    const withoutElevation = parseStationConfig(base);
+    expect(withoutElevation.elevationM).toBeUndefined();
+    const nullElevation = parseStationConfig({ ...base, elevationM: null });
+    expect(nullElevation.elevationM).toBeNull();
   });
 
   it("rejects an ecowitt MAC that is not colon-separated hex", () => {
@@ -247,7 +247,8 @@ describe("parseStationConfig", () => {
       token: "tok",
     };
     expect(() => parseStationConfig({ ...base, latitude: 91 })).toThrow();
-    expect(() => parseStationConfig({ ...base, longitude: 180 })).toThrow();
+    expect(parseStationConfig({ ...base, longitude: 180 }).longitude).toBe(180);
+    expect(() => parseStationConfig({ ...base, longitude: 180.001 })).toThrow();
     expect(() => parseStationConfig({ ...base, timeZone: "Mars/Olympus" })).toThrow();
   });
 

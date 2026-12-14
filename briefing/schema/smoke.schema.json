@@ -353,7 +353,7 @@
                 "description": "Ensemble percentile object: appears in any numeric data position where deterministic models publish a plain number. members: 0 with all-null percentiles is full dropout — no member produced a value at this position."
               }
             ],
-            "description": "Vertically integrated wildfire-smoke PM2.5, mg/m² — total smoke over the site regardless of the layer it rides in; the mass input for optics-based derivations."
+            "description": "Vertically integrated wildfire-smoke PM2.5, mg/m² — total smoke mass reported by the air-quality model; quarantined from optics-based derivations (no AOT is derived from it)."
           }
         },
         "required": [

@@ -16,7 +16,7 @@ export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_IDLE_RECONNECT_MS = 60_000;
 const DEFAULT_WINDOW_SECONDS = 600;
 
-export type LiveStatus = "connecting" | "open" | "backoff" | "stopped";
+export type LiveStatus = "connecting" | "open" | "backoff" | "stopped" | "unsupported";
 
 export type StationLiveSnapshot = {
   status: LiveStatus;
@@ -57,7 +57,8 @@ type Session = {
  * Subscribes to the /live route and folds its frames into one snapshot. The
  * store owns the reconnect loop — exponential backoff from 1 s capped at
  * 30 s with full jitter, reset by a successful init frame — and an idle
- * watchdog that forces a reconnect on a silent pipe. Hidden documents
+ * watchdog that forces a reconnect on a silent pipe. Permanent 404 responses
+ * transition cleanly to "unsupported" without retrying. Hidden documents
  * disconnect and reconnect on return; a reconnect's fresh init frame heals
  * any gap the ring can cover.
  */
@@ -67,9 +68,11 @@ export function createStationLiveStore(
   options: {
     fetchInit?: FetchInitOption;
     windowSeconds?: number;
+    now?: () => number;
   } = {},
 ): StationLiveStore {
   const windowSeconds = options.windowSeconds ?? DEFAULT_WINDOW_SECONDS;
+  const now = options.now ?? (() => Date.now());
   const fetchInitFor = (): RequestInit | undefined =>
     typeof options.fetchInit === "function" ? options.fetchInit() : options.fetchInit;
 
@@ -82,6 +85,9 @@ export function createStationLiveStore(
     receivedAtMs: null,
     error: null,
   };
+  /* Server-clock anchor so sample aging respects both server servedAt and
+   * elapsed client time without letting clock skew wipe fresh samples. */
+  let lastServerClock: { servedAtMs: number; receivedAtMs: number } | null = null;
   const listeners = new Set<() => void>();
   let session: Session | null = null;
 
@@ -92,33 +98,52 @@ export function createStationLiveStore(
 
   const hidden = () => typeof document !== "undefined" && document.hidden;
 
+  const currentAnchorMs = (servedAtIso?: string): number => {
+    const clientNowMs = now();
+    if (servedAtIso != null) {
+      const parsed = Date.parse(servedAtIso);
+      if (Number.isFinite(parsed)) {
+        lastServerClock = { servedAtMs: parsed, receivedAtMs: clientNowMs };
+        return parsed;
+      }
+    }
+    if (lastServerClock != null) {
+      return lastServerClock.servedAtMs + Math.max(0, clientNowMs - lastServerClock.receivedAtMs);
+    }
+    return clientNowMs;
+  };
+
   const applyFrame = (frame: StationLiveFrame, current: Session): void => {
     switch (frame.type) {
       case "init": {
         current.attempt = 0;
+        const anchorMs = currentAnchorMs(frame.servedAt);
         const ring = frame.station.status === "ok" ? (frame.station.samples ?? null) : null;
         setSnapshot({
           status: "open",
           station: frame.station,
-          samples: mergeSamples(snapshot.samples, ring?.points ?? [], windowSeconds),
+          samples: mergeSamples(snapshot.samples, ring?.points ?? [], windowSeconds, anchorMs),
           sampleIntervalSeconds: ring?.intervalSeconds ?? snapshot.sampleIntervalSeconds,
           servedAt: frame.servedAt,
-          receivedAtMs: Date.now(),
+          receivedAtMs: now(),
           error: null,
         });
         return;
       }
-      case "samples":
+      case "samples": {
+        const anchorMs = currentAnchorMs();
         setSnapshot({
           ...snapshot,
           status: "open",
-          samples: mergeSamples(snapshot.samples, frame.samples.points, windowSeconds),
+          samples: mergeSamples(snapshot.samples, frame.samples.points, windowSeconds, anchorMs),
           sampleIntervalSeconds: frame.samples.intervalSeconds,
-          receivedAtMs: Date.now(),
+          receivedAtMs: now(),
           error: null,
         });
         return;
+      }
       case "reading": {
+        const anchorMs = currentAnchorMs(frame.servedAt);
         const station = snapshot.station;
         setSnapshot({
           ...snapshot,
@@ -127,37 +152,54 @@ export function createStationLiveStore(
             station?.status === "ok"
               ? { ...station, reading: frame.reading, telemetry: frame.telemetry }
               : station,
+          samples: pruneSamples(snapshot.samples, windowSeconds, anchorMs),
           servedAt: frame.servedAt,
-          receivedAtMs: Date.now(),
+          receivedAtMs: now(),
           error: null,
         });
         return;
       }
       case "summaries": {
+        const anchorMs = currentAnchorMs(frame.servedAt);
         const station = snapshot.station;
         setSnapshot({
           ...snapshot,
           status: "open",
           station:
             station?.status === "ok" ? { ...station, recentSummaries: frame.summaries } : station,
+          samples: pruneSamples(snapshot.samples, windowSeconds, anchorMs),
           servedAt: frame.servedAt,
-          receivedAtMs: Date.now(),
+          receivedAtMs: now(),
           error: null,
         });
         return;
       }
-      case "ping":
-        /* Fed the idle watchdog by arriving; the snapshot has nothing new. */
+      case "ping": {
+        /* Fed the idle watchdog by arriving; only update the snapshot if
+         * stale pre-outage samples aged past the window. */
+        const anchorMs = currentAnchorMs(frame.servedAt);
+        const pruned = pruneSamples(snapshot.samples, windowSeconds, anchorMs);
+        if (pruned.length !== snapshot.samples.length) {
+          setSnapshot({ ...snapshot, samples: pruned });
+        }
         return;
-      case "unavailable":
+      }
+      case "unavailable": {
         /* Terminal — the server closes after it; the loop reconnects. The
-         * last station stays and ages visibly rather than vanishing. */
-        setSnapshot({ ...snapshot, error: { kind: "network" } });
+         * last station stays and ages visibly rather than vanishing, while
+         * samples older than the rolling window age out. */
+        const anchorMs = currentAnchorMs();
+        setSnapshot({
+          ...snapshot,
+          samples: pruneSamples(snapshot.samples, windowSeconds, anchorMs),
+          error: { kind: "network" },
+        });
         return;
+      }
     }
   };
 
-  const connect = async (current: Session): Promise<void> => {
+  const connect = async (current: Session): Promise<"retry" | "permanent"> => {
     const controller = new AbortController();
     current.controller = controller;
     setSnapshot({ ...snapshot, status: "connecting" });
@@ -175,24 +217,34 @@ export function createStationLiveStore(
       if (!response.ok || response.body == null) {
         await response.body?.cancel();
         if (!current.disposed) {
+          if (response.status === 404) {
+            setSnapshot({
+              ...snapshot,
+              status: "unsupported",
+              error: { kind: "network", status: 404 },
+            });
+            return "permanent";
+          }
           setSnapshot({ ...snapshot, error: { kind: "network", status: response.status } });
         }
-        return;
+        return "retry";
       }
       resetIdle();
       for await (const event of sseEvents(response.body, { signal: controller.signal })) {
-        if (current.disposed) return;
+        if (current.disposed) return "retry";
         resetIdle();
         const frame = parseStationLiveFrameJson(event.data);
         if (frame == null) {
           setSnapshot({ ...snapshot, error: { kind: "contract" } });
-          return; /* reconnect for a clean init */
+          return "retry"; /* reconnect for a clean init */
         }
         applyFrame(frame, current);
       }
       /* Server closed the stream; the loop reconnects. */
+      return "retry";
     } catch {
       if (!current.disposed) setSnapshot({ ...snapshot, error: { kind: "network" } });
+      return "retry";
     } finally {
       if (current.idleTimer != null) clearTimeout(current.idleTimer);
       current.idleTimer = undefined;
@@ -219,8 +271,14 @@ export function createStationLiveStore(
         await sleep(current, LIVE_BACKOFF_MAX_MS);
         continue;
       }
-      await connect(current);
+      const outcome = await connect(current);
       if (current.disposed) return;
+      if (outcome === "permanent") {
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", current.onVisibilityChange);
+        }
+        return;
+      }
       setSnapshot({ ...snapshot, status: "backoff" });
       const delay = backoffDelayMs(current.attempt);
       current.attempt += 1;
@@ -304,10 +362,23 @@ function backoffDelayMs(attempt: number): number {
   return Math.random() * ceiling;
 }
 
+function pruneSamples(
+  samples: readonly LiveSample[],
+  windowSeconds: number,
+  anchorMs: number,
+): LiveSample[] {
+  if (samples.length === 0) return [];
+  const latest = samples[samples.length - 1] as LiveSample;
+  const ceilingMs = Math.max(Date.parse(latest.observedAt), anchorMs);
+  const cutoffMs = ceilingMs - windowSeconds * 1_000;
+  return samples.filter((sample) => Date.parse(sample.observedAt) >= cutoffMs);
+}
+
 function mergeSamples(
   existing: readonly LiveSample[],
   incoming: readonly LiveSample[],
   windowSeconds: number,
+  anchorMs: number,
 ): LiveSample[] {
   const byObservedAt = new Map<string, LiveSample>();
   for (const sample of existing) byObservedAt.set(sample.observedAt, sample);
@@ -315,8 +386,5 @@ function mergeSamples(
   const merged = [...byObservedAt.values()].sort(
     (a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt),
   );
-  const latest = merged[merged.length - 1];
-  if (latest == null) return merged;
-  const cutoffMs = Date.parse(latest.observedAt) - windowSeconds * 1_000;
-  return merged.filter((sample) => Date.parse(sample.observedAt) >= cutoffMs);
+  return pruneSamples(merged, windowSeconds, anchorMs);
 }

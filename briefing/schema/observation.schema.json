@@ -147,5 +147,5 @@
     "site",
     "observations"
   ],
-  "description": "Per-site satellite observation time series (GOES-18 ABI L2 downward shortwave today), published at <model-slug>/sites/<site-slug>.json — measurements, not forecasts; join to profile or smoke documents by instant."
+  "description": "Per-site satellite observation time series (e.g. GOES-R ABI L2 downward shortwave and aerosol optical depth), published at <model-slug>/sites/<site-slug>.json — measurements, not forecasts; join to profile or smoke documents by instant."
 }

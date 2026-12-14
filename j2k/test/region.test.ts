@@ -152,8 +152,25 @@ describe.skipIf(fixtureNames.length === 0)("region decode equals full decode, bi
     }
     const indices = [...border, ...scatter(width, height, 5000, 0x5eed)];
     const plan = planDecode(codestream);
-    const region = decodeRegionFromPlan(codestream, plan, indices);
-    expectExact("geps-orog-m00 sweep", full.values, region.values, indices);
+    const fromPlan = decodeRegionFromPlan(codestream, plan, indices);
+    expectExact("geps-orog-m00 sweep (fromPlan)", full.values, fromPlan.values, indices);
+    const direct = decodeJ2kRegion(codestream, indices);
+    expectExact("geps-orog-m00 sweep (direct)", full.values, direct.values, indices);
+  });
+
+  it("decodeRegionFromPlan stays exact across sparse and multi-patch queries on a reused plan", () => {
+    const codestream = fixtureCodestream("hrdps-continental-tmp-2m");
+    const full = decodeJ2k(codestream);
+    const plan = planDecode(codestream);
+    for (const [label, count, seed] of [
+      ["4pt", 4, 0xc0ffee],
+      ["64pt-a", 64, 0x123456],
+      ["64pt-b", 64, 0x654321],
+    ] as const) {
+      const indices = scatter(full.width, full.height, count, seed);
+      const region = decodeRegionFromPlan(codestream, plan, indices);
+      expectExact(`hrdps fromPlan ${label}`, full.values, region.values, indices);
+    }
   });
 
   it("hrdps-continental: a 4-site sample touches a small fraction of the codeblocks", () => {
@@ -192,33 +209,37 @@ describe.skipIf(fixtureNames.length === 0)("region decode equals full decode, bi
     expect(() => decodeJ2kRegion(codestream, [1.5])).toThrow(RangeError);
   });
 
-  it.runIf(process.env.J2K_REGION_BENCH)("bench: full vs region, single thread", () => {
-    const repeats = 5;
-    const timed = (work: () => void): number => {
-      work();
-      let best = Infinity;
-      for (let i = 0; i < repeats; i++) {
-        const t0 = performance.now();
+  it.runIf(process.env.J2K_REGION_BENCH)(
+    "bench: full vs region, single thread",
+    () => {
+      const repeats = 5;
+      const timed = (work: () => void): number => {
         work();
-        best = Math.min(best, performance.now() - t0);
+        let best = Infinity;
+        for (let i = 0; i < repeats; i++) {
+          const t0 = performance.now();
+          work();
+          best = Math.min(best, performance.now() - t0);
+        }
+        return best;
+      };
+      for (const name of fixtureNames) {
+        const codestream = fixtureCodestream(name);
+        const probe = decodeJ2k(codestream);
+        const indices = scatter(probe.width, probe.height, 4, 0xc0ffee);
+        const stats = decodeJ2kRegion(codestream, indices);
+        const fullMs = timed(() => void decodeJ2k(codestream));
+        const planMs = timed(() => void planDecode(codestream));
+        const regionMs = timed(() => void decodeJ2kRegion(codestream, indices));
+        console.log(
+          `${name.padEnd(26)} full ${fullMs.toFixed(1).padStart(7)} ms | ` +
+            `region(4pt) ${regionMs.toFixed(2).padStart(8)} ms | ` +
+            `plan ${planMs.toFixed(2).padStart(7)} ms | ` +
+            `${fullMs / regionMs < 100 ? " " : ""}${(fullMs / regionMs).toFixed(1)}x | ` +
+            `codeblocks ${stats.codeblocksDecoded}/${stats.codeblocksTotal}`,
+        );
       }
-      return best;
-    };
-    for (const name of fixtureNames) {
-      const codestream = fixtureCodestream(name);
-      const probe = decodeJ2k(codestream);
-      const indices = scatter(probe.width, probe.height, 4, 0xc0ffee);
-      const stats = decodeJ2kRegion(codestream, indices);
-      const fullMs = timed(() => void decodeJ2k(codestream));
-      const planMs = timed(() => void planDecode(codestream));
-      const regionMs = timed(() => void decodeJ2kRegion(codestream, indices));
-      console.log(
-        `${name.padEnd(26)} full ${fullMs.toFixed(1).padStart(7)} ms | ` +
-          `region(4pt) ${regionMs.toFixed(2).padStart(8)} ms | ` +
-          `plan ${planMs.toFixed(2).padStart(7)} ms | ` +
-          `${fullMs / regionMs < 100 ? " " : ""}${(fullMs / regionMs).toFixed(1)}x | ` +
-          `codeblocks ${stats.codeblocksDecoded}/${stats.codeblocksTotal}`,
-      );
-    }
-  });
+    },
+    60_000,
+  );
 });

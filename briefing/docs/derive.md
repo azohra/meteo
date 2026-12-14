@@ -154,44 +154,40 @@ keeps a valid `SiteForecast`; specifying `fields` returns a partial
 ## Smoke derating
 
 Exported smoke constants cite their literature sources
-(`SMOKE_MASS_EXTINCTION_M2_PER_G`, `SMOKE_TRANSMITTANCE_K_MIDDAY`,
-`K_VERTICAL`; see [Smoke and thermals](/logbook/smoke-and-thermals/)). Always
-guard with `isSmokeAwareProfile` first so radiatively coupled models (such as
-HRRR) are not double-derated, and apply `w* × ∛f` via
-`smokeAdjustedThermalVelocityMps`. Note that RAQDPS `smokePlumeColumnMgm2` is
+(`SMOKE_TRANSMITTANCE_K_MIDDAY`, `K_VERTICAL`; see
+[Smoke and thermals](/logbook/smoke-and-thermals/)). Always guard with
+`isSmokeAwareProfile` first so radiatively coupled models (such as HRRR) are not
+double-derated, and apply `w* × ∛f` via `smokeAdjustedThermalVelocityMps`. Note
+that RAQDPS `smokePlumeColumnMgm2` is
 [excluded from derived optics](/docs/briefing/smoke-document/#column-field-provider-defect);
-use inline `hours[].smoke.aot` where a profile publishes it.
+use inline `hours[].smoke.aot` (or measured GOES AOD) where available.
 
 ```ts title="smoke-adjusted-w.ts"
-import type { SmokeDocument, SiteForecast } from "@azohra/meteo.briefing/contract";
+import type { SiteForecast } from "@azohra/meteo.briefing/contract";
 import {
   cosSolarZenith,
   isSmokeAwareProfile,
   p50,
   smokeAdjustedThermalVelocityMps,
-  smokeAotFromColumn,
-  smokeHoursByValidAt,
   smokeTransmittance,
 } from "@azohra/meteo.briefing/derive";
 
 export function adjustedWStar(
   profile: SiteForecast,
-  smoke: SmokeDocument,
   hourIndex: number,
+  observedAot: number,
 ): number | null {
   // Already smoke-aware (HRRR): the published w* includes the model's own
   // smoke attenuation, and derating it again would double-count.
   if (isSmokeAwareProfile(profile)) return null;
   const hour = profile.hours[hourIndex];
-  const joined = hour && smokeHoursByValidAt(smoke).get(hour.validAt);
-  if (!hour || !joined) return null;
+  if (!hour) return null;
 
-  const columnMgm2 = p50(joined.smokePlumeColumnMgm2);
   const wStar = p50(hour.derived.thermalVelocityMps);
-  if (columnMgm2 === null || wStar === null) return null;
+  if (wStar === null) return null;
 
   const transmittance = smokeTransmittance(
-    smokeAotFromColumn(columnMgm2),
+    observedAot,
     cosSolarZenith(hour.validAt, profile.site.latitude, profile.site.longitude),
   );
   return smokeAdjustedThermalVelocityMps(wStar, transmittance);

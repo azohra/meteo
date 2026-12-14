@@ -1,9 +1,16 @@
+import { PublisherConfigurationError } from "../config.js";
+import type { Site } from "../sites.js";
+
 /** The explicit publisher configuration the CLI forwards into a build. */
 export interface RegistryBuildOptions {
   sitesPath: string;
+  /** Pre-parsed site catalogue so builders do not re-read sites.json from disk. */
+  sites?: readonly Site[];
   outputRoot?: string;
   maxSteps?: number;
   history?: boolean;
+  /** Pinned cycle timestamp (YYYY-MM-DDTHH:00:00Z) for forecast backfills. */
+  referenceTime?: string;
 }
 
 /** One dispatchable build: resolves true when a run was published, false when there was nothing to do. */
@@ -11,20 +18,49 @@ export type RegisteredBuilder = (options: RegistryBuildOptions) => Promise<unkno
 
 function forwardedOptions(options: RegistryBuildOptions): {
   sitesPath: string;
+  sites?: readonly Site[];
+  outputRoot?: string;
+  maxSteps?: number;
+  history?: boolean;
+  referenceTime?: string;
+} {
+  const forwarded: {
+    sitesPath: string;
+    sites?: readonly Site[];
+    outputRoot?: string;
+    maxSteps?: number;
+    history?: boolean;
+    referenceTime?: string;
+  } = { sitesPath: options.sitesPath };
+  if (options.sites !== undefined) forwarded.sites = options.sites;
+  if (options.outputRoot !== undefined) forwarded.outputRoot = options.outputRoot;
+  if (options.maxSteps !== undefined) forwarded.maxSteps = options.maxSteps;
+  if (options.history !== undefined) forwarded.history = options.history;
+  if (options.referenceTime !== undefined) forwarded.referenceTime = options.referenceTime;
+  return forwarded;
+}
+
+function forwardedGoesOptions(
+  slug: string,
+  options: RegistryBuildOptions,
+): ({ sites: readonly Site[] } | { sitesPath: string }) & {
   outputRoot?: string;
   maxSteps?: number;
   history?: boolean;
 } {
-  const forwarded: {
-    sitesPath: string;
-    outputRoot?: string;
-    maxSteps?: number;
-    history?: boolean;
-  } = { sitesPath: options.sitesPath };
-  if (options.outputRoot !== undefined) forwarded.outputRoot = options.outputRoot;
-  if (options.maxSteps !== undefined) forwarded.maxSteps = options.maxSteps;
-  if (options.history !== undefined) forwarded.history = options.history;
-  return forwarded;
+  if (options.referenceTime !== undefined) {
+    throw new PublisherConfigurationError(
+      `${slug} is an observation dataset and does not accept --reference-time`,
+    );
+  }
+  const source =
+    options.sites !== undefined ? { sites: options.sites } : { sitesPath: options.sitesPath };
+  return {
+    ...source,
+    ...(options.outputRoot !== undefined ? { outputRoot: options.outputRoot } : {}),
+    ...(options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}),
+    ...(options.history !== undefined ? { history: options.history } : {}),
+  };
 }
 
 /** Every dataset the packaged models.json declares, dispatchable by slug, in catalogue order. */
@@ -80,20 +116,6 @@ export const BUILDERS: ReadonlyMap<string, RegisteredBuilder> = new Map<string, 
     },
   ],
   [
-    "nam",
-    async (options) => {
-      const noaa = await import("./noaa.js");
-      return noaa.buildNoaa(noaa.NAM_PRODUCTS["nam"]!, forwardedOptions(options));
-    },
-  ],
-  [
-    "nam-conus-nest",
-    async (options) => {
-      const noaa = await import("./noaa.js");
-      return noaa.buildNoaa(noaa.NAM_PRODUCTS["nam-conus-nest"]!, forwardedOptions(options));
-    },
-  ],
-  [
     "reps",
     async (options) => (await import("./eccc-ensemble.js")).buildReps(forwardedOptions(options)),
   ],
@@ -109,14 +131,20 @@ export const BUILDERS: ReadonlyMap<string, RegisteredBuilder> = new Map<string, 
     "goes18-dsr",
     async (options) => {
       const goes = await import("./goes.js");
-      return goes.buildGoesProduct(goes.PRODUCTS["goes18-dsr"], forwardedOptions(options));
+      return goes.buildGoesProduct(
+        goes.PRODUCTS["goes18-dsr"],
+        forwardedGoesOptions("goes18-dsr", options),
+      );
     },
   ],
   [
     "goes18-aod",
     async (options) => {
       const goes = await import("./goes.js");
-      return goes.buildGoesProduct(goes.PRODUCTS["goes18-aod"], forwardedOptions(options));
+      return goes.buildGoesProduct(
+        goes.PRODUCTS["goes18-aod"],
+        forwardedGoesOptions("goes18-aod", options),
+      );
     },
   ],
 ]);

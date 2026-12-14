@@ -7,17 +7,20 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import type { ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 
 import type { ForecastSemantics } from "@azohra/meteo.briefing/contract";
-import type { ZodError } from "zod";
+import {
+  aggregateMemberProfiles,
+  deriveSiteForecast,
+  packagedModelsPath,
+  roundDocument,
+  type MemberProfile,
+  type SourceProfile,
+} from "@azohra/meteo.forecast";
 import {
   scenarioCapabilitiesSchema,
   scenarioIndexSchema,
   type ScenarioCapabilities,
-} from "./contract.js";
-import { deriveSiteForecast, type SourceProfile } from "../derive.js";
-import { aggregateMemberProfiles, type MemberProfile } from "../ensemble.js";
-import { packagedModelsPath } from "../catalogue.js";
-import { roundDocument } from "../publish.js";
-import { randomFromMaterial } from "./rng.js";
+} from "@azohra/meteo.forecast/contract";
+import { randomFromMaterial } from "./rng.mjs";
 
 type PlainRecord = Record<string, unknown>;
 
@@ -212,7 +215,9 @@ function schemaErrorLines(errors: readonly ErrorObject[]): string[] {
 
 /* The scenario-index contract (contract.ts) is the authority here;
    scenarios/index.schema.json is emitted FROM it by `mise run schemas`. */
-function contractErrorLines(error: ZodError): string[] {
+function contractErrorLines(error: {
+  issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>;
+}): string[] {
   const unique = new Set<string>();
   for (const issue of error.issues) {
     unique.add(`/${issue.path.join("/")}: ${issue.message}`);
@@ -1251,7 +1256,8 @@ export function evaluateAssertions(definition: PlainRecord, profiles: PlainRecor
     }
     const operator = assertion["operator"] as string;
     if (operator === "present" || operator === "absent") {
-      const passed = operator === "present" ? present : !present;
+      const hasValue = present && actual !== null && actual !== undefined;
+      const passed = operator === "present" ? hasValue : !hasValue;
       if (!passed) {
         throw new ScenarioAssertionError(
           `scenario ${scenarioId} assertion ${assertionId} (${context}): ` +

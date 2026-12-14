@@ -1,4 +1,5 @@
 import { dewPointC, dewPointDepressionC } from "@azohra/meteo.briefing/derive";
+import { exists, type TransportFetch } from "../providers/transport.js";
 
 export const KELVIN = 273.15;
 
@@ -121,6 +122,39 @@ export function parseCycleStamp(
     throw new Error(`referenceTime hour ${hour} is not a ${name} cycle (${runHours.join("/")})`);
   }
   return { date: `${match[1]}${match[2]}${match[3]}`, hour };
+}
+
+/**
+ * Probes the last two UTC calendar days against `runHours` (newest-first) and
+ * returns the first cycle for which every URL from `probeUrls` answers 200.
+ */
+export async function probeLatestCompleteRun(
+  runHours: readonly string[],
+  probeUrls: (date: string, hour: string) => readonly string[],
+  fetchImpl: TransportFetch,
+  now: () => Date = () => new Date(),
+): Promise<CycleRun | null> {
+  const current = now();
+  for (const dayOffset of [0, 1]) {
+    const day = new Date(current.getTime() - dayOffset * 86_400_000);
+    const date = day.toISOString().slice(0, 10).replaceAll("-", "");
+    for (const hour of runHours) {
+      if (dayOffset === 0 && Number.parseInt(hour, 10) > current.getUTCHours()) {
+        continue;
+      }
+      let complete = true;
+      for (const url of probeUrls(date, hour)) {
+        if (!(await exists(url, fetchImpl))) {
+          complete = false;
+          break;
+        }
+      }
+      if (complete) {
+        return { date, hour };
+      }
+    }
+  }
+  return null;
 }
 
 export function manifestInstant(): string {

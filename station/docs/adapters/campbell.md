@@ -25,6 +25,7 @@ takes:
 | `currentIntervalSeconds` | positive number, default `3` | Current-table interval, verified against the header and published as `samplingWindowSeconds`. |
 | `historyPeriodMinutes` | positive number, default `5` | History-table interval, verified against the header and published as `history.periodMinutes`. |
 | `currentCacheTtlSeconds` | number ≥ 3, default `15` | Cache TTL for the current table (the history table caches for 120 s). |
+| `fields` | `CampbellFieldMap`, optional | Overrides column names, units, or field contracts (`current` and `history` tables) when a logger program differs from `CAMPBELL_FIELD_CONTRACTS`. |
 
 Campbell has no vendor default for `pageUrl`; omitting it leaves `pageUrl:
 null`.
@@ -76,12 +77,14 @@ history table.
 
 ## What the adapter guards
 
-- **Pinned field schemas:** The current table must define `Wind_Speed` (Avg),
-  `Wind_Lull` (Min), and `Wind_Gust` (Max) in `kilometers/hour`, plus
-  `WindDir` (Smp) in `degrees`. The history table must define `Temp` and
-  `Wind_Chill` (Smp, `Deg C`), `WindDir`, and `WS_kph_Max`/`Avg`/`Min`. Any
-  change in column name, process, type, or units throws so a reprogrammed
-  logger degrades to `unavailable` rather than misreading columns.
+- **Configurable field contracts:** By default (`CAMPBELL_FIELD_CONTRACTS`),
+  the current table expects `Wind_Speed` (Avg), `Wind_Lull` (Min), and
+  `Wind_Gust` (Max) in `kilometers/hour`, plus `WindDir` (Smp) in `degrees`,
+  and the history table expects `Temp`, `Wind_Chill` (`Deg C`), `WindDir`, and
+  `WS_kph_Max`/`Avg`/`Min`. Pass `fields` (`CampbellFieldMap`) to adapt to a
+  custom logger program while preserving strict contract validation. Any
+  unexpected change in column name, process, type, or units throws so a
+  reprogrammed logger degrades to `unavailable` rather than misreading columns.
 - **Header checks:** Every response's `station_name` (after the colon in
   `source`), `table_name`, and record interval must match config, and `more`
   must be `false`.

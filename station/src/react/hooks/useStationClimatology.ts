@@ -24,7 +24,7 @@ export function useStationClimatology(
   const store = useMemo(
     () =>
       createStationClimatologyStore(climatologyEndpoint(base, stationId), {
-        fetchInit: fetchInitRef.current,
+        fetchInit: () => fetchInitRef.current,
       }),
     [base, stationId],
   );

@@ -127,9 +127,9 @@ export function lazyJ2kPool(options: J2kDecoderPoolOptions = {}): LazyJ2kPool {
   let poolPromise: Promise<J2kDecoderPool> | undefined;
   const pool = (): Promise<J2kDecoderPool> => (poolPromise ??= createNodeJ2kDecoderPool(options));
   return {
-    decode: async (codestream) => (await pool()).decode(codestream),
+    decode: async (codestream) => (await pool()).decode(codestream, { transfer: true }),
     decodeSampled: async (codestream, scaling, indices) =>
-      (await pool()).decodeSampled(codestream, scaling, indices),
+      (await pool()).decodeSampled(codestream, scaling, indices, { transfer: true }),
     close: async () => {
       const pending = poolPromise;
       poolPromise = undefined;

@@ -2,8 +2,7 @@ import { parseCodestream } from "./codestream.js";
 import { inverseDwt53 } from "./dwt.js";
 import type { ResolutionInfo } from "./packets.js";
 import { parsePackets } from "./packets.js";
-import { placeCodeblock } from "./parallel.js";
-import { decodeCodeblock } from "./t1.js";
+import { decodeCodeblockInto } from "./t1.js";
 
 export interface J2kDecodeResult {
   /** Raw integer samples in raster order, DC-shifted and range-clamped. */
@@ -59,7 +58,7 @@ export function decodeJ2k(codestream: Uint8Array): J2kDecodeResult {
   const tile = new Int32Array(width * height);
 
   for (const task of tasks) {
-    const coefficients = decodeCodeblock(
+    decodeCodeblockInto(
       codestream,
       task.byteOffset,
       task.byteLength,
@@ -68,8 +67,11 @@ export function decodeJ2k(codestream: Uint8Array): J2kDecodeResult {
       task.band,
       task.numbps,
       task.passes,
+      tile,
+      width,
+      task.tileX,
+      task.tileY,
     );
-    placeCodeblock(tile, width, task, coefficients);
   }
 
   finishTile(tile, resolutions, header.bitsPerSample, header.isSigned);

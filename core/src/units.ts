@@ -9,9 +9,9 @@ export function msToKmh(speedMps: number): number {
   return speedMps * KMH_PER_MPS;
 }
 
-/* Returns the wind speed unchanged, or throws when it is outside the plausible 0–140 m/s range. */
+/* Returns the wind speed unchanged, or throws when it is non-finite or outside the plausible 0–140 m/s range. */
 export function plausibleWindMps(value: number, subject: string): number {
-  if (value < 0 || value > 140) {
+  if (!Number.isFinite(value) || value < 0 || value > 140) {
     throw new Error(`${subject} returned an invalid wind speed`);
   }
   return value;

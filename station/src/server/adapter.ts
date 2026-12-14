@@ -18,6 +18,14 @@ import {
 } from "./environment.js";
 import { DEFAULT_HISTORY_HOURS } from "./feed.js";
 
+/** Raised when a history query asks for a sampling period the source cannot serve. */
+export class InvalidHistoryPeriodError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidHistoryPeriodError";
+  }
+}
+
 export type StationAdapterMode = "full" | "current";
 
 export type StationAdapterOptions = {

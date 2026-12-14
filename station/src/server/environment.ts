@@ -50,13 +50,13 @@ export const UPSTREAM_RESPONSE_LIMIT_BYTES = 524_288;
 
 const MEMORY_CACHE_MAX_ENTRIES = 500;
 
-export function memoryCache(): FeedCache {
+export function memoryCache(now: () => Date = () => new Date()): FeedCache {
   const entries = new Map<string, { value: string; expiresAtMs: number }>();
   return {
     async get(key) {
       const entry = entries.get(key);
       if (!entry) return null;
-      if (Date.now() >= entry.expiresAtMs) {
+      if (now().getTime() >= entry.expiresAtMs) {
         entries.delete(key);
         return null;
       }
@@ -64,7 +64,7 @@ export function memoryCache(): FeedCache {
     },
     async put(key, value, ttlSeconds) {
       entries.delete(key);
-      entries.set(key, { value, expiresAtMs: Date.now() + ttlSeconds * 1_000 });
+      entries.set(key, { value, expiresAtMs: now().getTime() + ttlSeconds * 1_000 });
       while (entries.size > MEMORY_CACHE_MAX_ENTRIES) {
         const oldest = entries.keys().next().value;
         if (oldest === undefined) break;
@@ -298,6 +298,7 @@ export async function boundedResponseText(
   limitBytes: number,
   subject: string,
 ): Promise<string> {
+  if (response.status === 204) return "";
   const reader = response.body?.getReader();
   if (!reader) throw new UpstreamError(`${subject} returned no body`);
   const decoder = new TextDecoder();

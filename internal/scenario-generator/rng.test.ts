@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { PythonRandom, randomFromMaterial } from "../src/scenario/rng.js";
+import { PythonRandom, randomFromMaterial } from "./rng.mjs";
 
 const MATERIAL = '[42,"symmetric",0,"column"]';
 

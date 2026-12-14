@@ -10,7 +10,7 @@ import {
   type StationTelemetry,
 } from "../../contract.js";
 import { isCalm, normalizeDegrees, pressureTendency, seaLevelPressureHpa } from "../../derive.js";
-import { UpstreamError } from "@azohra/meteo.core";
+import { UpstreamError, plausibleWindMps } from "@azohra/meteo.core";
 import type { DirectionArc } from "@azohra/meteo.core";
 import { sseEvents } from "../../sse.js";
 import {
@@ -19,6 +19,7 @@ import {
 } from "../../windnerd.js";
 import { windnerdStationUrl, type WindnerdStationConfig } from "../config.js";
 import {
+  InvalidHistoryPeriodError,
   defineStationAdapter,
   type StationAdapterResult,
   type StationAdapterUnavailable,
@@ -51,12 +52,22 @@ const SENSOR_VALUE_LOOKBACK_MS = 15 * 60_000;
 /* Every WindNerd speed — records series, digest blocks, live samples — is
  * m/s; the vendor's own dashboard multiplies by 3.6 for its km/h display
  * (verified 2026-08-14: location 240's hourly wind_avg_1D values times 3.6
- * reproduce the station page's km/h table exactly). */
-const MAX_WIND_MPS = 140;
+ * reproduce the station page's km/h table exactly). Plausibility bounds
+ * come from @azohra/meteo.core's plausibleWindMps. */
 const STATION_PRESSURE_MIN_HPA = 300;
 const STATION_PRESSURE_MAX_HPA = 1100;
 const BATTERY_VOLTAGE_MIN = 0;
 const BATTERY_VOLTAGE_MAX = 100;
+
+function isPlausibleWind(value: unknown): value is number {
+  if (typeof value !== "number") return false;
+  try {
+    plausibleWindMps(value, "WindNerd");
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export type WindnerdAdapterOptions = StationAdapterOptions & {
   recordsUrl?: string;
@@ -140,8 +151,8 @@ export const loadWindnerdStation = defineStationAdapter<
     url.searchParams.set("to", now.toISOString());
     url.searchParams.set("period", String(periodMinutes));
 
-    const records = parseWindnerdRecords(
-      await fetchUpstreamText(environment, {
+    const [recordsText, enrichment] = await Promise.all([
+      fetchUpstreamText(environment, {
         url,
         cacheKey: `windnerd/${config.locationId}/${historyHours}/${periodMinutes}`,
         cacheTtlSeconds:
@@ -151,17 +162,26 @@ export const loadWindnerdStation = defineStationAdapter<
             : AGGREGATE_CACHE_TTL_SECONDS),
         subject: `WindNerd location ${config.locationId}`,
       }),
-      config.locationId,
-      config.hasPressure,
-    );
+      loadWindnerdLocationEnrichment(config, environment, options),
+    ]);
+    const records = parseWindnerdRecords(recordsText, config.locationId, config.hasPressure);
     const points = windnerdHistoryPoints(records, config);
     const last = points[points.length - 1];
     if (!last) return { unavailable: "not_reporting" };
+    if (enrichment.error !== undefined) {
+      logUpstreamFailure(
+        environment,
+        `${config.name} location metadata unavailable`,
+        enrichment.error,
+        {
+          station: config.id,
+        },
+      );
+    }
     const lastMs = Date.parse(last.observedAt);
-    const enrichment = await loadWindnerdLocationEnrichment(config, environment, options);
 
     return {
-      meta: enrichment,
+      meta: enrichment.meta,
       reading: {
         observedAt: last.observedAt,
         windAvgMps: last.windAvgMps,
@@ -270,7 +290,7 @@ export async function loadWindnerdHistory(
 ): Promise<History> {
   const { fromMs, toMs, periodMinutes } = query;
   if (!(WINDNERD_RECORD_PERIODS_MINUTES as readonly number[]).includes(periodMinutes)) {
-    throw new Error(
+    throw new InvalidHistoryPeriodError(
       `WindNerd location ${config.locationId}: periodMinutes must be one of ` +
         `${WINDNERD_RECORD_PERIODS_MINUTES.join(", ")}, got ${periodMinutes}`,
     );
@@ -414,11 +434,11 @@ function summaryPoints(
     typeof entry === "number" && Number.isFinite(entry) && entry >= minimum && entry <= maximum
       ? entry
       : null;
+  const windOrNull = (entry: unknown) => (isPlausibleWind(entry) ? entry : null);
   for (const [index, entry] of entries.entries()) {
     if (entry == null) continue; /* an empty step stays absent, never zeroed */
     if (!isRecord(entry)) return null;
-    const windAvgMps =
-      finiteIn(entry.wind_avg_1D, 0, MAX_WIND_MPS) ?? finiteIn(entry.wind_avg_2D, 0, MAX_WIND_MPS);
+    const windAvgMps = windOrNull(entry.wind_avg_1D) ?? windOrNull(entry.wind_avg_2D);
     const windDirectionDeg = finiteIn(entry.wind_dir, 0, 360);
     if (windAvgMps == null || (windDirectionDeg == null && entry.wind_dir != null)) return null;
     points.push({
@@ -426,10 +446,10 @@ function summaryPoints(
         anchorMs - (entries.length - 1 - index) * stepMinutes * 60_000,
       ).toISOString(),
       windAvgMps,
-      windGustMps: finiteIn(entry.wind_max, 0, MAX_WIND_MPS),
-      windLullMps: finiteIn(entry.wind_min, 0, MAX_WIND_MPS),
+      windGustMps: windOrNull(entry.wind_max),
+      windLullMps: windOrNull(entry.wind_min),
       windDirectionDeg: wireDirection(windAvgMps, windDirectionDeg),
-      windVectorAvgMps: finiteIn(entry.wind_avg_2D, 0, MAX_WIND_MPS),
+      windVectorAvgMps: windOrNull(entry.wind_avg_2D),
       temperatureC: null,
     });
   }
@@ -505,6 +525,12 @@ export function parseWindnerdLiveDigest(value: unknown, locationId: number): Win
     return entry as number;
   };
 
+  const windOrNull = (entry: unknown, name: string): number | null => {
+    if (entry == null) return null;
+    if (!isPlausibleWind(entry)) fail(name);
+    return entry as number;
+  };
+
   if (typeof recent.date_utc !== "string") fail("digest time");
   const observedAt = recordTimeToIso(recent.date_utc as string, locationId);
 
@@ -515,16 +541,16 @@ export function parseWindnerdLiveDigest(value: unknown, locationId: number): Win
   const wind = isRecord(lastMinute) ? lastMinute : recent;
 
   const windAvgMps =
-    rangeOrNull(wind.wind_avg_1D, 0, MAX_WIND_MPS, "wind_avg_1D") ??
-    rangeOrNull(wind.wind_avg_2D, 0, MAX_WIND_MPS, "wind_avg_2D") ??
+    windOrNull(wind.wind_avg_1D, "wind_avg_1D") ??
+    windOrNull(wind.wind_avg_2D, "wind_avg_2D") ??
     fail("wind average");
   const windDirectionDeg = rangeOrNull(wind.wind_dir, 0, 360, "wind_dir");
 
   return {
     observedAt,
     windAvgMps,
-    gustMps: rangeOrNull(wind.wind_max, 0, MAX_WIND_MPS, "wind_max"),
-    lullMps: rangeOrNull(wind.wind_min, 0, MAX_WIND_MPS, "wind_min"),
+    gustMps: windOrNull(wind.wind_max, "wind_max"),
+    lullMps: windOrNull(wind.wind_min, "wind_min"),
     windDirectionDeg,
     temperatureC: rangeOrNull(recent.temperature, -Infinity, Infinity, "temperature"),
     stationPressureHpa: rangeOrNull(
@@ -558,12 +584,7 @@ export function parseWindnerdLiveSampleRecords(
       const record = entry as Record<string, unknown>;
       const speedMps = record.sp;
       const directionDeg = record.dir ?? null;
-      if (
-        typeof speedMps !== "number" ||
-        !Number.isFinite(speedMps) ||
-        speedMps < 0 ||
-        speedMps > MAX_WIND_MPS
-      ) {
+      if (!isPlausibleWind(speedMps)) {
         fail("sample sp");
       }
       if (
@@ -706,14 +727,11 @@ async function loadWindnerdLocationEnrichment(
   config: WindnerdStationConfig,
   environment: ResolvedEnvironment,
   options: WindnerdAdapterOptions,
-): Promise<Partial<StationMeta>> {
+): Promise<{ meta: Partial<StationMeta>; error?: unknown }> {
   try {
     const parsed = await loadWindnerdLocation(config, environment, options);
-    return windnerdEnrichedMeta(config, parsed.location, parsed.broadcastDelaySeconds);
+    return { meta: windnerdEnrichedMeta(config, parsed.location, parsed.broadcastDelaySeconds) };
   } catch (error) {
-    logUpstreamFailure(environment, `${config.name} location metadata unavailable`, error, {
-      station: config.id,
-    });
     /* Negative-cache misses so a dead stream is not retried every poll. */
     const nothing: CachedWindnerdLocation = { location: null, broadcastDelaySeconds: null };
     await environment.cache.put(
@@ -721,7 +739,7 @@ async function loadWindnerdLocationEnrichment(
       JSON.stringify(nothing),
       LOCATION_MISS_CACHE_TTL_SECONDS,
     );
-    return {};
+    return { meta: {}, error };
   }
 }
 
@@ -805,8 +823,11 @@ export function parseWindnerdRecords(
   const fail = (name: string): never => {
     throw new Error(`WindNerd location ${locationId} returned an invalid ${name}`);
   };
-  const speeds = (name: string) =>
-    numberSeries(records[name], dates.length, 0, MAX_WIND_MPS, name, fail);
+  const speeds = (name: string) => windSeries(records[name], dates.length, name, fail);
+  const optionalWindSeries = (name: string) =>
+    records[name] == null
+      ? dates.map(() => null)
+      : nullableWindSeries(records[name], dates.length, name, fail);
   /* A missing column reads as all-null; boards publish different sensor sets. */
   const optionalSeries = (name: string, minimum = -Infinity, maximum = Infinity) =>
     records[name] == null
@@ -825,7 +846,7 @@ export function parseWindnerdRecords(
       : nullableSeries(records[name], dates.length, name, fail, minimum, maximum);
   return {
     averageSpeedMps: speeds("wind_avg_1D"),
-    vectorAverageSpeedMps: optionalSeries("wind_avg_2D", 0, MAX_WIND_MPS),
+    vectorAverageSpeedMps: optionalWindSeries("wind_avg_2D"),
     windDirectionDeg: nullableSeries(records.wind_dir, dates.length, "wind_dir", fail, 0, 360),
     gustSpeedMps: speeds("wind_max"),
     lullSpeedMps: speeds("wind_min"),
@@ -860,25 +881,36 @@ function latestSensorValue(
   return null;
 }
 
-function numberSeries(
+function windSeries(
   value: unknown,
   length: number,
-  minimum: number,
-  maximum: number,
   name: string,
   fail: (name: string) => never,
 ): number[] {
   if (
     !Array.isArray(value) ||
     value.length !== length ||
-    value.some(
-      (entry) =>
-        typeof entry !== "number" || !Number.isFinite(entry) || entry < minimum || entry > maximum,
-    )
+    value.some((entry) => !isPlausibleWind(entry))
   ) {
     fail(name);
   }
   return value as number[];
+}
+
+function nullableWindSeries(
+  value: unknown,
+  length: number,
+  name: string,
+  fail: (name: string) => never,
+): Array<number | null> {
+  if (
+    !Array.isArray(value) ||
+    value.length !== length ||
+    value.some((entry) => entry != null && !isPlausibleWind(entry))
+  ) {
+    fail(name);
+  }
+  return value as Array<number | null>;
 }
 
 function nullableSeries(

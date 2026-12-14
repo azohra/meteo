@@ -44,6 +44,7 @@ export const noSleep = async (_ms: number): Promise<void> => {};
 const WIRE_ENV = [
   "METEO_DATAMART_BASE",
   "METEO_RRFS_BASE",
+  "METEO_GOES_BASE",
   "METEO_DATA_BASE",
   "METEO_S3_ENDPOINT",
   "R2_ENDPOINT",

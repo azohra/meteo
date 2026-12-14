@@ -41,8 +41,12 @@ installed package. Archived documents remain readable across upgrades. See
 | Observation | `parseObservationDocumentJson` | `observationDocumentSchema` / `ObservationDocument` | `OBSERVATION_SCHEMA_VERSION` (<code>{OBSERVATION_SCHEMA_VERSION}</code>) | `<model>/sites/<site>.json` |
 
 Every `*Json` parser has a counterpart without the `Json` suffix for
-already-parsed values (for example `parseSiteForecast`). All guards return the
-typed document or `null`; they never coerce invalid input.
+already-parsed values (for example `parseSiteForecast`). All `parse*` guards
+return the typed document or `null`; they never coerce invalid input. When you
+need structured failure diagnostics (for example in upload forms or CI checks),
+every family also exports `safeParse*` and `safeParse*Json` (such as
+`safeParseSiteForecastJson`), returning `{ ok: true, value }` or
+`{ ok: false, issues }` with field paths and messages.
 
 ```ts title="validate-profile.ts"
 import {

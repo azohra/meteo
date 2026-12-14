@@ -1,5 +1,4 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { importDist } from "./lib/import-dist.mjs";
@@ -7,13 +6,7 @@ import { escapeXml } from "./lib/xml.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const req = createRequire(join(root, "package.json"));
-const React = req("react");
-const { renderToStaticMarkup } = req("react-dom/server");
-const h = React.createElement;
-
 const core = await importDist(root, "station");
-const { CurrentConditions } = await importDist(root, "station/react");
 const { EXHIBIT_THRESHOLDS, LAUNCH_RIDGE_META, mulberry32, smooth } = await importDist(
   root,
   "station/fixtures",
@@ -77,106 +70,130 @@ function parseTokenBlock(arm) {
   return tokens;
 }
 
-/* The style block's projection: keys are token names with their first
-   `--meteo-` or `--wind-` prefix stripped. */
-function parseTokens(arm) {
-  const tokens = {};
-  for (const { name, value } of parseTokenBlock(arm)) {
-    const short = name.match(/^--(?:meteo|wind)-([a-z0-9-]+)$/)?.[1];
-    if (short !== undefined) tokens[short] = value;
+function tokenMap(arm) {
+  return new Map(parseTokenBlock(arm).map(({ name, value }) => [name, value]));
+}
+
+function resolveCssVars(value, tokens) {
+  let resolved = value;
+  for (;;) {
+    const start = resolved.indexOf("var(");
+    if (start === -1) return resolved;
+    let depth = 0;
+    let end = start + "var".length;
+    for (; end < resolved.length; end += 1) {
+      if (resolved[end] === "(") depth += 1;
+      if (resolved[end] === ")") {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    const inner = resolved.slice(start + "var(".length, end);
+    const [name, fallback = ""] = splitTopLevel(inner);
+    const replacement = tokens.get(name) ?? fallback;
+    resolved = resolved.slice(0, start) + replacement + resolved.slice(end + 1);
   }
-  return tokens;
 }
 
-const THEMES = {
-  light: parseTokens("light"),
-  dark: parseTokens("dark"),
-};
-
-function darken(hex, keep = 0.72) {
-  const value = Number.parseInt(hex.slice(1), 16);
-  const channel = (shift) =>
-    Math.round(((value >> shift) & 0xff) * keep)
-      .toString(16)
-      .padStart(2, "0");
-  return `#${channel(16)}${channel(8)}${channel(0)}`;
+function collectClasses(markup) {
+  const classes = new Set();
+  for (const match of markup.matchAll(/\bclass="([^"]+)"/g)) {
+    for (const name of match[1].split(/\s+/)) {
+      if (name) classes.add(name);
+    }
+  }
+  return classes;
 }
 
-function styleBlock(t) {
-  const bands = [0, 1, 2, 3, 4].map((band) => t[`band-${band}`]);
-  const perBand = (selector, property) =>
-    bands.map((color, band) => `${selector}.meteo-band-${band}{${property}:${color}}`).join("\n");
-  return `<style>
-text{font-family:${t.font};font-size:10.5px;fill:${t.muted}}
-.meteo-wind-dial-face{fill:${t["surface-raised"]}}
-.meteo-wind-dial-bezel-in{stop-color:${t["surface-raised"]};stop-opacity:0}
-.meteo-wind-dial-bezel-out{stop-color:${t.ink};stop-opacity:0.1}
-.meteo-wind-dial-ring{fill:none;stroke:${t.border};stroke-width:1.5}
-.meteo-wind-dial-arc{fill:none;stroke:${t.accent};stroke-width:5.5;stroke-linecap:round}
-${perBand(".meteo-wind-dial-arc", "stroke")}
-.meteo-wind-dial-tick{stroke:${t.muted};stroke-width:1;opacity:0.55}
-.meteo-wind-dial-tick-cardinal{stroke:${t.ink};stroke-width:2;opacity:0.9}
-.meteo-wind-dial-letter{font-size:11px;font-weight:600;fill:${t.muted}}
-.meteo-wind-needle-blade{fill:${t.accent}}
-.meteo-wind-needle-counterweight{fill:${t.accent}}
-.meteo-wind-dial-hub{fill:${t["surface-raised"]};stroke:${t.border};stroke-width:1.5}
-.meteo-wind-dial-speed{font-size:37px;font-weight:750;fill:${t.ink}}
-.meteo-wind-dial-unit{font-size:10px;fill:${t.muted}}
-.meteo-grid-line{stroke:${t.grid};stroke-width:1}
-.meteo-wind-zone{stroke:none;fill-opacity:0.05}
-${perBand(".meteo-wind-zone", "fill")}
-.meteo-wind-threshold{stroke-width:1;stroke-dasharray:2 5;opacity:0.7}
-${perBand(".meteo-wind-threshold", "stroke")}
-.meteo-wind-threshold-label{font-size:9px;font-weight:650}
-${perBand(".meteo-wind-threshold-label", "fill")}
-.meteo-wind-guide{stroke:${t.grid};stroke-width:1;stroke-dasharray:1 4}
-.meteo-wind-band{fill:${t["wind-band-fill"]};stroke:none}
-.meteo-wind-mean-segment{fill:none;stroke-width:3.5;stroke-linecap:round}
-${perBand(".meteo-wind-mean-segment", "stroke")}
-.meteo-wind-row-label{font-size:9px;letter-spacing:0.08em}
-.meteo-wind-vane-label{font-size:9px}
-.meteo-wind-vane-value{font-size:9px}
-.meteo-wind-vane{fill:none;stroke:${t["wind-vane"]};stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.meteo-wind-gap-hatch{stroke:${t.gap};stroke-width:1.25}
-.meteo-wind-rose-grid{fill:none;stroke:${t.grid};stroke-width:1}
-.meteo-wind-rose-tick{stroke:${t.muted};stroke-width:1;opacity:0.35}
-.meteo-wind-rose-letter{font-size:12.5px;font-weight:650;fill:${t.ink}}
-.meteo-wind-rose-ring-label{font-size:8.5px;fill:${t.muted}}
-.meteo-wind-rose-petal{fill:${t.accent};fill-opacity:0.85;stroke:${darken(t.accent)};stroke-width:1;stroke-linejoin:round}
-${bands
-  .map(
-    (color, band) =>
-      `.meteo-wind-rose-petal.meteo-band-${band}{fill:${color};stroke:${darken(color)}}`,
-  )
-  .join("\n")}
-.meteo-wind-rose-hub{fill:${t.surface};stroke:${t.border};stroke-width:1}
-.meteo-wind-rose-dot{fill:${t.muted}}
-.hw-card{fill:${t.surface};stroke:${t.border};stroke-width:1}
-.hw-raised{fill:${t["surface-raised"]}}
-.hw-border{stroke:${t.border};stroke-width:1}
-.hw-name{font-size:20px;font-weight:700;fill:${t.ink};letter-spacing:-0.2px}
-.hw-meta{font-size:12px;fill:${t.muted}}
-.hw-micro{font-size:10px;font-weight:600;letter-spacing:0.08em;fill:${t.muted}}
-.hw-big{font-size:22px;font-weight:700;fill:${t.ink}}
-.hw-strong{font-size:14px;font-weight:650;fill:${t.ink}}
-.hw-dim{font-size:13px;fill:${t.muted}}
-.hw-accent-strong{font-size:12px;font-weight:700;fill:${t.accent}}
-.hw-italic{font-size:12px;font-style:italic;fill:${t.muted}}
-.hw-pill{fill:${t["freshness-live"]};fill-opacity:0.13}
-.hw-pill-dot{fill:${t["freshness-live"]}}
-.hw-pill-text{font-size:12px;font-weight:600;fill:${t["freshness-live"]}}
-.hw-vane-accent{fill:none;stroke:${t.accent};stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.hw-table-strong{font-size:13px;font-weight:650;fill:${t.ink}}
-.hw-table-num{font-size:14px;font-weight:700;fill:${t.ink}}
-.hw-wordmark{font-size:44px;font-weight:600;letter-spacing:-1.2px;fill:${t.ink}}
-.hw-wordmark-sub{font-size:12px;font-weight:650;letter-spacing:0.34em;fill:${t.muted}}
-</style>`;
+function parseStylesheetRules(css) {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const layerMatch = /@layer\s+meteo\s*\{([\s\S]*)\}\s*$/.exec(stripped);
+  const body = layerMatch ? layerMatch[1] : stripped;
+  const rules = [];
+  let cursor = 0;
+  while (cursor < body.length) {
+    const open = body.indexOf("{", cursor);
+    if (open === -1) break;
+    const selectorText = body.slice(cursor, open).trim();
+    let depth = 1;
+    let close = open + 1;
+    while (close < body.length && depth > 0) {
+      if (body[close] === "{") depth += 1;
+      else if (body[close] === "}") depth -= 1;
+      close += 1;
+    }
+    const block = body.slice(open + 1, close - 1).trim();
+    cursor = close;
+    if (
+      !selectorText ||
+      selectorText.startsWith("@") ||
+      selectorText.includes(":where(.meteo-root")
+    ) {
+      continue;
+    }
+    rules.push({
+      selectors: splitTopLevel(selectorText).map((s) => s.replace(/\s+/g, " ").trim()),
+      declarations: block.replace(/\s+/g, " ").trim(),
+    });
+  }
+  return rules;
+}
+
+const SHEET_RULES = parseStylesheetRules(stylesCss);
+
+function selectorUsesClasses(selector, usedClasses) {
+  const withoutWhere = selector.replace(/:where\(([^)]+)\)/g, "$1");
+  if (withoutWhere.includes(":")) return false;
+  if (selector.includes(":where(")) {
+    const referenced = [...selector.matchAll(/\.(meteo-[a-z0-9-]+)/g)].map((m) => m[1]);
+    return referenced.some((name) => usedClasses.has(name));
+  }
+  const referenced = [...selector.matchAll(/\.(meteo-[a-z0-9-]+)/g)].map((m) => m[1]);
+  return referenced.length > 0 && referenced.every((name) => usedClasses.has(name));
+}
+
+function compiledStationRules(arm, usedClasses) {
+  const tokens = tokenMap(arm);
+  const lines = [];
+  for (const rule of SHEET_RULES) {
+    const kept = rule.selectors.filter((selector) => selectorUsesClasses(selector, usedClasses));
+    if (kept.length === 0) continue;
+    const resolved = resolveCssVars(rule.declarations, tokens).replace(/;\s*$/, "");
+    lines.push(`${kept.join(",")}{${resolved}}`);
+  }
+  return lines.join("\n");
+}
+
+function heroChromeStyles(arm) {
+  const tokens = tokenMap(arm);
+  const get = (name) => tokens.get(`--meteo-${name}`);
+  return [
+    `text{font-family:${get("font")};font-size:10.5px;fill:${get("muted")}}`,
+    `.hw-card{fill:${get("surface")};stroke:${get("border")};stroke-width:1}`,
+    `.hw-raised{fill:${get("surface-raised")}}`,
+    `.hw-border{stroke:${get("border")};stroke-width:1}`,
+    `.hw-name{font-size:20px;font-weight:700;fill:${get("ink")};letter-spacing:-0.2px}`,
+    `.hw-meta{font-size:12px;fill:${get("muted")}}`,
+    `.hw-micro{font-size:10px;font-weight:600;letter-spacing:0.08em;fill:${get("muted")}}`,
+    `.hw-big{font-size:22px;font-weight:700;fill:${get("ink")}}`,
+    `.hw-strong{font-size:14px;font-weight:650;fill:${get("ink")}}`,
+    `.hw-dim{font-size:13px;fill:${get("muted")}}`,
+    `.hw-accent-strong{font-size:12px;font-weight:700;fill:${get("accent")}}`,
+    `.hw-pill{fill:${get("freshness-live")};fill-opacity:0.13}`,
+    `.hw-pill-dot{fill:${get("freshness-live")}}`,
+    `.hw-pill-text{font-size:12px;font-weight:600;fill:${get("freshness-live")}}`,
+    `.hw-vane-accent{fill:none;stroke:${get("accent")};stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}`,
+  ].join("\n");
+}
+
+function styleBlock(arm, body) {
+  const usedClasses = collectClasses(body);
+  return `<style>\n${heroChromeStyles(arm)}\n${compiledStationRules(arm, usedClasses)}\n</style>`;
 }
 
 const NOW_MS = Date.parse("2025-06-21T20:00:00Z");
 const TZ_OFFSET_MS = -7 * 3_600_000;
 const PERIOD_MINUTES = 5;
-const THRESHOLDS = EXHIBIT_THRESHOLDS.values.map((kmh) => kmh / 3.6);
 
 const iso = (ms) => new Date(ms).toISOString();
 const mps = (kmh) => Math.round((kmh / 3.6) * 100) / 100;
@@ -241,15 +258,7 @@ const text = (x, y, cls, content, anchor) =>
   `<text class="${cls}" x="${n(x)}" y="${n(y)}"${anchor ? ` text-anchor="${anchor}"` : ""}>${esc(content)}</text>`;
 
 const svgDocument = (width, height, theme, label, body) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">${styleBlock(THEMES[theme])}${body}</svg>`;
-
-function extractSvg(markup, className, x, y) {
-  const marker = markup.indexOf(`class="${className}"`);
-  if (marker === -1) throw new Error(`render carries no <svg class="${className}">`);
-  const open = markup.lastIndexOf("<svg", marker);
-  const close = markup.indexOf("</svg>", marker) + "</svg>".length;
-  return `<svg x="${n(x)}" y="${n(y)}"${markup.slice(open + 4, close)}`;
-}
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">${styleBlock(theme, body)}${body}</svg>`;
 
 function cardChrome(width, height, headerBottom, radius = 14) {
   const inner = radius - 1;
@@ -276,147 +285,36 @@ function flank(cx, cy, label, valueKmh) {
   );
 }
 
-function plotSvg({
-  points,
-  thresholds,
-  width,
-  x,
-  y,
-  idPrefix,
-  gapRangesMs,
-  withBand,
-  vaneValue,
-  formatTick,
-}) {
-  const frame = core.chartFrame(width);
-  const scales = core.chartScales(points, frame);
-  const vanes = core.thinVanes(points);
-  const parts = [];
-
-  const cuts = [0, ...thresholds.filter((b) => b > 0 && b < scales.scaleMax), scales.scaleMax];
-  for (let index = 0; index < cuts.length - 1; index += 1) {
-    const [lower, upper] = [cuts[index], cuts[index + 1]];
-    const band = core.speedBand((lower + upper) / 2, thresholds);
-    parts.push(
-      `<rect class="meteo-wind-zone meteo-band-${band}" x="${n(frame.left)}" y="${n(scales.yAt(upper))}" width="${n(frame.right - frame.left)}" height="${n(scales.yAt(lower) - scales.yAt(upper))}"/>`,
-    );
-  }
-  for (const fraction of [0, 0.5, 1]) {
-    const gridY = frame.plotBottom - fraction * (frame.plotBottom - frame.plotTop);
-    parts.push(
-      `<line class="meteo-grid-line" x1="${n(frame.left)}" y1="${n(gridY)}" x2="${n(frame.right)}" y2="${n(gridY)}"/>`,
-      text(
-        frame.left - 6,
-        gridY + 5,
-        "meteo-grid-label",
-        shownKmh(scales.scaleMax * fraction),
-        "end",
-      ),
-    );
-  }
-  for (const bound of thresholds.filter((b) => b > 0 && b <= scales.scaleMax)) {
-    const band = core.speedBand(bound, thresholds);
-    parts.push(
-      `<line class="meteo-wind-threshold meteo-band-${band}" x1="${n(frame.left)}" y1="${n(scales.yAt(bound))}" x2="${n(frame.right)}" y2="${n(scales.yAt(bound))}"/>`,
-      text(
-        frame.right - 3,
-        scales.yAt(bound) - 3,
-        `meteo-wind-threshold-label meteo-band-${band}`,
-        shownKmh(bound),
-        "end",
-      ),
-    );
-  }
-  for (const vane of vanes) {
-    parts.push(
-      `<line class="meteo-wind-guide" x1="${n(scales.xAtMs(vane.midMs))}" y1="${n(frame.plotTop)}" x2="${n(scales.xAtMs(vane.midMs))}" y2="${n(frame.vaneRow - 9)}"/>`,
-    );
-  }
-  const gaps = gapRangesMs();
-  if (gaps.length > 0) {
-    parts.push(
-      `<defs><pattern id="${idPrefix}-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="meteo-wind-gap-hatch" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>`,
-      ...gaps.map(
-        ([startMs, endMs]) =>
-          `<rect fill="url(#${idPrefix}-hatch)" x="${n(scales.xAtMs(startMs))}" y="${n(frame.plotTop)}" width="${n(scales.xAtMs(endMs) - scales.xAtMs(startMs))}" height="${n(frame.plotBottom - frame.plotTop)}"/>`,
-      ),
-    );
-  }
-  if (withBand) {
-    const band = core.bandPoints(points, scales);
-    if (band != null) parts.push(`<polygon class="meteo-wind-band" points="${band}"/>`);
-  }
-  for (let index = 1; index < points.length; index += 1) {
-    const [previous, point] = [points[index - 1], points[index]];
-    const segmentBand = core.speedBand((previous.windAvgMps + point.windAvgMps) / 2, thresholds);
-    parts.push(
-      `<line class="meteo-wind-mean-segment meteo-band-${segmentBand}" x1="${n(scales.xAt(previous.observedAt))}" y1="${n(scales.yAt(previous.windAvgMps))}" x2="${n(scales.xAt(point.observedAt))}" y2="${n(scales.yAt(point.windAvgMps))}"/>`,
-    );
-  }
-  parts.push(text(frame.left - 8, frame.vaneRow + 4, "meteo-wind-row-label", words.toLabel, "end"));
-  for (const vane of vanes) {
-    parts.push(
-      vane.windDirectionDeg == null
-        ? text(scales.xAtMs(vane.midMs), frame.vaneRow + 4, "meteo-wind-vane-calm", "—", "middle")
-        : `<path class="meteo-wind-vane" d="${core.vanePath(scales.xAtMs(vane.midMs), frame.vaneRow, vane.windDirectionDeg)}"/>`,
-    );
-  }
-  for (const vane of vanes) {
-    parts.push(
-      text(
-        scales.xAtMs(vane.midMs),
-        frame.vaneLabelRow + 4,
-        "meteo-wind-vane-label",
-        vane.windDirectionDeg == null ? "—" : core.compassDirection(vane.windDirectionDeg),
-        "middle",
-      ),
-    );
-  }
-  parts.push(
-    text(frame.left - 8, frame.valueRow + 4, "meteo-wind-row-label", words.avgLabel, "end"),
-  );
-  for (const vane of vanes) {
-    parts.push(
-      text(
-        scales.xAtMs(vane.midMs),
-        frame.valueRow + 4,
-        "meteo-wind-vane-value",
-        vaneValue(vane),
-        "middle",
-      ),
-    );
-  }
-  for (const tick of core.vaneTicks(vanes, scales)) {
-    const anchor = tick.index === 0 ? "start" : tick.index === 4 ? "end" : "middle";
-    parts.push(text(tick.x, frame.labelRow, "meteo-tick", formatTick(tick.timeMs), anchor));
-  }
-  return `<svg x="${n(x)}" y="${n(y)}" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}">${parts.join("")}</svg>`;
-}
-
-function chartSvg({ points, periodMinutes, thresholds, width, x, y, idPrefix }) {
-  return plotSvg({
-    points,
-    thresholds,
-    width,
-    x,
-    y,
-    idPrefix,
-    gapRangesMs: () => core.historyGaps({ periodMinutes, points }),
-    withBand: true,
-    vaneValue: (vane) => shownKmh(vane.windAvgMps),
-    formatTick: fmtTime,
-  });
-}
-
-function renderDial() {
-  return renderToStaticMarkup(
-    h(CurrentConditions, {
+function renderDialSvg(x, y) {
+  return core.renderSceneToSvgString(
+    core.dialScene({
+      bezelId: "hero-bezel",
+      calmWord: false,
+      size: core.DIAL_SIZE,
       station: STATION,
-      servedAt: iso(NOW_MS),
-      receivedAtMs: NOW_MS,
       thresholds: EXHIBIT_THRESHOLDS,
+      unit: "kmh",
+      words,
     }),
+    { attrs: { x, y } },
   );
+}
+
+function renderChartSvg(x, y, width) {
+  const scene = core.windChartScene({
+    compareOffsetDays: undefined,
+    formatTime: (date) => fmtTime(date.getTime()),
+    hatchId: "hero-hatch",
+    history: HISTORY,
+    plotHeight: core.chartFrame(width).plotBottom - core.chartFrame(width).plotTop,
+    stationName: STATION.name,
+    thresholds: EXHIBIT_THRESHOLDS,
+    unit: "kmh",
+    width,
+    windowHours: undefined,
+    words,
+  });
+  return core.renderSceneToSvgString(scene.draw([], {}), { attrs: { x, y } });
 }
 
 function heroSvg(theme) {
@@ -442,19 +340,11 @@ function heroSvg(theme) {
     text(818, 32, "hw-pill-text", words.freshness[status]) +
     `<line class="meteo-grid-line" x1="326" y1="82" x2="326" y2="322"/>` +
     flank(43, 174, words.lullLabel, shownKmh(READING.windLullMps)) +
-    extractSvg(renderDial(), "meteo-wind-dial", 71, 102) +
+    renderDialSvg(71, 102) +
     flank(259, 174, words.gustLabel, shownKmh(READING.windGustMps)) +
     directionRow(151, 294, READING.windDirectionDeg) +
     `<text x="386" y="104"><tspan class="hw-accent-strong">${fmtTime(startMs)} – ${fmtTime(NOW_MS)}</tspan><tspan class="hw-meta"> · lull–gust band · vanes point downwind</tspan></text>` +
-    chartSvg({
-      points: HISTORY.points,
-      periodMinutes: HISTORY.periodMinutes,
-      thresholds: THRESHOLDS,
-      width: 524,
-      x: 340,
-      y: 116,
-      idPrefix: "hero",
-    }) +
+    renderChartSvg(340, 116, 524) +
     `</g>`;
   return svgDocument(
     900,

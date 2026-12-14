@@ -11,6 +11,8 @@ import { manifestInstant } from "./common.js";
 /** The publication options every run builder shares. */
 export interface PublishRunOptions {
   sitesPath: string;
+  /** Pre-parsed site catalogue (for example from the CLI), skipping a second disk read. */
+  sites?: readonly Site[];
   history?: boolean;
   outputRoot?: string;
   dataset?: DatasetOptions;
@@ -61,7 +63,8 @@ export async function publishRun(
 ): Promise<boolean> {
   const log = options.log ?? ((line: string) => console.log(line));
   const outputRoot = options.outputRoot ?? "data";
-  const sites = parseSites(readFileSync(options.sitesPath, "utf-8"), options.sitesPath);
+  const sites =
+    options.sites ?? parseSites(readFileSync(options.sitesPath, "utf-8"), options.sitesPath);
 
   const referenceTime = await publication.resolveRun();
   if (referenceTime === null) {

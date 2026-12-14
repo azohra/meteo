@@ -358,4 +358,92 @@ describe("deriveSiteForecast", () => {
     const hour = deriveSiteForecast(source, "hrdps-continental", TEST_SEMANTICS).hours[0];
     expect(hour.surface.windDirectionDeg).toBe(350);
   });
+
+  it("emits boundaryLayerTopM: null on a surface inversion even with positive heat flux", () => {
+    const source = sourceProfile();
+    source.hours[0].temperatureC = 14;
+    source.hours[0].levels[0].temperatureC = 18; // warmer aloft than surface
+    source.hours[0].sensibleHeatFluxWm2 = 120;
+
+    const derived = deriveSiteForecast(source, "hrdps-continental", TEST_SEMANTICS).hours[0]
+      .derived;
+
+    expect(derived.boundaryLayerTopM).toBeNull();
+    expect(derived.thermalVelocityMps).toBe(0);
+    expect(derived.usableLiftTopM).toBeNull();
+  });
+
+  it("scales thermalVelocityMps with local mountain elevation air density", () => {
+    const seaLevel = sourceProfile();
+    seaLevel.modelElevationM = 100;
+    seaLevel.hours[0].levels = [
+      {
+        dewPointDepressionC: 5,
+        heightM: 400,
+        pressureHpa: 975,
+        temperatureC: 20,
+        windDirectionDeg: 270,
+        windSpeedMps: 6,
+      },
+      {
+        dewPointDepressionC: 3,
+        heightM: 1000,
+        pressureHpa: 900,
+        temperatureC: 14,
+        windDirectionDeg: 280,
+        windSpeedMps: 8,
+      },
+      {
+        dewPointDepressionC: 3,
+        heightM: 1600,
+        pressureHpa: 850,
+        temperatureC: 12,
+        windDirectionDeg: 290,
+        windSpeedMps: 10,
+      },
+    ];
+
+    const mountain = sourceProfile();
+    mountain.modelElevationM = 2100;
+    mountain.hours[0].levels = [
+      {
+        dewPointDepressionC: 5,
+        heightM: 2400,
+        pressureHpa: 760,
+        temperatureC: 20,
+        windDirectionDeg: 270,
+        windSpeedMps: 6,
+      },
+      {
+        dewPointDepressionC: 3,
+        heightM: 3000,
+        pressureHpa: 700,
+        temperatureC: 14,
+        windDirectionDeg: 280,
+        windSpeedMps: 8,
+      },
+      {
+        dewPointDepressionC: 3,
+        heightM: 3600,
+        pressureHpa: 650,
+        temperatureC: 12,
+        windDirectionDeg: 290,
+        windSpeedMps: 10,
+      },
+    ];
+
+    const seaLevelDerived = deriveSiteForecast(seaLevel, "hrdps-continental", TEST_SEMANTICS)
+      .hours[0].derived;
+    const mountainDerived = deriveSiteForecast(mountain, "hrdps-continental", TEST_SEMANTICS)
+      .hours[0].derived;
+
+    // Identical AGL lapse and heat flux: thinner air at 2100 m yields higher w*.
+    expect((seaLevelDerived.boundaryLayerTopM as number) - seaLevel.modelElevationM).toBeCloseTo(
+      (mountainDerived.boundaryLayerTopM as number) - mountain.modelElevationM,
+      6,
+    );
+    expect(mountainDerived.thermalVelocityMps as number).toBeGreaterThan(
+      (seaLevelDerived.thermalVelocityMps as number) * 1.05,
+    );
+  });
 });

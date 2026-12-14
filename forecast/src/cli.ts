@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,7 +23,7 @@ class UsageError extends Error {}
 const USAGE = "usage: meteo forecast <build|publish|terrain|runs-index|catalogue> ...";
 const BUILD_USAGE =
   "usage: meteo forecast build (--model SLUG | --all) --sites PATH|dataset " +
-  "[--output PATH] [--max-steps N] [--history|--no-history] [--dry-run]";
+  "[--output PATH] [--max-steps N] [--reference-time ISO] [--history|--no-history] [--dry-run]";
 const TERRAIN_USAGE =
   "usage: meteo forecast terrain (--sites PATH|dataset [--output PATH] | --check | --sync)";
 const RUNS_INDEX_USAGE = "usage: meteo forecast runs-index [--output PATH]";
@@ -65,21 +65,52 @@ function loadSitesForCli(path: string): Site[] {
   }
 }
 
-/* Builders read sites from a path, so `--sites dataset` writes the
-   fetched catalogue to a scratch file for the build's duration. */
-async function resolveSitesPath(
+interface ResolvedSites {
+  sitesPath: string;
+  sites: readonly Site[];
+  fromDataset: boolean;
+  cleanup: () => void;
+}
+
+/* Parses the site catalogue once and returns it alongside its path so
+   builders can reuse the parsed array without a second disk read. For
+   `--sites dataset`, writes a scratch file for the build's duration so
+   callers expecting a file path still have one, then removes the scratch
+   directory in finally. */
+async function resolveSites(
   sites: string | undefined,
   overrides: CliOverrides,
-): Promise<string> {
+  { writeScratch = true }: { writeScratch?: boolean } = {},
+): Promise<ResolvedSites> {
   const requested = sites ?? process.env["METEO_SITES"];
   if (requested !== "dataset") {
-    return requiredSitesPath(sites);
+    const sitesPath = requiredSitesPath(sites);
+    return {
+      sitesPath,
+      sites: loadSitesForCli(sitesPath),
+      fromDataset: false,
+      cleanup: () => {},
+    };
   }
   const { publishedSites } = await import("./published-sites.js");
   const catalogued = await publishedSites(overrides.dataset ?? {});
-  const path = join(mkdtempSync(join(tmpdir(), "meteo-sites-")), "sites.json");
+  if (!writeScratch) {
+    return {
+      sitesPath: "dataset",
+      sites: catalogued,
+      fromDataset: true,
+      cleanup: () => {},
+    };
+  }
+  const directory = mkdtempSync(join(tmpdir(), "meteo-sites-"));
+  const path = join(directory, "sites.json");
   writeFileSync(path, JSON.stringify({ schemaVersion: SITES_SCHEMA_VERSION, sites: catalogued }));
-  return path;
+  return {
+    sitesPath: path,
+    sites: catalogued,
+    fromDataset: true,
+    cleanup: () => rmSync(directory, { recursive: true, force: true }),
+  };
 }
 
 function requiredSitesPath(sites: string | undefined): string {
@@ -125,6 +156,7 @@ async function buildCommand(
       sites: { type: "string" },
       output: { type: "string", default: DEFAULT_OUTPUT_ROOT },
       "max-steps": { type: "string" },
+      "reference-time": { type: "string" },
       history: { type: "boolean", default: false },
       "no-history": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
@@ -140,6 +172,10 @@ async function buildCommand(
   if (values.history && values["no-history"]) {
     throw new UsageError("argument --no-history: not allowed with argument --history");
   }
+  const referenceTime = values["reference-time"];
+  if (referenceTime !== undefined && referenceTime.trim() === "") {
+    throw new UsageError("argument --reference-time: must be a non-empty UTC timestamp");
+  }
 
   const models = selectedModels(values.model, values.all ?? false);
   const maxSteps =
@@ -147,47 +183,56 @@ async function buildCommand(
       ? undefined
       : parsePositiveInteger("--max-steps", values["max-steps"]);
   const history = !values["no-history"];
-  const config: PublisherConfig = {
-    sitesPath: await resolveSitesPath(values.sites, overrides),
-    outputRoot: resolvePath(values.output!),
-    history,
-    ...(maxSteps !== undefined ? { maxSteps } : {}),
-  };
-  const sites = loadSitesForCli(config.sitesPath);
-  prepareOutputRoot(config.outputRoot, { create: !values["dry-run"] });
+  const resolved = await resolveSites(values.sites, overrides, {
+    writeScratch: !values["dry-run"],
+  });
+  try {
+    const config: PublisherConfig = {
+      sitesPath: resolved.sitesPath,
+      outputRoot: resolvePath(values.output!),
+      history,
+      ...(maxSteps !== undefined ? { maxSteps } : {}),
+    };
+    prepareOutputRoot(config.outputRoot, { create: !values["dry-run"] });
 
-  if (values["dry-run"]) {
-    const cap = config.maxSteps ? `, capped at ${config.maxSteps} step(s)` : "";
-    const archives = config.history ? "" : ", skipping history archives";
-    stdout(
-      `Would build ${models.join(", ")} for ${sites.length} site(s) from ` +
-        `${config.sitesPath} into ${config.outputRoot}${cap}${archives}.`,
-    );
-    return 0;
-  }
-
-  const runBuilder = overrides.runBuilder ?? runRegisteredBuilder;
-  const buildOptions: RegistryBuildOptions = {
-    sitesPath: config.sitesPath,
-    outputRoot: config.outputRoot,
-    history: config.history,
-    ...(maxSteps !== undefined ? { maxSteps } : {}),
-  };
-  for (const slug of models) {
-    try {
-      await runBuilder(slug, buildOptions);
-    } catch (error) {
-      if (error instanceof PublisherConfigurationError) {
-        throw error;
-      }
-      if (process.env["METEO_TRACEBACK"]) {
-        stderr(error instanceof Error && error.stack ? error.stack : String(error));
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      throw new CliFailure(`${slug} build failed: ${message}`, { cause: error });
+    if (values["dry-run"]) {
+      const cap = config.maxSteps ? `, capped at ${config.maxSteps} step(s)` : "";
+      const pinned = referenceTime !== undefined ? ` at ${referenceTime}` : "";
+      const archives = config.history ? "" : ", skipping history archives";
+      stdout(
+        `Would build ${models.join(", ")}${pinned} for ${resolved.sites.length} site(s) from ` +
+          `${config.sitesPath} into ${config.outputRoot}${cap}${archives}.`,
+      );
+      return 0;
     }
+
+    const runBuilder = overrides.runBuilder ?? runRegisteredBuilder;
+    const buildOptions: RegistryBuildOptions = {
+      sitesPath: config.sitesPath,
+      sites: resolved.sites,
+      outputRoot: config.outputRoot,
+      history: config.history,
+      ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(referenceTime !== undefined ? { referenceTime } : {}),
+    };
+    for (const slug of models) {
+      try {
+        await runBuilder(slug, buildOptions);
+      } catch (error) {
+        if (error instanceof PublisherConfigurationError) {
+          throw error;
+        }
+        if (process.env["METEO_TRACEBACK"]) {
+          stderr(error instanceof Error && error.stack ? error.stack : String(error));
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        throw new CliFailure(`${slug} build failed: ${message}`, { cause: error });
+      }
+    }
+    return 0;
+  } finally {
+    resolved.cleanup();
   }
-  return 0;
 }
 
 async function publishCommand(
@@ -347,12 +392,17 @@ async function terrainCommand(
       }
       const { publishedSites } = await import("./published-sites.js");
       const sites = await publishedSites(overrides.dataset ?? {});
-      const output = join(mkdtempSync(join(tmpdir(), "meteo-terrain-")), "site-context.json");
-      const generate = overrides.terrain ?? (await import("./terrain.js")).generate;
-      const code = await generate(sites, output);
-      if (code !== 0) return code;
-      const { publishSiteContext } = await import("./upload.js");
-      await publishSiteContext(readFileSync(output), { ...(overrides.dataset ?? {}) });
+      const tempDir = mkdtempSync(join(tmpdir(), "meteo-terrain-"));
+      try {
+        const output = join(tempDir, "site-context.json");
+        const generate = overrides.terrain ?? (await import("./terrain.js")).generate;
+        const code = await generate(sites, output);
+        if (code !== 0) return code;
+        const { publishSiteContext } = await import("./upload.js");
+        await publishSiteContext(readFileSync(output), { ...(overrides.dataset ?? {}) });
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
       stdout(`regenerated site-context for ${sites.length} site(s) and published it`);
     } catch (error) {
       if (error instanceof PublisherConfigurationError) {
@@ -362,14 +412,16 @@ async function terrainCommand(
     }
     return 0;
   }
-  const sitesPath = await resolveSitesPath(values.sites, overrides);
-  const sites = loadSitesForCli(sitesPath);
+  const resolved = await resolveSites(values.sites, overrides, { writeScratch: false });
+  if (resolved.fromDataset && values.output === undefined) {
+    throw new UsageError("--output is required when reading sites from --sites dataset");
+  }
   const output =
     values.output === undefined
-      ? join(dirname(sitesPath), "site-context.json")
+      ? join(dirname(resolved.sitesPath), "site-context.json")
       : resolvePath(values.output);
   const generate = overrides.terrain ?? (await import("./terrain.js")).generate;
-  return generate(sites, output);
+  return generate(resolved.sites, output);
 }
 
 function usageFor(command: string | undefined): string {

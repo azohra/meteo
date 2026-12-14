@@ -1,7 +1,12 @@
-import { localDateKey } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
-import { round2, type CitedInstant, type Context, type LocalDayKey } from "./shared.js";
+import {
+  groupByDayMap,
+  round2,
+  type CitedInstant,
+  type Context,
+  type LocalDayKey,
+} from "./shared.js";
 
 /**
  * Convective cap timing per local day, comparing CAPE build and CIN erosion
@@ -61,13 +66,7 @@ export function findCapTiming(
   if (rows.length === 0) return [];
 
   const limits = thresholds.capTiming;
-  const byDay = new Map<string, typeof rows>();
-  for (const row of rows) {
-    const day = localDateKey(row.hour.validAt, context.timeZone);
-    const bucket = byDay.get(day) ?? [];
-    bucket.push(row);
-    byDay.set(day, bucket);
-  }
+  const byDay = groupByDayMap(rows, (row) => row.hour.validAt, context.timeZone);
   const windowEndByDay = new Map(windows.map((window) => [window.day, window.end]));
 
   const findings: CapTimingFinding[] = [];

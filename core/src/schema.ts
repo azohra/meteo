@@ -28,5 +28,5 @@ export const httpUrl = z.string().refine(
 export const positionFields = {
   elevationM: z.number().finite().nullish(),
   latitude: z.number().finite().min(-90).max(90).nullish(),
-  longitude: z.number().finite().min(-180).lt(180).nullish(),
+  longitude: z.number().finite().min(-180).lte(180).nullish(),
 };

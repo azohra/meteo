@@ -147,6 +147,16 @@ export function worldcoverUrl(latitude: number, longitude: number): string {
   return `https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/${stem}.tif`;
 }
 
+/** Generous British Columbia bounding box guarding LidarBC ArcGIS queries. */
+export function isWithinBcBounds(latitude: number, longitude: number): boolean {
+  return latitude >= 48.0 && latitude <= 60.5 && longitude >= -139.5 && longitude <= -113.5;
+}
+
+/** Generous Canada bounding box guarding NRCan MRDEM-30 DTM probes. */
+export function isWithinCanadaBounds(latitude: number, longitude: number): boolean {
+  return latitude >= 41.5 && latitude <= 83.5 && longitude >= -141.5 && longitude <= -52.0;
+}
+
 export interface SitePoint {
   slug: string;
   latitude: number;
@@ -421,9 +431,8 @@ export function terrainFromWindow(
   for (const radiusM of radiiM) {
     if (!discIsCovered(lats, lons, latitude, longitude, radiusM)) {
       throw new Error(
-        `${site.slug}: the ${radiusM / 1000} km relief disc crosses ` +
-          "the GLO-30 tile edge; stitching neighbouring tiles is not " +
-          "implemented",
+        `${site.slug}: the ${radiusM / 1000} km relief disc extends past ` +
+          "the GLO-30 window edge",
       );
     }
     const values = discValues(window, discMask(lats, lons, latitude, longitude, radiusM));
@@ -484,9 +493,8 @@ export function landCoverFromWindow(
   for (const radiusM of radiiM) {
     if (!discIsCovered(lats, lons, latitude, longitude, radiusM)) {
       throw new Error(
-        `${site.slug}: the ${radiusM / 1000} km land-cover disc ` +
-          "crosses the WorldCover tile edge; stitching neighbouring " +
-          "tiles is not implemented",
+        `${site.slug}: the ${radiusM / 1000} km land-cover disc extends past ` +
+          "the WorldCover window edge",
       );
     }
     const disc = discMask(lats, lons, latitude, longitude, radiusM);
@@ -528,12 +536,16 @@ export function lidarbcCandidates(payload: LidarbcPayload): string[] {
 export async function pickElevation(
   pointOf: (url: string) => Promise<number | null>,
   lidarbcUrls: readonly string[],
+  { probeMrdem = true }: { probeMrdem?: boolean } = {},
 ): Promise<ElevationPick | null> {
   for (const url of lidarbcUrls) {
     const elevation = await pointOf(url);
     if (elevation !== null) {
       return { source: LIDARBC_ID, elevationM: elevation };
     }
+  }
+  if (!probeMrdem) {
+    return null;
   }
   const elevation = await pointOf(MRDEM30_URL);
   if (elevation !== null) {
@@ -711,6 +723,302 @@ function maskFor(
   return mask;
 }
 
+function wrapLongitudeDeg(longitude: number): number {
+  return ((((longitude + 180) % 360) + 360) % 360) - 180;
+}
+
+function alignLongitudeToTile(longitude: number, tileCenterLon: number): number {
+  let aligned = longitude;
+  while (aligned - tileCenterLon > 180) aligned -= 360;
+  while (aligned - tileCenterLon < -180) aligned += 360;
+  return aligned;
+}
+
+function tileUrlsInBox(
+  tileUrl: (latitude: number, longitude: number) => string,
+  tileStepDeg: number,
+  latMin: number,
+  latMax: number,
+  lonMin: number,
+  lonMax: number,
+): string[] {
+  const latStart = Math.max(-90, tileStepDeg * Math.floor(latMin / tileStepDeg));
+  const latEnd = Math.min(90 - tileStepDeg, tileStepDeg * Math.floor(latMax / tileStepDeg));
+  const lonStart = tileStepDeg * Math.floor(lonMin / tileStepDeg);
+  const lonEnd = tileStepDeg * Math.floor(lonMax / tileStepDeg);
+  const urls = new Set<string>();
+  for (let latTile = latStart; latTile <= latEnd; latTile += tileStepDeg) {
+    for (let lonTile = lonStart; lonTile <= lonEnd; lonTile += tileStepDeg) {
+      urls.add(tileUrl(latTile + tileStepDeg * 0.5, wrapLongitudeDeg(lonTile + tileStepDeg * 0.5)));
+    }
+  }
+  return [...urls];
+}
+
+function isMissingTileError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return /\b404\b|Not Found|NoSuchKey/i.test(error.message);
+}
+
+/**
+ * Reads a geographic window around `(latitude, longitude)` across all
+ * intersecting COG tiles (1, 2, or 4 tiles for 1° GLO-30 or 3° WorldCover
+ * grids) and stitches them into one uniform raster anchored on the site's
+ * home tile. When the window fits inside the anchor tile, behaves identically
+ * to `cogWindow`.
+ */
+export async function stitchedCogWindow(
+  tileUrl: (latitude: number, longitude: number) => string,
+  tileStepDeg: number,
+  openTile: (url: string) => Promise<CogDataset>,
+  latitude: number,
+  longitude: number,
+  halfM: number,
+): Promise<{ window: RasterWindow; lats: Float64Array; lons: Float64Array }> {
+  const anchorUrl = tileUrl(latitude, longitude);
+  const anchor = await openTile(anchorUrl);
+  const dlat = halfM / M_PER_DEG_LAT;
+  const dlon = halfM / mPerDegLon(latitude);
+  const [rawRow0, rawCol0] = datasetIndex(anchor.transform, longitude - dlon, latitude + dlat);
+  const [rawRow1, rawCol1] = datasetIndex(anchor.transform, longitude + dlon, latitude - dlat);
+
+  // Fast path: the full window sits inside the anchor tile (exact parity with cogWindow).
+  if (rawRow0 >= 0 && rawCol0 >= 0 && rawRow1 <= anchor.height - 1 && rawCol1 <= anchor.width - 1) {
+    return cogWindow(anchor, latitude, longitude, halfM);
+  }
+
+  const rows = rawRow1 - rawRow0 + 1;
+  const cols = rawCol1 - rawCol0 + 1;
+  const [a, , c, , e, f] = anchor.transform;
+  const cWindow = a * rawCol0 + c;
+  const fWindow = e * rawRow0 + f;
+  const lons = new Float64Array(cols);
+  for (let j = 0; j < cols; j += 1) {
+    lons[j] = cWindow + (j + 0.5) * a;
+  }
+  const lats = new Float64Array(rows);
+  for (let i = 0; i < rows; i += 1) {
+    lats[i] = fWindow + (i + 0.5) * e;
+  }
+
+  // Pad the tile-discovery box by one pixel so PixelIsPoint boundaries
+  // (where row 0 of the southern tile sits right at the integer degree) are
+  // always included.
+  const padLat = Math.abs(e);
+  const padLon = Math.abs(a);
+  const urls = tileUrlsInBox(
+    tileUrl,
+    tileStepDeg,
+    lats[rows - 1]! - padLat,
+    lats[0]! + padLat,
+    lons[0]! - padLon,
+    lons[cols - 1]! + padLon,
+  );
+  if (!urls.includes(anchorUrl)) {
+    urls.unshift(anchorUrl);
+  }
+
+  const loadedTiles = (
+    await Promise.all(
+      urls.map(async (url): Promise<CogDataset | null> => {
+        if (url === anchorUrl) return anchor;
+        try {
+          return await openTile(url);
+        } catch (error) {
+          if (isMissingTileError(error)) {
+            return null;
+          }
+          throw error;
+        }
+      }),
+    )
+  ).filter((tile): tile is CogDataset => tile !== null);
+
+  interface TileSlice {
+    tile: CogDataset;
+    srcRow0: number;
+    srcCol0: number;
+    srcRows: number;
+    srcCols: number;
+    values: Float32Array | Float64Array | Uint8Array;
+    mask: Uint8Array | null;
+    exactAligned: boolean;
+    tileCenterLon: number;
+    targetRows: number[];
+    targetCols: number[];
+  }
+
+  const tileSlices = (
+    await Promise.all(
+      loadedTiles.map(async (tile): Promise<TileSlice | null> => {
+        const [ta, , tc, , te, tf] = tile.transform;
+        const tileCenterLon = tc + 0.5 * ta * tile.width;
+        const sameScale = Math.abs(ta - a) < 1e-12 && Math.abs(te - e) < 1e-12;
+        const targetRows: number[] = [];
+        const targetCols: number[] = [];
+        let minSrcRow = Infinity;
+        let maxSrcRow = -Infinity;
+        let minSrcCol = Infinity;
+        let maxSrcCol = -Infinity;
+        let exactAligned = sameScale;
+
+        for (let i = 0; i < rows; i += 1) {
+          const rf = (lats[i]! - (tf + 0.5 * te)) / te;
+          if (rf < -0.5001 || rf > tile.height - 0.4999) continue;
+          const ri = Math.round(rf);
+          if (sameScale && Math.abs(rf - ri) > 1e-3) {
+            exactAligned = false;
+          }
+          if (sameScale && (ri < 0 || ri >= tile.height)) continue;
+          targetRows.push(i);
+          minSrcRow = Math.min(minSrcRow, Math.floor(rf));
+          maxSrcRow = Math.max(maxSrcRow, Math.ceil(rf));
+        }
+
+        for (let j = 0; j < cols; j += 1) {
+          const alignedLon = alignLongitudeToTile(lons[j]!, tileCenterLon);
+          const cf = (alignedLon - (tc + 0.5 * ta)) / ta;
+          if (cf < -0.5001 || cf > tile.width - 0.4999) continue;
+          const ci = Math.round(cf);
+          if (sameScale && Math.abs(cf - ci) > 1e-3) {
+            exactAligned = false;
+          }
+          if (sameScale && (ci < 0 || ci >= tile.width)) continue;
+          targetCols.push(j);
+          minSrcCol = Math.min(minSrcCol, Math.floor(cf));
+          maxSrcCol = Math.max(maxSrcCol, Math.ceil(cf));
+        }
+
+        if (targetRows.length === 0 || targetCols.length === 0) {
+          return null;
+        }
+        const srcRow0 = Math.max(0, minSrcRow);
+        const srcRow1 = Math.min(tile.height - 1, maxSrcRow);
+        const srcCol0 = Math.max(0, minSrcCol);
+        const srcCol1 = Math.min(tile.width - 1, maxSrcCol);
+        const srcRows = srcRow1 - srcRow0 + 1;
+        const srcCols = srcCol1 - srcCol0 + 1;
+        const values = await tile.readWindow(srcCol0, srcRow0, srcCols, srcRows);
+        return {
+          tile,
+          srcRow0,
+          srcCol0,
+          srcRows,
+          srcCols,
+          values,
+          mask: maskFor(values, tile.nodata),
+          exactAligned,
+          tileCenterLon,
+          targetRows,
+          targetCols,
+        };
+      }),
+    )
+  ).filter((slice): slice is TileSlice => slice !== null);
+
+  if (tileSlices.length === 0) {
+    throw new Error(`no COG tiles overlapped the window around ${latitude}, ${longitude}`);
+  }
+
+  const ArrayCtor = tileSlices[0]!.values.constructor as new (
+    length: number,
+  ) => Float32Array | Float64Array | Uint8Array;
+  const values = new ArrayCtor(rows * cols);
+  if (anchor.nodata !== null && !Number.isNaN(anchor.nodata)) {
+    values.fill(anchor.nodata);
+  }
+  const compositeMask = new Uint8Array(rows * cols).fill(1);
+  const categorical = values instanceof Uint8Array;
+
+  for (const slice of tileSlices) {
+    const [ta, , tc, , te, tf] = slice.tile.transform;
+    const isSrcMasked = (r: number, col: number): boolean =>
+      slice.mask !== null && slice.mask[r * slice.srcCols + col] === 1;
+
+    if (slice.exactAligned) {
+      for (const i of slice.targetRows) {
+        const sr = Math.round((lats[i]! - (tf + 0.5 * te)) / te) - slice.srcRow0;
+        if (sr < 0 || sr >= slice.srcRows) continue;
+        for (const j of slice.targetCols) {
+          const alignedLon = alignLongitudeToTile(lons[j]!, slice.tileCenterLon);
+          const sc = Math.round((alignedLon - (tc + 0.5 * ta)) / ta) - slice.srcCol0;
+          if (sc < 0 || sc >= slice.srcCols) continue;
+          const destIdx = i * cols + j;
+          if (compositeMask[destIdx] === 0) continue;
+          const srcIdx = sr * slice.srcCols + sc;
+          if (slice.mask !== null && slice.mask[srcIdx] === 1) continue;
+          values[destIdx] = slice.values[srcIdx]!;
+          compositeMask[destIdx] = 0;
+        }
+      }
+    } else {
+      // Differing longitude spacing (for example Copernicus GLO-30 across
+      // ±50°, ±60°, ±70°, or ±80° latitude transitions): resample smoothly
+      // onto the anchor tile's uniform grid.
+      for (const i of slice.targetRows) {
+        const rf = (lats[i]! - (tf + 0.5 * te)) / te - slice.srcRow0;
+        for (const j of slice.targetCols) {
+          const destIdx = i * cols + j;
+          if (compositeMask[destIdx] === 0) continue;
+          const alignedLon = alignLongitudeToTile(lons[j]!, slice.tileCenterLon);
+          const cf = (alignedLon - (tc + 0.5 * ta)) / ta - slice.srcCol0;
+          if (categorical) {
+            const sr = Math.max(0, Math.min(slice.srcRows - 1, Math.round(rf)));
+            const sc = Math.max(0, Math.min(slice.srcCols - 1, Math.round(cf)));
+            if (isSrcMasked(sr, sc)) continue;
+            values[destIdx] = slice.values[sr * slice.srcCols + sc]!;
+            compositeMask[destIdx] = 0;
+            continue;
+          }
+          const r0 = Math.max(0, Math.min(slice.srcRows - 1, Math.floor(rf)));
+          const c0 = Math.max(0, Math.min(slice.srcCols - 1, Math.floor(cf)));
+          const r1 = Math.min(slice.srcRows - 1, r0 + 1);
+          const c1 = Math.min(slice.srcCols - 1, c0 + 1);
+          const tr = Math.max(0, Math.min(1, rf - r0));
+          const tcFrac = Math.max(0, Math.min(1, cf - c0));
+          if (
+            !isSrcMasked(r0, c0) &&
+            !isSrcMasked(r0, c1) &&
+            !isSrcMasked(r1, c0) &&
+            !isSrcMasked(r1, c1)
+          ) {
+            const q00 = slice.values[r0 * slice.srcCols + c0]!;
+            const q01 = slice.values[r0 * slice.srcCols + c1]!;
+            const q10 = slice.values[r1 * slice.srcCols + c0]!;
+            const q11 = slice.values[r1 * slice.srcCols + c1]!;
+            values[destIdx] =
+              q00 * (1 - tcFrac) * (1 - tr) +
+              q01 * tcFrac * (1 - tr) +
+              q10 * (1 - tcFrac) * tr +
+              q11 * tcFrac * tr;
+            compositeMask[destIdx] = 0;
+          } else {
+            const sr = Math.max(0, Math.min(slice.srcRows - 1, Math.round(rf)));
+            const sc = Math.max(0, Math.min(slice.srcCols - 1, Math.round(cf)));
+            if (!isSrcMasked(sr, sc)) {
+              values[destIdx] = slice.values[sr * slice.srcCols + sc]!;
+              compositeMask[destIdx] = 0;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let anyMasked = false;
+  for (let index = 0; index < compositeMask.length; index += 1) {
+    if (compositeMask[index] === 1) {
+      anyMasked = true;
+      break;
+    }
+  }
+  return {
+    window: { values, mask: anyMasked ? compositeMask : null, rows, cols },
+    lats,
+    lons,
+  };
+}
+
 export async function cogWindow(
   dataset: CogDataset,
   latitude: number,
@@ -800,6 +1108,9 @@ export async function lidarbcUrls(
   longitude: number,
   fetchImpl: TransportFetch = globalThis.fetch,
 ): Promise<string[]> {
+  if (!isWithinBcBounds(latitude, longitude)) {
+    return [];
+  }
   const params = new URLSearchParams({
     geometry: `${longitude},${latitude}`,
     geometryType: "esriGeometryPoint",
@@ -828,6 +1139,7 @@ export async function lidarbcUrls(
 
 export interface GenerateOptions {
   fetch?: TransportFetch;
+  openDataset?: (url: string) => Promise<CogDataset>;
   generatedAt?: string;
   log?: (line: string) => void;
   warn?: (line: string) => void;
@@ -838,6 +1150,7 @@ export async function generate(
   outputPath: string,
   {
     fetch = globalThis.fetch,
+    openDataset = openCog,
     generatedAt,
     log = console.log,
     warn = console.error,
@@ -848,16 +1161,17 @@ export async function generate(
   const dataset = (url: string): Promise<CogDataset> => {
     let handle = opened.get(url);
     if (handle === undefined) {
-      handle = openCog(url);
+      handle = openDataset(url);
       opened.set(url, handle);
     }
     return handle;
   };
 
   const terrainOf = async (site: SitePoint): Promise<TerrainBlock> => {
-    const url = glo30Url(site.latitude, site.longitude);
-    const { window, lats, lons } = await cogWindow(
-      await dataset(url),
+    const { window, lats, lons } = await stitchedCogWindow(
+      glo30Url,
+      1,
+      dataset,
       site.latitude,
       site.longitude,
       Math.max(...RELIEF_RADII_M) + 200,
@@ -869,12 +1183,14 @@ export async function generate(
     pickElevation(
       async (url) => projectedPoint(await dataset(url), site.latitude, site.longitude),
       await lidarbcUrls(site.latitude, site.longitude, fetch),
+      { probeMrdem: isWithinCanadaBounds(site.latitude, site.longitude) },
     );
 
   const landCoverOf = async (site: SitePoint): Promise<LandCoverBlock> => {
-    const url = worldcoverUrl(site.latitude, site.longitude);
-    const { window, lats, lons } = await cogWindow(
-      await dataset(url),
+    const { window, lats, lons } = await stitchedCogWindow(
+      worldcoverUrl,
+      3,
+      dataset,
       site.latitude,
       site.longitude,
       Math.max(...LAND_COVER_RADII_M) + 100,

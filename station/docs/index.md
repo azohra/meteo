@@ -8,8 +8,10 @@ conditions directly on your page instead of embedding vendor iframes. It has
 five parts:
 
 - a wire contract defining the single document shape for every station;
-- adapters that normalize each vendor's readings to that shape (four are
-  built in, and [you can write your own](/docs/station/adapters/));
+- adapters that normalize each vendor's readings to that shape (seven are
+  built in — WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, and
+  METAR — plus pluggable `StationArchive` persistence and
+  [custom adapters](/docs/station/adapters/));
 - a server feed handler that serves every station as one feed over
   web-standard `Request` and `Response`;
 - a framework-free client data layer that polls the feed; and
@@ -52,7 +54,7 @@ rules in full.
 | Page | Covers |
 |---|---|
 | [Getting started](/docs/station/getting-started/) | Install, mount the handler, render components, call the data layer |
-| [Adapters](/docs/station/adapters/) | How adapters work, custom adapters with `defineStationAdapter`, environment injection, caching, and polling etiquette. Vendor references: [WindNerd](/docs/station/adapters/windnerd/), [Tempest](/docs/station/adapters/tempest/), [Campbell](/docs/station/adapters/campbell/), [Ecowitt](/docs/station/adapters/ecowitt/) |
+| [Adapters](/docs/station/adapters/) | How adapters work, all seven built-in vendors (WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, METAR), `StationArchive` persistence, custom adapters with `defineStationAdapter`, environment injection, caching, and polling etiquette. Vendor deep dives: [WindNerd](/docs/station/adapters/windnerd/), [Tempest](/docs/station/adapters/tempest/), [Campbell](/docs/station/adapters/campbell/), [Ecowitt](/docs/station/adapters/ecowitt/) |
 | [What your hardware shows](/docs/station/what-your-hardware-shows/) | What each vendor declares, and which components appear, degrade, or stay hidden |
 | [Component gallery](/docs/station/component-gallery/) | Every custom element rendered live on a synthetic season |
 | [React](/docs/station/react/) | Provider, hooks, thresholds, components, primitives, and SSR seeding |

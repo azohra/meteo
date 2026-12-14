@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   ecowittStationConfigSchema,
+  loadEcowittHistory,
   loadEcowittStation,
+  parseEcowittHistory,
+  parseEcowittPush,
   parseEcowittRealTime,
 } from "../src/server/index.js";
 import { seaLevelPressureHpa } from "../src/derive.js";
@@ -17,9 +20,15 @@ const config = ecowittStationConfigSchema.parse({
   elevationM: 1000,
 });
 
+function requireObservation(payload: string, cfg = config) {
+  const observation = parseEcowittRealTime(payload, cfg);
+  if (observation == null) throw new Error("expected an Ecowitt observation");
+  return observation;
+}
+
 describe("parseEcowittRealTime", () => {
   it("keeps the requested m/s on the wire and stamps the wind field's own time", () => {
-    const { reading } = parseEcowittRealTime(ecowittPayload(), config);
+    const { reading } = requireObservation(ecowittPayload());
     expect(reading.windAvgMps).toBe(2.5);
     expect(reading.windGustMps).toBe(4.2);
     expect(reading.windDirectionDeg).toBe(273);
@@ -28,13 +37,13 @@ describe("parseEcowittRealTime", () => {
   });
 
   it("never reports a lull or a wind chill — the hardware carries neither", () => {
-    const { reading } = parseEcowittRealTime(ecowittPayload(), config);
+    const { reading } = requireObservation(ecowittPayload());
     expect(reading.windLullMps).toBeNull();
     expect(reading.windChillC).toBeNull();
   });
 
   it("fills the conditions the sensors carry and reduces pressure itself", () => {
-    const { reading } = parseEcowittRealTime(ecowittPayload(), config);
+    const { reading } = requireObservation(ecowittPayload());
     expect(reading.conditions).toEqual({
       dewPointC: 7.5,
       lastLightningStrikeAt: null,
@@ -51,13 +60,41 @@ describe("parseEcowittRealTime", () => {
     });
   });
 
-  it("reads WS90 battery volts as telemetry", () => {
-    const { telemetry } = parseEcowittRealTime(ecowittPayload(), config);
-    expect(telemetry).toEqual({ batteryVoltage: 2.78 });
+  it("reads battery volts across WS90 haptic, WS80, WS68, and WS69 voltage sensors", () => {
+    expect(requireObservation(ecowittPayload()).telemetry).toEqual({ batteryVoltage: 2.78 });
+
+    const ws80 = requireObservation(
+      ecowittPayload({
+        battery: { ws80_sensor: { time: "1754431980", unit: "V", value: "3.12" } },
+      }),
+    );
+    expect(ws80.telemetry).toEqual({ batteryVoltage: 3.12 });
+
+    const ws68 = requireObservation(
+      ecowittPayload({
+        battery: { ws68_sensor: { time: "1754431980", unit: "V", value: "1.56" } },
+      }),
+    );
+    expect(ws68.telemetry).toEqual({ batteryVoltage: 1.56 });
+
+    /* WS69 binary 0/1 health flags are never misreported as volts. */
+    const ws69Binary = requireObservation(
+      ecowittPayload({
+        battery: { sensor_array: { time: "1754431980", unit: "", value: "0" } },
+      }),
+    );
+    expect(ws69Binary.telemetry).toEqual({ batteryVoltage: null });
+
+    const ws69Volts = requireObservation(
+      ecowittPayload({
+        battery: { ws69_sensor: { time: "1754431980", unit: "V", value: "2.95" } },
+      }),
+    );
+    expect(ws69Volts.telemetry).toEqual({ batteryVoltage: 2.95 });
   });
 
   it("keeps absent groups null rather than zero", () => {
-    const { reading, telemetry } = parseEcowittRealTime(
+    const { reading, telemetry } = requireObservation(
       ecowittPayload({
         outdoor: {},
         pressure: {},
@@ -65,7 +102,6 @@ describe("parseEcowittRealTime", () => {
         solar_and_uvi: {},
         battery: {},
       }),
-      config,
     );
     expect(reading.temperatureC).toBeNull();
     expect(reading.conditions).toEqual({
@@ -90,19 +126,16 @@ describe("parseEcowittRealTime", () => {
       rain_rate: { time: "1754431980", unit: "mm/hr", value: "9.9" },
       daily: { time: "1754431980", unit: "mm", value: "8.8" },
     };
-    const both = parseEcowittRealTime(ecowittPayload({ rainfall: bucket }), config);
+    const both = requireObservation(ecowittPayload({ rainfall: bucket }));
     expect(both.reading.conditions?.precipitationRateMmPerHour).toBe(1.2);
 
-    const bucketOnly = parseEcowittRealTime(
-      ecowittPayload({ rainfall: bucket, rainfall_piezo: {} }),
-      config,
-    );
+    const bucketOnly = requireObservation(ecowittPayload({ rainfall: bucket, rainfall_piezo: {} }));
     expect(bucketOnly.reading.conditions?.precipitationRateMmPerHour).toBe(9.9);
     expect(bucketOnly.reading.conditions?.precipitationTodayMm).toBe(8.8);
   });
 
   it("gives calm no direction, below the WMO threshold and not only at zero", () => {
-    const drifting = parseEcowittRealTime(
+    const drifting = requireObservation(
       ecowittPayload({
         wind: {
           wind_speed: { time: "1754431980", unit: "m/s", value: "0.4" },
@@ -110,7 +143,6 @@ describe("parseEcowittRealTime", () => {
           wind_direction: { time: "1754431980", unit: "º", value: "273" },
         },
       }),
-      config,
     );
     expect(drifting.reading.windAvgMps).toBe(0.4);
     expect(drifting.reading.windDirectionDeg).toBeNull();
@@ -135,10 +167,8 @@ describe("parseEcowittRealTime", () => {
     );
   });
 
-  it("treats a fresh-but-windless payload as the device gone quiet", () => {
-    expect(() => parseEcowittRealTime(ecowittPayload({ wind: {} }), config)).toThrow(
-      "has not reported recently",
-    );
+  it("returns null on a fresh-but-windless payload so loadEcowittStation marks not_reporting", () => {
+    expect(parseEcowittRealTime(ecowittPayload({ wind: {} }), config)).toBeNull();
   });
 
   it("maps the cloud's busy and over-limit codes to rate limiting", () => {
@@ -164,6 +194,118 @@ describe("parseEcowittRealTime", () => {
       expect((error as Error).message).toContain("Illegal Mac/Imei");
       expect((error as Error).message).toContain("40012");
     }
+  });
+});
+
+describe("parseEcowittPush", () => {
+  it("normalizes GW1100/GW2000 custom-server HTTP POST parameters to SI", () => {
+    const form =
+      "dateutc=2026-08-05+22%3A13%3A00&windspeedmph=11.1847&windgustmph=17.8955&winddir=285&" +
+      "tempf=68&humidity=48&baromabsin=26.67&rrain_piezo=0.1&drain_piezo=0.25&" +
+      "solarradiation=520&uv=5&wh90batt=2.84";
+    const pushed = parseEcowittPush(form, { elevationM: 1000 });
+
+    expect(pushed.reading.observedAt).toBe("2026-08-05T22:13:00.000Z");
+    expect(pushed.reading.windAvgMps).toBeCloseTo(5.0, 3);
+    expect(pushed.reading.windGustMps).toBeCloseTo(8.0, 3);
+    expect(pushed.reading.windLullMps).toBeNull();
+    expect(pushed.reading.windDirectionDeg).toBe(285);
+    expect(pushed.reading.temperatureC).toBeCloseTo(20.0, 5);
+    expect(pushed.reading.conditions?.relativeHumidityPercent).toBe(48);
+    expect(pushed.reading.conditions?.seaLevelPressureHpa).toBeCloseTo(
+      seaLevelPressureHpa(26.67 * 33.8638866667, 1000, 20),
+      2,
+    );
+    expect(pushed.reading.conditions?.precipitationRateMmPerHour).toBeCloseTo(2.54, 4);
+    expect(pushed.reading.conditions?.precipitationTodayMm).toBeCloseTo(6.35, 4);
+    expect(pushed.telemetry).toEqual({ batteryVoltage: 2.84 });
+    expect(pushed.sample.observedAt).toBe("2026-08-05T22:13:00.000Z");
+    expect(pushed.sample.windAvgMps).toBeCloseTo(5.0, 3);
+  });
+
+  it("handles calm push readings and absent elevation cleanly", () => {
+    const pushed = parseEcowittPush({
+      dateutc: "2026-08-05 22:13:00",
+      windspeedmph: "0.5",
+      winddir: "180",
+      baromabsin: "29.92",
+    });
+    expect(pushed.reading.windDirectionDeg).toBeNull();
+    expect(pushed.reading.conditions?.seaLevelPressureHpa).toBeNull();
+    expect(pushed.telemetry).toBeNull();
+  });
+});
+
+describe("parseEcowittHistory & loadEcowittHistory", () => {
+  const historyPayload = () =>
+    JSON.stringify({
+      code: 0,
+      msg: "success",
+      data: {
+        wind: {
+          wind_speed: {
+            unit: "m/s",
+            list: {
+              "1785963600": "3.2",
+              "1785963900": "4.5",
+              "1785964200": "0.3",
+            },
+          },
+          wind_gust: {
+            unit: "m/s",
+            list: {
+              "1785963600": "5.1",
+              "1785963900": "6.8",
+              "1785964200": "0.8",
+            },
+          },
+          wind_direction: {
+            unit: "º",
+            list: {
+              "1785963600": "270",
+              "1785963900": "280",
+              "1785964200": "290",
+            },
+          },
+        },
+        outdoor: {
+          temperature: {
+            unit: "℃",
+            list: { "1785963600": "19.5", "1785963900": "20.0", "1785964200": "20.2" },
+          },
+        },
+        pressure: {
+          absolute: {
+            unit: "hPa",
+            list: { "1785963600": "903.0", "1785963900": "903.2", "1785964200": "903.1" },
+          },
+        },
+      },
+    });
+
+  it("parses /api/v3/device/history maps into sorted HistoryPoints", () => {
+    const history = parseEcowittHistory(historyPayload(), config, 5);
+    expect(history.periodMinutes).toBe(5);
+    expect(history.points).toHaveLength(3);
+    expect(history.points[0]?.windAvgMps).toBe(3.2);
+    expect(history.points[0]?.windGustMps).toBe(5.1);
+    expect(history.points[0]?.windDirectionDeg).toBe(270);
+    expect(history.points[2]?.windDirectionDeg).toBeNull();
+  });
+
+  it("queries /api/v3/device/history with SI unit parameters and slices the requested range", async () => {
+    const { environment, requests } = stubEnvironment(() => historyPayload());
+    const fromMs = 1785963600 * 1_000;
+    const toMs = 1785964200 * 1_000;
+    const history = await loadEcowittHistory(
+      config,
+      { fromMs, toMs, periodMinutes: 5 },
+      { environment },
+    );
+    expect(history.points).toHaveLength(2);
+    expect(requests[0]?.pathname).toBe("/api/v3/device/history");
+    expect(requests[0]?.searchParams.get("cycle_type")).toBe("5min");
+    expect(requests[0]?.searchParams.get("wind_speed_unitid")).toBe("6");
   });
 });
 
@@ -201,6 +343,14 @@ describe("loadEcowittStation", () => {
     expect(url?.searchParams.get("wind_speed_unitid")).toBe("6");
     expect(url?.searchParams.get("rainfall_unitid")).toBe("12");
     expect(url?.searchParams.get("solar_irradiance_unitid")).toBe("16");
+  });
+
+  it("reports not_reporting when Ecowitt returns code 0 with no wind section", async () => {
+    const { environment } = stubEnvironment(() => ecowittPayload({ wind: {} }));
+    const station = await loadEcowittStation(config, { environment });
+    expect(station.status).toBe("unavailable");
+    if (station.status !== "unavailable") return;
+    expect(station.reason).toBe("not_reporting");
   });
 
   it("keeps telemetry and the battery capability off when configured battery-less", async () => {

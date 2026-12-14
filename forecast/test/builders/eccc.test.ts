@@ -492,6 +492,40 @@ describe("Datamart GRIB sampling", () => {
     });
   });
 
+  it("bitmapped DRT 5.40 fields route unmasked points through decodeJ2kSampled", async () => {
+    const plain = makeGrib(0, { jpeg2000: true });
+    const dundeeIndex = gridIndexOf(plain, DUNDEE.latitude, DUNDEE.longitude);
+    const erieIndex = gridIndexOf(plain, ERIE.latitude, ERIE.longitude);
+    const masked = makeGrib(0, { jpeg2000: true, missingIndexes: [dundeeIndex] });
+    const sampledCalls: Array<{ expectedCount: number; indices: number[] }> = [];
+    const decodeJ2k = (): J2kSamples => {
+      throw new Error(
+        "full decode must not run for bitmapped DRT 5.40 when decodeJ2kSampled exists",
+      );
+    };
+    const decodeJ2kSampled = (
+      _codestream: Uint8Array,
+      scaling: J2kScaling,
+      indices: Uint32Array,
+    ): Float64Array => {
+      sampledCalls.push({ expectedCount: scaling.expectedCount, indices: Array.from(indices) });
+      return Float64Array.from(indices, () => 42.5);
+    };
+
+    const samples = await sampleDatamartField(
+      masked,
+      [DUNDEE, ERIE],
+      15.0,
+      decodeJ2k,
+      decodeJ2kSampled,
+    );
+
+    expect(sampledCalls).toHaveLength(1);
+    expect(sampledCalls[0]!.expectedCount).toBe(87);
+    expect(sampledCalls[0]!.indices).toEqual([erieIndex > dundeeIndex ? erieIndex - 1 : erieIndex]);
+    expect(samples).toEqual({ dundee: null, erie: 42.5 });
+  });
+
   it("handles a rotated grid like RDPS", async () => {
     // The site window expressed in RDPS's rotated frame: Dundee sits near
     // (-6.0, -16.0) rotated, so a grid starting north-west of that covers it.
@@ -722,6 +756,34 @@ it("the build fails loudly when gust semantics break", async () => {
       { wire: fakeWire(store) },
     ),
   ).rejects.toThrow(/Gust semantics broke/);
+});
+
+it("spot-checks gustInstantVariable only on the first forecast hour", async () => {
+  const date = "20260808";
+  const store = fakeDatamart(date);
+  const fetchedUrls: string[] = [];
+  const baseWire = fakeWire(store);
+  const trackingWire: DatamartWire = {
+    fetchBytes: async (url) => {
+      fetchedUrls.push(url);
+      return baseWire.fetchBytes(url);
+    },
+    sampleSites: baseWire.sampleSites,
+  };
+
+  await buildProfiles(
+    TEST_MODEL,
+    { date, hour: "00" },
+    "2026-08-08T00:00:00Z",
+    [DUNDEE],
+    new DownloadCounters(),
+    { wire: trackingWire },
+  );
+
+  const instantGustFetches = fetchedUrls.filter((url) => url.includes("_WindGust_AGL-10m_"));
+  const maxGustFetches = fetchedUrls.filter((url) => url.includes("_WindGust-Max_AGL-10m_"));
+  expect(maxGustFetches).toHaveLength(2);
+  expect(instantGustFetches).toEqual([fileUrl(TEST_MODEL, date, "00", 3, "WindGust_AGL-10m")]);
 });
 
 it("GDPS CAPE thins one regime earlier than the other fields", () => {

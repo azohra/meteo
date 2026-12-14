@@ -27,6 +27,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./schema": {
+      "types": "./dist/schema-entry.d.ts",
+      "default": "./dist/schema-entry.js"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {

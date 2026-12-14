@@ -1,6 +1,6 @@
 import type { History, HistoryPoint, Reading, Station, StationMeta } from "../../contract.js";
-import { isCalm, normalizeDegrees } from "../../derive.js";
-import { kmhToMps } from "@azohra/meteo.core";
+import { isCalm, normalizeDegrees, speedToMps, type SpeedUnit } from "../../derive.js";
+import { plausibleWindMps } from "@azohra/meteo.core";
 import type { CampbellStationConfig } from "../config.js";
 import { defineStationAdapter, type StationAdapterOptions } from "../adapter.js";
 import { fetchUpstreamText, logUpstreamFailure, type ResolvedEnvironment } from "../environment.js";
@@ -29,6 +29,32 @@ export type CampbellTable = {
 
 type TableRole = "current" | "history";
 
+export type CampbellFieldContract = {
+  name: string;
+  process?: string;
+  type?: string;
+  units?: string;
+};
+
+export type CampbellFieldMap = {
+  current?: {
+    windAvg?: string | CampbellFieldContract;
+    windGust?: string | CampbellFieldContract;
+    windLull?: string | CampbellFieldContract;
+    windDirection?: string | CampbellFieldContract;
+    speedUnit?: SpeedUnit;
+  };
+  history?: {
+    windAvg?: string | CampbellFieldContract;
+    windGust?: string | CampbellFieldContract;
+    windLull?: string | CampbellFieldContract;
+    windDirection?: string | CampbellFieldContract;
+    temperature?: string | CampbellFieldContract | null;
+    windChill?: string | CampbellFieldContract | null;
+    speedUnit?: SpeedUnit;
+  };
+};
+
 export const CAMPBELL_FIELD_CONTRACTS = {
   current: [
     { name: "Wind_Speed", process: "Avg", type: "xsd:float", units: "kilometers/hour" },
@@ -52,7 +78,64 @@ export type CampbellTableExpectation = {
   stationName: string;
   intervalMs: number;
   subject: string;
+  contracts?: readonly CampbellFieldContract[];
 };
+
+type ResolvedCurrentFields = {
+  windAvg: CampbellFieldContract;
+  windGust: CampbellFieldContract;
+  windLull: CampbellFieldContract;
+  windDirection: CampbellFieldContract;
+  speedUnit: SpeedUnit;
+};
+
+type ResolvedHistoryFields = {
+  windAvg: CampbellFieldContract;
+  windGust: CampbellFieldContract;
+  windLull: CampbellFieldContract;
+  windDirection: CampbellFieldContract;
+  temperature: CampbellFieldContract | null;
+  windChill: CampbellFieldContract | null;
+  speedUnit: SpeedUnit;
+};
+
+function toContract(
+  override: string | CampbellFieldContract | undefined,
+  fallback: CampbellFieldContract,
+): CampbellFieldContract {
+  if (override === undefined) return fallback;
+  return typeof override === "string" ? { name: override } : override;
+}
+
+function resolveCurrentFields(fields?: CampbellFieldMap): ResolvedCurrentFields {
+  const custom = fields?.current;
+  return {
+    windAvg: toContract(custom?.windAvg, CAMPBELL_FIELD_CONTRACTS.current[0]),
+    windLull: toContract(custom?.windLull, CAMPBELL_FIELD_CONTRACTS.current[1]),
+    windGust: toContract(custom?.windGust, CAMPBELL_FIELD_CONTRACTS.current[2]),
+    windDirection: toContract(custom?.windDirection, CAMPBELL_FIELD_CONTRACTS.current[3]),
+    speedUnit: custom?.speedUnit ?? "kmh",
+  };
+}
+
+function resolveHistoryFields(fields?: CampbellFieldMap): ResolvedHistoryFields {
+  const custom = fields?.history;
+  return {
+    temperature:
+      custom?.temperature === null
+        ? null
+        : toContract(custom?.temperature, CAMPBELL_FIELD_CONTRACTS.history[0]),
+    windChill:
+      custom?.windChill === null
+        ? null
+        : toContract(custom?.windChill, CAMPBELL_FIELD_CONTRACTS.history[1]),
+    windDirection: toContract(custom?.windDirection, CAMPBELL_FIELD_CONTRACTS.history[2]),
+    windGust: toContract(custom?.windGust, CAMPBELL_FIELD_CONTRACTS.history[3]),
+    windAvg: toContract(custom?.windAvg, CAMPBELL_FIELD_CONTRACTS.history[4]),
+    windLull: toContract(custom?.windLull, CAMPBELL_FIELD_CONTRACTS.history[5]),
+    speedUnit: custom?.speedUnit ?? "kmh",
+  };
+}
 
 function sourceStationName(source: string): string {
   const colon = source.indexOf(":");
@@ -62,6 +145,7 @@ function sourceStationName(source: string): string {
 function tableExpectation(
   config: CampbellStationConfig,
   role: TableRole,
+  contracts: readonly CampbellFieldContract[],
 ): CampbellTableExpectation {
   const tableName = role === "current" ? config.currentTable : config.historyTable;
   return {
@@ -73,10 +157,12 @@ function tableExpectation(
         ? config.currentIntervalSeconds * 1_000
         : config.historyPeriodMinutes * 60_000,
     subject: `${config.name} ${tableName}`,
+    contracts,
   };
 }
 
 function stationMeta(config: CampbellStationConfig): StationMeta {
+  const hasTemp = config.fields?.history?.temperature !== null;
   return {
     id: config.id,
     name: config.name,
@@ -86,7 +172,7 @@ function stationMeta(config: CampbellStationConfig): StationMeta {
     longitude: config.longitude ?? null,
     timeZone: config.timeZone,
     elevationM: config.elevationM ?? null,
-    capabilities: { gustLull: true, temperature: true, conditions: false, history: true },
+    capabilities: { gustLull: true, temperature: hasTemp, conditions: false, history: true },
     samplingWindowSeconds: config.currentIntervalSeconds,
     recommendedPollSeconds: Math.max(config.currentIntervalSeconds, config.currentCacheTtlSeconds),
   };
@@ -266,18 +352,41 @@ export function parseCampbellCurrent(
   config: CampbellStationConfig,
   nowMs: number = Date.now(),
 ): Reading {
-  const expectation = tableExpectation(config, "current");
+  const mapping = resolveCurrentFields(config.fields);
+  const contracts = [mapping.windAvg, mapping.windLull, mapping.windGust, mapping.windDirection];
+  const expectation = tableExpectation(config, "current", contracts);
   const table = parseCampbellTable(value, expectation);
+  const columns = columnIndexMap(table);
   const record = lastRecord(table, expectation.subject);
-  const windAvgMps = kmhToMps(campbellSpeed(table, record, "Wind_Speed", expectation.subject));
+  const windAvgMps = campbellSpeedMps(
+    columns,
+    record,
+    mapping.windAvg.name,
+    mapping.speedUnit,
+    expectation.subject,
+  );
   return {
     observedAt: naiveLocalToIso(record.time, config.timeZone, { nearMs: nowMs }),
     windAvgMps,
     windDirectionDeg: isCalm(windAvgMps)
       ? null
-      : normalizeDegrees(campbellDirection(table, record, "WindDir", expectation.subject)),
-    windGustMps: kmhToMps(campbellSpeed(table, record, "Wind_Gust", expectation.subject)),
-    windLullMps: kmhToMps(campbellSpeed(table, record, "Wind_Lull", expectation.subject)),
+      : normalizeDegrees(
+          campbellDirection(columns, record, mapping.windDirection.name, expectation.subject),
+        ),
+    windGustMps: campbellSpeedMps(
+      columns,
+      record,
+      mapping.windGust.name,
+      mapping.speedUnit,
+      expectation.subject,
+    ),
+    windLullMps: campbellSpeedMps(
+      columns,
+      record,
+      mapping.windLull.name,
+      mapping.speedUnit,
+      expectation.subject,
+    ),
     temperatureC: null,
     windChillC: null,
     conditions: null,
@@ -287,30 +396,69 @@ export function parseCampbellCurrent(
 export function parseCampbellHistory(
   value: string,
   config: CampbellStationConfig,
-): { points: HistoryPoint[]; latestTemperatureC: number; latestWindChillC: number } {
-  const expectation = tableExpectation(config, "history");
+): { points: HistoryPoint[]; latestTemperatureC: number | null; latestWindChillC: number | null } {
+  const mapping = resolveHistoryFields(config.fields);
+  const contracts: CampbellFieldContract[] = [
+    ...(mapping.temperature != null ? [mapping.temperature] : []),
+    ...(mapping.windChill != null ? [mapping.windChill] : []),
+    mapping.windDirection,
+    mapping.windGust,
+    mapping.windAvg,
+    mapping.windLull,
+  ];
+  const expectation = tableExpectation(config, "history", contracts);
   const table = parseCampbellTable(value, expectation);
+  const columns = columnIndexMap(table);
   const latest = lastRecord(table, expectation.subject);
   let previousMs: number | null = null;
   const points = table.records.map((record): HistoryPoint => {
-    const windAvgMps = kmhToMps(campbellSpeed(table, record, "WS_kph_Avg", expectation.subject));
+    const windAvgMps = campbellSpeedMps(
+      columns,
+      record,
+      mapping.windAvg.name,
+      mapping.speedUnit,
+      expectation.subject,
+    );
     const observedAt = naiveLocalToIso(record.time, config.timeZone, { afterMs: previousMs });
     previousMs = Date.parse(observedAt);
     return {
       observedAt,
       windAvgMps,
-      windGustMps: kmhToMps(campbellSpeed(table, record, "WS_kph_Max", expectation.subject)),
-      windLullMps: kmhToMps(campbellSpeed(table, record, "WS_kph_Min", expectation.subject)),
+      windGustMps: campbellSpeedMps(
+        columns,
+        record,
+        mapping.windGust.name,
+        mapping.speedUnit,
+        expectation.subject,
+      ),
+      windLullMps: campbellSpeedMps(
+        columns,
+        record,
+        mapping.windLull.name,
+        mapping.speedUnit,
+        expectation.subject,
+      ),
       windDirectionDeg: isCalm(windAvgMps)
         ? null
-        : normalizeDegrees(campbellDirection(table, record, "WindDir", expectation.subject)),
-      temperatureC: campbellNumber(table, record, "Temp", expectation.subject),
+        : normalizeDegrees(
+            campbellDirection(columns, record, mapping.windDirection.name, expectation.subject),
+          ),
+      temperatureC:
+        mapping.temperature == null
+          ? null
+          : campbellNullableNumber(columns, record, mapping.temperature.name, expectation.subject),
     };
   });
   return {
     points,
-    latestTemperatureC: campbellNumber(table, latest, "Temp", expectation.subject),
-    latestWindChillC: campbellNumber(table, latest, "Wind_Chill", expectation.subject),
+    latestTemperatureC:
+      mapping.temperature == null
+        ? null
+        : campbellNullableNumber(columns, latest, mapping.temperature.name, expectation.subject),
+    latestWindChillC:
+      mapping.windChill == null
+        ? null
+        : campbellNullableNumber(columns, latest, mapping.windChill.name, expectation.subject),
   };
 }
 
@@ -360,19 +508,29 @@ export function parseCampbellTable(
     return { time: record.time, vals: record.vals };
   });
 
-  for (const contract of CAMPBELL_FIELD_CONTRACTS[expectation.role]) {
-    const field = fields.find(({ name }) => name === contract.name);
+  const fieldByName = new Map(fields.map((field) => [field.name, field]));
+  const contracts = expectation.contracts ?? CAMPBELL_FIELD_CONTRACTS[expectation.role];
+  for (const contract of contracts) {
+    const field = fieldByName.get(contract.name);
     if (
       !field ||
-      field.type !== contract.type ||
-      field.process !== contract.process ||
-      field.units !== contract.units
+      (contract.type !== undefined && field.type !== contract.type) ||
+      (contract.process !== undefined && field.process !== contract.process) ||
+      (contract.units !== undefined && field.units !== contract.units)
     ) {
       throw new Error(`${subject} field ${contract.name} changed`);
     }
   }
 
   return { fields, records };
+}
+
+function columnIndexMap(table: CampbellTable): Map<string, number> {
+  const columns = new Map<string, number>();
+  for (let index = 0; index < table.fields.length; index += 1) {
+    columns.set((table.fields[index] as CampbellField).name, index);
+  }
+  return columns;
 }
 
 function lastRecord(table: CampbellTable, subject: string): CampbellRecord {
@@ -382,37 +540,59 @@ function lastRecord(table: CampbellTable, subject: string): CampbellRecord {
 }
 
 function campbellNumber(
-  table: CampbellTable,
+  columns: Map<string, number>,
   record: CampbellRecord,
   fieldName: string,
   subject: string,
 ): number {
-  const index = table.fields.findIndex(({ name }) => name === fieldName);
-  const value = index >= 0 ? record.vals[index] : null;
+  const index = columns.get(fieldName);
+  const value = index !== undefined ? record.vals[index] : null;
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error(`${subject} is missing ${fieldName}`);
   }
   return value;
 }
 
-function campbellSpeed(
-  table: CampbellTable,
+/* Campbell CRBasic loggers emit "NAN" or null when a thermistor opens or skips a
+ * scan; treat those cells as absent instead of discarding the history table. */
+function campbellNullableNumber(
+  columns: Map<string, number>,
   record: CampbellRecord,
   fieldName: string,
   subject: string,
+): number | null {
+  const index = columns.get(fieldName);
+  if (index === undefined) throw new Error(`${subject} is missing ${fieldName}`);
+  const value = record.vals[index];
+  if (value == null) return null;
+  if (typeof value === "string" && value.trim().toUpperCase() === "NAN") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  throw new Error(`${subject} returned an invalid ${fieldName}`);
+}
+
+function campbellSpeedMps(
+  columns: Map<string, number>,
+  record: CampbellRecord,
+  fieldName: string,
+  speedUnit: SpeedUnit,
+  subject: string,
 ): number {
-  const value = campbellNumber(table, record, fieldName, subject);
-  if (value < 0 || value > 500) throw new Error(`${subject} returned an invalid ${fieldName}`);
-  return value;
+  const raw = campbellNumber(columns, record, fieldName, subject);
+  const mps = speedToMps(raw, speedUnit);
+  try {
+    return plausibleWindMps(mps, subject);
+  } catch {
+    throw new Error(`${subject} returned an invalid ${fieldName}`);
+  }
 }
 
 function campbellDirection(
-  table: CampbellTable,
+  columns: Map<string, number>,
   record: CampbellRecord,
   fieldName: string,
   subject: string,
 ): number {
-  const value = campbellNumber(table, record, fieldName, subject);
+  const value = campbellNumber(columns, record, fieldName, subject);
   if (value < 0 || value > 360) {
     throw new Error(`${subject} returned an invalid ${fieldName}`);
   }

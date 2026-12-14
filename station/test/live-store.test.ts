@@ -289,6 +289,71 @@ describe("createStationLiveStore", () => {
     expect(connections[0]?.wasCancelled()).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("stops permanently on HTTP 404 without retrying in a backoff loop", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(
+      async () => new Response('{"error":"station has no live stream"}', { status: 404 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const store = createStationLiveStore("/wind", "no-live");
+    store.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.getSnapshot().status).toBe("unsupported");
+    expect(store.getSnapshot().error).toEqual({ kind: "network", status: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().status).toBe("unsupported");
+    store.stop();
+    expect(store.getSnapshot().status).toBe("stopped");
+  });
+
+  it("ages out stale pre-outage samples when init reports unavailable or time advances", async () => {
+    let clockMs = 1_000_000;
+    const { connections, fetchMock } = connectionQueue();
+    vi.stubGlobal("fetch", fetchMock);
+    const store = createStationLiveStore("/wind", "test-station", {
+      windowSeconds: 30,
+      now: () => clockMs,
+    });
+    store.start();
+    await settle();
+
+    connections[0]?.push(initFrame([samplePoint(0), samplePoint(3)], BASE_MS));
+    await settle();
+    expect(store.getSnapshot().samples).toHaveLength(2);
+
+    /* Advance past windowSeconds; a ping ages out pre-outage samples. */
+    clockMs += 60_000;
+    connections[0]?.push({ type: "ping", servedAt: iso(BASE_MS + 60_000) });
+    await settle();
+    expect(store.getSnapshot().samples).toEqual([]);
+
+    /* Re-seed and then receive an unavailable init frame after outage. */
+    connections[0]?.push(initFrame([samplePoint(60)], BASE_MS + 60_000));
+    await settle();
+    expect(store.getSnapshot().samples).toHaveLength(1);
+
+    clockMs += 60_000;
+    connections[0]?.push({
+      type: "init",
+      schemaVersion: 2,
+      servedAt: iso(BASE_MS + 120_000),
+      station: {
+        ...okStation(),
+        status: "unavailable",
+        reason: "not_reporting",
+        reading: null,
+        history: null,
+      },
+    });
+    await settle();
+    expect(store.getSnapshot().samples).toEqual([]);
+    store.stop();
+  });
 });
 
 describe("liveSnapshotToCurrent", () => {

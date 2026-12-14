@@ -15,11 +15,20 @@ describe("plausibleWindMps", () => {
     expect(plausibleWindMps(140, "adapter")).toBe(140);
   });
 
-  it("refuses an implausible speed and names the subject", () => {
+  it("refuses an implausible or non-finite speed and names the subject", () => {
     expect(() => plausibleWindMps(-0.1, "the records road")).toThrowError(
       "the records road returned an invalid wind speed",
     );
     expect(() => plausibleWindMps(140.1, "the records road")).toThrowError(
+      "the records road returned an invalid wind speed",
+    );
+    expect(() => plausibleWindMps(Number.NaN, "the records road")).toThrowError(
+      "the records road returned an invalid wind speed",
+    );
+    expect(() => plausibleWindMps(Number.POSITIVE_INFINITY, "the records road")).toThrowError(
+      "the records road returned an invalid wind speed",
+    );
+    expect(() => plausibleWindMps(Number.NEGATIVE_INFINITY, "the records road")).toThrowError(
       "the records road returned an invalid wind speed",
     );
   });

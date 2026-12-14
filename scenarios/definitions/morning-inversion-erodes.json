@@ -116,15 +116,12 @@
   "assertions": [
     {
       "id": "starts-below-launch",
-      "description": "The first boundary-layer top remains below the synthetic high launch.",
+      "description": "The morning surface inversion prevents any convective boundary layer at the first hour.",
       "actual": {
         "field": "derived.boundaryLayerTopM",
         "hour": 0
       },
-      "operator": "less-than",
-      "expected": {
-        "field": "launch.elevationM"
-      }
+      "operator": "absent"
     },
     {
       "id": "heating-strengthens",

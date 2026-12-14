@@ -9,8 +9,6 @@ import { renderScene } from "../lib/render.js";
 let panelCounter = 0;
 
 export class AirMatrixElement extends MeteoStationElement {
-  static readonly observedAttributes = ["received-at-ms", "served-at"];
-
   #stations: readonly Station[] | undefined;
   #expanded = false;
   readonly #panelId = `meteo-air-e${++panelCounter}`;
