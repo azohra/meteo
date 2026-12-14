@@ -6,6 +6,7 @@ import type { EcowittStationConfig } from "../config.js";
 import { defineStationAdapter, type StationAdapterOptions } from "../adapter.js";
 import { aggregateArchivePoints, readingToArchiveSample, type StationSample } from "../archive.js";
 import { fetchUpstreamText, logUpstreamFailure, resolveEnvironment } from "../environment.js";
+import { parseVendorTimestampMs } from "./timestamp.js";
 
 const ECOWITT_REAL_TIME_URL = "https://api.ecowitt.net/api/v3/device/real_time";
 const ECOWITT_HISTORY_URL = "https://api.ecowitt.net/api/v3/device/history";
@@ -318,14 +319,7 @@ export function parseEcowittPush(
 
   const dateUtc = lookup("dateutc");
   if (!dateUtc) throw new Error("Ecowitt push is missing dateutc");
-  const normalizedDate = dateUtc
-    .trim()
-    .replace(/^(\d{4}-\d{2}-\d{2})\s+/, "$1T")
-    .replace(/\s+(?=(?:Z|[+-]\d{2}:?\d{2})$)/i, "");
-  const isoDate = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalizedDate)
-    ? normalizedDate
-    : `${normalizedDate}Z`;
-  const observedMs = Date.parse(isoDate);
+  const observedMs = parseVendorTimestampMs(dateUtc);
   if (!Number.isFinite(observedMs)) {
     throw new Error(`Ecowitt push sent an invalid dateutc: ${dateUtc}`);
   }

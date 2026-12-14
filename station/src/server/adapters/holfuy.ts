@@ -12,6 +12,7 @@ import type { HolfuyStationConfig } from "../config.js";
 import { defineStationAdapter, type StationAdapterOptions } from "../adapter.js";
 import { inferArchivePeriodMinutes } from "../archive.js";
 import { fetchUpstreamText } from "../environment.js";
+import { parseVendorTimestampMs } from "./timestamp.js";
 
 export const HOLFUY_LIVE_URL = "https://api.holfuy.com/live/";
 const CACHE_TTL_SECONDS = 60;
@@ -276,14 +277,7 @@ function parseHolfuyTimestamp(
   stationId: number,
 ): string {
   if (typeof rawDateTime === "string" && rawDateTime.trim() !== "") {
-    const normalized = rawDateTime
-      .trim()
-      .replace(/^(\d{4}-\d{2}-\d{2})\s+/, "$1T")
-      .replace(/\s+(?=(?:Z|[+-]\d{2}:?\d{2})$)/i, "");
-    const isoCandidate = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized)
-      ? normalized
-      : `${normalized}Z`;
-    const parsed = Date.parse(isoCandidate);
+    const parsed = parseVendorTimestampMs(rawDateTime);
     if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
   }
   if (secondsBack != null && secondsBack >= 0) {

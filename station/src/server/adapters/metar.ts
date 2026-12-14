@@ -11,6 +11,7 @@ import type { MetarStationConfig } from "../config.js";
 import { defineStationAdapter, type StationAdapterOptions } from "../adapter.js";
 import { aggregateArchivePoints, inferArchivePeriodMinutes } from "../archive.js";
 import { fetchUpstreamText, resolveEnvironment } from "../environment.js";
+import { parseVendorTimestampMs } from "./timestamp.js";
 
 export const METAR_API_URL = "https://aviationweather.gov/api/data/metar";
 const CACHE_TTL_SECONDS = 300;
@@ -256,14 +257,7 @@ function parseMetarTime(entry: Record<string, unknown>, expectedIcao: string): s
     return new Date(entry.obsTime * 1_000).toISOString();
   }
   if (typeof entry.reportTime === "string" && entry.reportTime.trim() !== "") {
-    const normalized = entry.reportTime
-      .trim()
-      .replace(/^(\d{4}-\d{2}-\d{2})\s+/, "$1T")
-      .replace(/\s+(?=(?:Z|[+-]\d{2}:?\d{2})$)/i, "");
-    const isoCandidate = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized)
-      ? normalized
-      : `${normalized}Z`;
-    const parsed = Date.parse(isoCandidate);
+    const parsed = parseVendorTimestampMs(entry.reportTime);
     if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
   }
   throw new Error(`METAR ${expectedIcao} returned an invalid observation time`);
