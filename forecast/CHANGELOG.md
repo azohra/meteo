@@ -1,5 +1,14 @@
 # @azohra/meteo.forecast
 
+## 0.7.1
+
+### Patch Changes
+
+- Fix forecast publishing to Cloudflare R2 by requesting an uncompressed `runs.json` and using a strong ETag for conditional updates.
+
+- Updated dependencies:
+  - @azohra/meteo.briefing@0.8.1
+
 ## 0.7.0
 
 ### Minor Changes

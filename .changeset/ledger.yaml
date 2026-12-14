@@ -14,6 +14,10 @@
   dir: briefing
   intents:
     - briefing-interactive-multisite-verify
+"@azohra/meteo.briefing@0.8.1":
+  dir: briefing
+  intents:
+    - briefing-react-dogfood-fixes
 "@azohra/meteo.core@0.3.1":
   dir: core
   intents:
@@ -42,6 +46,10 @@
   dir: forecast
   intents:
     - forecast-physics-wire-terrain
+"@azohra/meteo.forecast@0.7.1":
+  dir: forecast
+  intents:
+    - forecast-r2-runs-etag
 "@azohra/meteo.grib@0.1.5":
   dir: grib
   intents:
