@@ -423,6 +423,37 @@ describe("publishModel", () => {
     });
   });
 
+  it.each(["W/", "w/"])("uses a strong If-Match when runs.json GET returns %s", async (prefix) => {
+    s3Env();
+    const runsPath = `/${BUCKET}/runs.json`;
+    const etag = '"etag-1"';
+    const wire = s3Wire({
+      initialObjects: {
+        [runsPath]: { etag, body: JSON.stringify({ schemaVersion: 1, runs: {} }) },
+      },
+    });
+    const fetch: TransportFetch = async (url, init) => {
+      const response = await wire.fetch(url, init);
+      if (init?.method === "GET" && new URL(url).pathname === runsPath) {
+        return { ...response, headers: new Headers({ etag: prefix + etag }) };
+      }
+      return response;
+    };
+
+    const result = await publishModel("gfs", {
+      dataRoot: scratchTree("gfs"),
+      now: NOW,
+      fetch,
+      sleep: noSleep,
+    });
+
+    expect(result.verdict).toBe("published");
+    const runsPut = wire.seen.find(
+      (request) => request.method === "PUT" && request.path === runsPath,
+    );
+    expect(runsPut?.headers["if-match"]).toBe(etag);
+  });
+
   it("fails loudly if runs.json exhausts 3 precondition retries", async () => {
     s3Env();
     const root = scratchTree("gfs");
