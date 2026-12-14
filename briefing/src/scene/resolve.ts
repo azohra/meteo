@@ -1,5 +1,6 @@
 import { isEnsembleValue, type Scalar, type ForecastHour, type SiteForecast } from "../contract.js";
 import { localDateKey, p50 } from "../derive/index.js";
+import { meteogramDisplayHours } from "./display-window.js";
 import type { MeteogramDataOptions } from "./types.js";
 
 export interface ResolvedLevel {
@@ -217,15 +218,23 @@ export function resolveHourIndices(
       .map((hour) => indexByValidAt.get(hour.validAt))
       .filter((index): index is number => index !== undefined);
   }
-  return profile.hours
-    .map((hour, index) => index)
+  const dayIndices = profile.hours
+    .map((_, index) => index)
     .filter(
       (index) => localDateKey(profile.hours[index].validAt, hours.timeZone) === hours.dateKey,
     );
+  if (hours.includeNightHours) return dayIndices;
+  const display = meteogramDisplayHours(
+    dayIndices.map((index) => ({ index, validAt: profile.hours[index].validAt })),
+    { timeZone: hours.timeZone },
+  );
+  return display.map((entry) => entry.index);
 }
 
 function isHourArray(
-  hours: ReadonlyArray<{ validAt: string }> | { timeZone: string; dateKey: string },
+  hours:
+    | ReadonlyArray<{ validAt: string }>
+    | { timeZone: string; dateKey: string; includeNightHours?: boolean },
 ): hours is ReadonlyArray<{ validAt: string }> {
   return Array.isArray(hours);
 }

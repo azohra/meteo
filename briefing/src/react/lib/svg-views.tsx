@@ -1,5 +1,6 @@
 "use client";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { layoutKeySpec, type KeySpec } from "../../scene/key.js";
 import { short } from "../../scene/path.js";
 import type {
   BarbPlacement,
@@ -712,6 +713,208 @@ export function MeteogramSvg({
   );
 }
 
+export const MeteogramKeySvg = memo(function MeteogramKeySvg({
+  spec,
+  idPrefix,
+  maxWidthPx,
+  includeStylesheet = true,
+}: {
+  spec: KeySpec;
+  idPrefix: string;
+  maxWidthPx?: number;
+  includeStylesheet?: boolean;
+}) {
+  const layout = layoutKeySpec(spec, { maxWidthPx });
+  const hatchId = `${idPrefix}-cloud-hatch`;
+
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox={`0 0 ${short(layout.width)} ${short(layout.height)}`}
+      role="img"
+      aria-label={layout.ariaLabel}
+      className="meteo-gram meteo-gram-key"
+    >
+      {includeStylesheet && <style>{DEFAULT_STYLESHEET}</style>}
+      {layout.hasHatch && (
+        <defs>
+          <pattern
+            id={hatchId}
+            width={7}
+            height={7}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line
+              x1={0}
+              y1={0}
+              x2={0}
+              y2={7}
+              className="meteo-gram-cloud-hatch-line"
+              strokeWidth={1.2}
+            />
+          </pattern>
+        </defs>
+      )}
+      {layout.rows.map((row, rowIdx) => (
+        <g key={`kr-${rowIdx}`}>
+          {row.items.map(({ item, x, swatchWidth, labelX }, itemIdx) => {
+            const swatchY = row.swatchY;
+            const chipY = swatchY - layout.chipHeight / 2;
+            return (
+              <g key={`ki-${rowIdx}-${itemIdx}`}>
+                {item.kind === "series" && (
+                  <path
+                    d={`M${short(x)} ${short(swatchY)} H${short(x + swatchWidth)}`}
+                    className={item.className}
+                    fill="none"
+                    strokeWidth={layout.swatchStroke}
+                    strokeLinecap="round"
+                    strokeDasharray={item.dash ?? undefined}
+                  />
+                )}
+                {item.kind === "ramp" && (
+                  <>
+                    {item.classes.map((className, cIdx) => (
+                      <rect
+                        key={className}
+                        x={short(x + cIdx * layout.rampCellWidth)}
+                        y={short(chipY)}
+                        width={layout.rampCellWidth}
+                        height={layout.chipHeight}
+                        className={className}
+                      />
+                    ))}
+                    <rect
+                      x={short(x)}
+                      y={short(chipY)}
+                      width={swatchWidth}
+                      height={layout.chipHeight}
+                      className="meteo-gram-key-frame"
+                      strokeWidth={0.7}
+                    />
+                  </>
+                )}
+                {item.kind === "windWindow" && (
+                  <>
+                    <path
+                      d={`M${short(x + layout.chipWidth / 4)} ${short(swatchY - 3.2)} L${short(x + layout.chipWidth / 4 + 3)} ${short(swatchY + 2.4)} L${short(x + layout.chipWidth / 4 - 3)} ${short(swatchY + 2.4)} Z`}
+                      className="meteo-gram-wind-window-in"
+                    />
+                    <circle
+                      cx={short(x + (3 * layout.chipWidth) / 4)}
+                      cy={short(swatchY)}
+                      r={2.4}
+                      className="meteo-gram-wind-window-out"
+                      fill="none"
+                      strokeWidth={1.2}
+                    />
+                  </>
+                )}
+                {item.kind === "stationObservation" && (
+                  <path
+                    d={`M${short(x + layout.chipWidth / 2)} ${short(swatchY - 3.5)} L${short(x + layout.chipWidth / 2 + 3.5)} ${short(swatchY)} L${short(x + layout.chipWidth / 2)} ${short(swatchY + 3.5)} L${short(x + layout.chipWidth / 2 - 3.5)} ${short(swatchY)} Z`}
+                    className="meteo-gram-station-anchor"
+                    strokeWidth={1.2}
+                  />
+                )}
+                {(item.kind === "hatch" ||
+                  item.kind === "band" ||
+                  item.kind === "smokeHaze" ||
+                  item.kind === "measuredDimming") && (
+                  <>
+                    <rect
+                      x={short(x)}
+                      y={short(chipY)}
+                      width={layout.chipWidth}
+                      height={layout.chipHeight}
+                      fill={item.kind === "hatch" ? `url(#${hatchId})` : undefined}
+                      className={
+                        item.kind === "smokeHaze"
+                          ? "meteo-gram-smoke-cell"
+                          : item.kind === "measuredDimming"
+                            ? "meteo-gram-dim-cell"
+                            : item.kind === "band"
+                              ? "meteo-gram-key-band"
+                              : undefined
+                      }
+                      opacity={
+                        item.kind === "smokeHaze" || item.kind === "measuredDimming"
+                          ? 0.5
+                          : undefined
+                      }
+                    />
+                    <rect
+                      x={short(x)}
+                      y={short(chipY)}
+                      width={layout.chipWidth}
+                      height={layout.chipHeight}
+                      className="meteo-gram-key-frame"
+                      strokeWidth={0.7}
+                    />
+                  </>
+                )}
+                <text x={short(labelX)} y={short(swatchY + 3.5)} className="meteo-gram-key-label">
+                  {item.label}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      ))}
+      {layout.stability && (
+        <g
+          role="img"
+          aria-label="Lapse-rate stability ramp: very unstable at the left through strong inversion at the right; boundary values in °C per 1,000 ft"
+        >
+          <text
+            x={layout.stability.titleX}
+            y={short(layout.stability.barTop + layout.stability.barHeight / 2 + 3)}
+            className="meteo-gram-key-title"
+          >
+            {layout.stability.title}
+          </text>
+          {layout.stability.classes.map((entry) => (
+            <rect
+              key={entry.className}
+              x={short(entry.x)}
+              y={short(layout.stability!.barTop)}
+              width={short(layout.stability!.cellW)}
+              height={layout.stability!.barHeight}
+              className={`meteo-gram-stab-${entry.className}`}
+            >
+              <title>{entry.label}</title>
+            </rect>
+          ))}
+          {layout.stability.boundaries.map((boundary, idx) => (
+            <text
+              key={`kb-${idx}`}
+              x={short(boundary.x)}
+              y={short(layout.stability!.barTop - 4)}
+              textAnchor="middle"
+              className="meteo-gram-key-boundary meteo-gram-mono"
+            >
+              {boundary.label}
+            </text>
+          ))}
+          {layout.stability.groups.map((group, idx) => (
+            <text
+              key={`kg-${idx}`}
+              x={short(group.x)}
+              y={short(layout.stability!.barTop + layout.stability!.barHeight / 2 + 3)}
+              textAnchor="middle"
+              className="meteo-gram-key-group"
+              strokeWidth={2}
+            >
+              {group.label}
+            </text>
+          ))}
+        </g>
+      )}
+    </svg>
+  );
+});
+
 function SoundingBarbGlyph({ barb, barbX }: { barb: SoundingBarb; barbX: number }) {
   if (barb.calm) {
     return (
@@ -1031,31 +1234,24 @@ const SoundingStaticLayer = memo(function SoundingStaticLayer({
         </g>
       ))}
 
-      {scene.triggerTemperature &&
-        (() => {
-          const trig = scene.triggerTemperature;
-          const tx = Math.min(plotRight - 4, Math.max(plotLeft + 4, trig.x));
-          const anchor = tx > plotLeft + plotWidth * 0.62 ? "end" : "start";
-          const labelX = anchor === "end" ? tx - 6 : tx + 6;
-          return (
-            <g>
-              <path
-                d={`M${short(trig.x)} ${short(trig.y - 5)} L${short(trig.x + 4)} ${short(trig.y + 2)} L${short(trig.x - 4)} ${short(trig.y + 2)} Z`}
-                className="meteo-sounding-trigger"
-                strokeWidth={1.1}
-              />
-              <text
-                x={short(labelX)}
-                y={short(trig.y - 6)}
-                textAnchor={anchor}
-                className="meteo-sounding-trigger-label meteo-sounding-haloed-text meteo-sounding-mono"
-                strokeWidth={2.4}
-              >
-                {trig.label}
-              </text>
-            </g>
-          );
-        })()}
+      {scene.triggerTemperature && (
+        <g>
+          <path
+            d={`M${short(scene.triggerTemperature.x)} ${short(scene.triggerTemperature.y - 5)} L${short(scene.triggerTemperature.x + 4)} ${short(scene.triggerTemperature.y + 2)} L${short(scene.triggerTemperature.x - 4)} ${short(scene.triggerTemperature.y + 2)} Z`}
+            className="meteo-sounding-trigger"
+            strokeWidth={1.1}
+          />
+          <text
+            x={short(scene.triggerTemperature.labelPlacement.x)}
+            y={short(scene.triggerTemperature.labelPlacement.y)}
+            textAnchor={scene.triggerTemperature.labelPlacement.anchor}
+            className="meteo-sounding-trigger-label meteo-sounding-haloed-text meteo-sounding-mono"
+            strokeWidth={2.4}
+          >
+            {scene.triggerTemperature.label}
+          </text>
+        </g>
+      )}
 
       {scene.barbs.map((barb, idx) => (
         <SoundingBarbGlyph key={`sb-${idx}`} barb={barb} barbX={barbX} />
@@ -1428,6 +1624,8 @@ export function CompareBoardSvg({
   scene,
   units,
   selectedModel,
+  modelLabels,
+  selectableModels,
   idPrefix,
   includeStylesheet = true,
   onSelectModel,
@@ -1435,6 +1633,8 @@ export function CompareBoardSvg({
   scene: CompareBoardScene;
   units?: DisplayUnits;
   selectedModel?: string | null;
+  modelLabels?: Readonly<Record<string, string>>;
+  selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
   idPrefix: string;
   includeStylesheet?: boolean;
   onSelectModel?: (model: string, row: CompareBoardRow) => void;
@@ -1458,7 +1658,15 @@ export function CompareBoardSvg({
   const laneX = (fraction: number) => cols.lane.x + fraction * cols.lane.w;
   const titleId = `${idPrefix}-title`;
 
+  const isRowSelectable = (row: CompareBoardRow): boolean => {
+    if (!onSelectModel) return false;
+    if (selectableModels === undefined) return true;
+    if (typeof selectableModels === "function") return selectableModels(row.model, row);
+    return selectableModels.has(row.model);
+  };
+
   const handleRowKeyDown = (event: KeyboardEvent<SVGGElement>, row: CompareBoardRow) => {
+    if (!isRowSelectable(row)) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelectModel?.(row.model, row);
@@ -1537,18 +1745,22 @@ export function CompareBoardSvg({
           : ["—"];
         const stormLines = boardStormHeadline(row);
 
+        const displayLabel = modelLabels?.[row.model] ?? row.model;
+        const selectable = isRowSelectable(row);
+
         return (
           <g
             key={row.member}
+            data-model={row.model}
             className={
-              onSelectModel ? "meteo-board-row meteo-briefing-compare-row" : "meteo-board-row"
+              selectable ? "meteo-board-row meteo-briefing-compare-row" : "meteo-board-row"
             }
-            role={onSelectModel ? "button" : undefined}
-            tabIndex={onSelectModel ? 0 : undefined}
-            aria-label={onSelectModel ? `Select model ${row.model}` : undefined}
-            aria-pressed={onSelectModel ? isSelected : undefined}
-            onClick={onSelectModel ? () => onSelectModel(row.model, row) : undefined}
-            onKeyDown={onSelectModel ? (event) => handleRowKeyDown(event, row) : undefined}
+            role={selectable ? "button" : undefined}
+            tabIndex={selectable ? 0 : undefined}
+            aria-label={selectable ? `Select model ${displayLabel}` : undefined}
+            aria-pressed={selectable ? isSelected : undefined}
+            onClick={selectable ? () => onSelectModel!(row.model, row) : undefined}
+            onKeyDown={selectable ? (event) => handleRowKeyDown(event, row) : undefined}
           >
             <rect
               x={1}
@@ -1559,7 +1771,7 @@ export function CompareBoardSvg({
               className={isSelected ? "meteo-board-row-selected" : undefined}
             />
             <text x={cols.model.x} y={rowY + 20} className="meteo-board-model">
-              {row.model}
+              {displayLabel}
             </text>
             {noteLines.map((line, lIdx) => (
               <text

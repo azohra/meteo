@@ -25,7 +25,7 @@ import {
   yForAltitude,
 } from "../../scene/altitude-axis.js";
 import { resolveSoundingSelection } from "./hit-test.js";
-import { solveLabelRows, solveVerticalLabels } from "./labels.js";
+import { solveLabelRows, solveTriggerLabel, solveVerticalLabels, type LabelBox } from "./labels.js";
 import {
   DEFAULT_SOUNDING_OVERLAYS,
   type SoundingAdiabatCurve,
@@ -64,6 +64,8 @@ const TRACE_LABEL_BASE_OFFSET = 8;
 const MARK_LABEL_MIN_GAP = 12;
 const MARK_LABEL_EDGE_PAD = 6;
 const MARK_LEADER_EDGE_PAD = 2.5;
+const MARK_LABEL_CHAR_PX = 6.0;
+const TRIGGER_LABEL_CHAR_PX = 6.4;
 
 interface TraceBands {
   temperature: Band;
@@ -805,12 +807,50 @@ export function buildSoundingScene(
     const timeSuffix = triggerData.triggerAt
       ? ` · ${formatLocalClock(triggerData.triggerAt, timeZone)}`
       : "";
+    const trigX = x(triggerData.temperatureC);
+    const trigY = y(floorM);
+    const labelText = `Tc ${displayT}${temperatureUnitLabel(units.temperature)}${timeSuffix}`;
+    const obstacles: LabelBox[] = [
+      ...traces.map((trace) => ({
+        x1: trace.label.chip.x1,
+        x2: trace.label.x + Math.ceil(trace.label.text.length * TRACE_LABEL_CHAR_PX),
+        y1: trace.label.y - 10,
+        y2: trace.label.y + 3,
+      })),
+      ...markLabels.map((ml) => {
+        const w = Math.ceil(ml.text.length * MARK_LABEL_CHAR_PX);
+        return {
+          x1: ml.anchor === "start" ? ml.x : ml.x - w,
+          x2: ml.anchor === "start" ? ml.x + w : ml.x,
+          y1: ml.y - 10,
+          y2: ml.y + 3,
+        };
+      }),
+      { x1: trigX - 5, x2: trigX + 5, y1: trigY - 6, y2: trigY + 3 },
+    ];
+    const labelPlacement = solveTriggerLabel(
+      {
+        markerX: trigX,
+        markerY: trigY,
+        widthPx: Math.ceil(labelText.length * TRIGGER_LABEL_CHAR_PX),
+      },
+      obstacles,
+      {
+        plotLeft,
+        plotRight: plotLeft + plotWidth,
+        plotTop,
+        plotBottom: plotTop + plotHeight,
+        rowHeightPx: TRACE_LABEL_ROW_H,
+        baseOffsetPx: TRACE_LABEL_BASE_OFFSET,
+      },
+    );
     triggerMark = {
       ...triggerData,
-      x: x(triggerData.temperatureC),
-      y: y(floorM),
-      path: `M${short(x(triggerData.temperatureC))} ${short(y(floorM))}L${short(x(topTempC))} ${short(y(targetM))}`,
-      label: `Tc ${displayT}${temperatureUnitLabel(units.temperature)}${timeSuffix}`,
+      x: trigX,
+      y: trigY,
+      path: `M${short(trigX)} ${short(trigY)}L${short(x(topTempC))} ${short(y(targetM))}`,
+      label: labelText,
+      labelPlacement,
     };
   }
 

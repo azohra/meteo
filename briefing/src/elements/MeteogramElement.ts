@@ -15,6 +15,8 @@ import {
   type MeteogramSelectionState,
 } from "../client/selection.js";
 import {
+  DEFAULT_OVERLAYS,
+  buildKeySpec,
   clientPointToScene,
   cursorReading,
   layoutMeteogramScene,
@@ -22,8 +24,10 @@ import {
   resolveSelection,
   xForHour,
   yForAltitude,
+  type KeySpecOptions,
   type LaunchWindowArc,
   type MeteogramDataModel,
+  type MeteogramOptions,
   type MeteogramScene,
   type OverlayName,
 } from "../scene/index.js";
@@ -32,15 +36,29 @@ import {
   formatSpeed,
   formatTemperature,
   resolveDisplayUnits,
+  speedUnitLabel,
   type DisplayUnits,
   type ResolvedDisplayUnits,
+  type SpeedUnit,
 } from "../units.js";
 import { MeteoBriefingElement, parseUnitsFromAttributes } from "./lib/base.js";
 import { compass16, formatElementLocalTime, h } from "./lib/dom.js";
-import { buildMeteogramSvgDom, updateMeteogramSelectionDom } from "./lib/svg-dom.js";
+import {
+  buildMeteogramKeySvgDom,
+  buildMeteogramSvgDom,
+  updateMeteogramSelectionDom,
+} from "./lib/svg-dom.js";
 import { BriefingWidthObserver } from "./lib/width-observer.js";
 
 let meteogramIdCounter = 0;
+
+const SPEED_CYCLE: readonly SpeedUnit[] = ["kmh", "kt", "mph", "mps"];
+const TOGGLEABLE_OVERLAYS: ReadonlyArray<{ key: OverlayName; label: string }> = [
+  { key: "thermalIndex", label: "Thermal index" },
+  { key: "windShear", label: "Wind shear" },
+  { key: "relativeHumidity", label: "Humidity" },
+  { key: "dewPoint", label: "Dew point" },
+];
 
 /**
  * Interactive `<meteo-meteogram>` custom element.
@@ -52,14 +70,18 @@ export class MeteogramElement extends MeteoBriefingElement {
   static readonly observedAttributes = [
     "time-zone",
     "day",
+    "include-night-hours",
     "width-px",
     "plot-height-px",
+    "svg-height-px",
     "units",
     "speed-unit",
     "altitude-unit",
     "temperature-unit",
     "pressure-unit",
     "smoke-adjusted",
+    "show-controls",
+    "show-key",
   ];
 
   #profile: SiteForecast | null | undefined = undefined;
@@ -70,19 +92,28 @@ export class MeteogramElement extends MeteoBriefingElement {
   #launch: { name?: string; elevationM: number } | null | undefined = undefined;
   #launchWindows: ReadonlyArray<LaunchWindowArc> | undefined;
   #overlays: Partial<Record<OverlayName, boolean>> | undefined;
+  #overlayToggles: Partial<Record<OverlayName, boolean>> = {};
   #units: DisplayUnits | undefined;
+  #localUnits: DisplayUnits = {};
+  #markerStride: MeteogramOptions["markerStride"];
+  #stripLabels: MeteogramOptions["stripLabels"];
+  #keyOptions: KeySpecOptions | undefined;
 
   #dataModel: MeteogramDataModel | null = null;
   #scene: MeteogramScene | null = null;
   #renderSig: string | null = null;
   #lastProfile: SiteForecast | null = null;
+  #lastStationObservations: ObservedStationSeries | null = null;
+  #lastDateKey: string | null = null;
   #lastTimeZone = "UTC";
   #lastUnits: ResolvedDisplayUnits = resolveDisplayUnits();
   #selState: MeteogramSelectionState = createMeteogramSelectionState();
 
   #card: HTMLElement | null = null;
+  #toolbar: HTMLElement | null = null;
   #readout: HTMLElement | null = null;
   #stage: HTMLElement | null = null;
+  #keyWrap: HTMLElement | null = null;
   #svg: SVGSVGElement | null = null;
   #selectionLayer: SVGGElement | null = null;
   readonly #idPrefix = `meteo-gram-el-${++meteogramIdCounter}`;
@@ -100,6 +131,9 @@ export class MeteogramElement extends MeteoBriefingElement {
       "launchWindows",
       "overlays",
       "units",
+      "markerStride",
+      "stripLabels",
+      "keyOptions",
     ]) {
       this.upgradeProperty(prop);
     }
@@ -177,11 +211,42 @@ export class MeteogramElement extends MeteoBriefingElement {
     this.requestRender();
   }
 
+  get markerStride(): MeteogramOptions["markerStride"] {
+    return this.#markerStride;
+  }
+  set markerStride(value: MeteogramOptions["markerStride"]) {
+    this.#markerStride = value;
+    this.requestRender();
+  }
+
+  get stripLabels(): MeteogramOptions["stripLabels"] {
+    return this.#stripLabels;
+  }
+  set stripLabels(value: MeteogramOptions["stripLabels"]) {
+    this.#stripLabels = value;
+    this.requestRender();
+  }
+
+  get keyOptions(): KeySpecOptions | undefined {
+    return this.#keyOptions;
+  }
+  set keyOptions(value: KeySpecOptions | undefined) {
+    this.#keyOptions = value;
+    this.requestRender();
+  }
+
+  /** True when supplied `stationObservations` overlap the currently rendered hour window. */
+  get hasStationObservations(): boolean {
+    return this.#dataModel?.hasStationObservationsInWindow ?? false;
+  }
+
   protected override disconnected(): void {
     this.#widthObserver.disconnect();
     this.#card = null;
+    this.#toolbar = null;
     this.#readout = null;
     this.#stage = null;
+    this.#keyWrap = null;
     this.#svg = null;
     this.#selectionLayer = null;
     this.#renderSig = null;
@@ -193,10 +258,13 @@ export class MeteogramElement extends MeteoBriefingElement {
     if (!profile) {
       this.#widthObserver.disconnect();
       this.#card = null;
+      this.#toolbar = null;
       this.#readout = null;
       this.#stage = null;
+      this.#keyWrap = null;
       this.#svg = null;
       this.#selectionLayer = null;
+      this.#dataModel = null;
       this.#scene = null;
       this.#renderSig = null;
       this.replaceChildren(
@@ -206,6 +274,11 @@ export class MeteogramElement extends MeteoBriefingElement {
     }
 
     if (this.#card == null || this.#card.parentElement !== this) {
+      this.#toolbar = h("div", {
+        class: "meteo-briefing-toolbar",
+        role: "toolbar",
+        "aria-label": "Meteogram controls",
+      });
       this.#readout = h("output", {
         class: "meteo-briefing-readout",
         "aria-label": "Meteogram cursor readout",
@@ -218,11 +291,14 @@ export class MeteogramElement extends MeteoBriefingElement {
         "aria-label": `Interactive Meteogram for ${profile.site.name}`,
       });
       this.#stage.addEventListener("keydown", (event) => this.#handleKeyDown(event));
+      this.#keyWrap = h("div", { class: "meteo-briefing-key" });
       this.#card = h(
         "div",
         { class: "meteo-briefing-meteogram meteo-briefing-card" },
+        this.#toolbar,
         this.#readout,
         this.#stage,
+        this.#keyWrap,
       );
       this.replaceChildren(this.#card);
     }
@@ -239,10 +315,16 @@ export class MeteogramElement extends MeteoBriefingElement {
       plotHeightAttr && Number.isFinite(Number(plotHeightAttr))
         ? Number(plotHeightAttr)
         : undefined;
+    const svgHeightAttr = this.getAttribute("svg-height-px");
+    const svgHeightPx =
+      svgHeightAttr && Number.isFinite(Number(svgHeightAttr)) ? Number(svgHeightAttr) : undefined;
 
     const timeZone =
       this.getAttribute("time-zone") ?? ambient?.timeZone ?? profile.site.timeZone ?? "UTC";
     const dateKey = this.getAttribute("day") ?? ambient?.selectedDay ?? null;
+    const includeNightHours = this.hasAttribute("include-night-hours");
+    const showControls = this.hasAttribute("show-controls");
+    const showKey = this.hasAttribute("show-key");
     const launch = this.#launch !== undefined ? this.#launch : (ambient?.launch ?? null);
     const launchWindows = this.#launchWindows ?? ambient?.launchWindows;
     const smoke = this.#smoke !== undefined ? this.#smoke : (ambient?.smoke ?? null);
@@ -258,8 +340,21 @@ export class MeteogramElement extends MeteoBriefingElement {
         : (ambient?.stationObservations ?? null);
     const smokeAdjusted = this.hasAttribute("smoke-adjusted");
     const attrUnits = parseUnitsFromAttributes(this);
-    const units = resolveDisplayUnits({ ...ambient?.units, ...attrUnits, ...this.#units });
+    const units = resolveDisplayUnits({
+      ...ambient?.units,
+      ...attrUnits,
+      ...this.#units,
+      ...this.#localUnits,
+    });
+    const mergedOverlays: Partial<Record<OverlayName, boolean>> = {
+      ...this.#overlays,
+      ...this.#overlayToggles,
+    };
 
+    if (this.#lastDateKey !== null && dateKey !== this.#lastDateKey) {
+      this.#selState = createMeteogramSelectionState({ validAt: ambient?.selectedValidAt ?? null });
+    }
+    this.#lastDateKey = dateKey;
     this.#lastTimeZone = timeZone;
     this.#lastUnits = units;
 
@@ -270,25 +365,31 @@ export class MeteogramElement extends MeteoBriefingElement {
       profile.hours.length,
       timeZone,
       dateKey,
+      includeNightHours,
       launch?.elevationM ?? null,
       launch?.name ?? null,
       smokeAdjusted,
-      this.#overlays ?? null,
+      mergedOverlays,
       units,
       smoke?.run.referenceTime ?? null,
       observations?.observed.lastObservedAt ?? null,
       aotObservations?.observed.lastObservedAt ?? null,
-      stationObservations ? "stn" : null,
       launchWindows ?? null,
     ]);
-    const layoutSig = `${dataSig}|w=${widthPx}|h=${plotHeightPx ?? ""}`;
+    const layoutSig = `${dataSig}|w=${widthPx}|h=${plotHeightPx ?? ""}|sh=${svgHeightPx ?? ""}|ms=${JSON.stringify(this.#markerStride ?? null)}|sl=${JSON.stringify(this.#stripLabels ?? null)}|sk=${showKey}|ko=${JSON.stringify(this.#keyOptions ?? null)}`;
 
-    if (this.#renderSig !== layoutSig || this.#lastProfile !== profile || this.#svg === null) {
+    if (
+      this.#renderSig !== layoutSig ||
+      this.#lastProfile !== profile ||
+      this.#lastStationObservations !== stationObservations ||
+      this.#svg === null
+    ) {
       this.#lastProfile = profile;
+      this.#lastStationObservations = stationObservations;
       this.#dataModel = prepareMeteogramData(profile, {
         timeZone,
-        hours: dateKey ? { timeZone, dateKey } : undefined,
-        overlays: this.#overlays,
+        hours: dateKey ? { timeZone, dateKey, includeNightHours } : undefined,
+        overlays: mergedOverlays,
         launch,
         launchWindows,
         smoke,
@@ -303,6 +404,9 @@ export class MeteogramElement extends MeteoBriefingElement {
         minColumnWidthPx: 28,
         maxColumnWidthPx: 68,
         plotHeightPx,
+        svgHeightPx,
+        markerStride: this.#markerStride,
+        stripLabels: this.#stripLabels,
       });
       this.#scene = scene;
       this.#renderSig = layoutSig;
@@ -315,7 +419,32 @@ export class MeteogramElement extends MeteoBriefingElement {
       this.#svg.addEventListener("click", (event) => this.#handleClick(event));
       this.#stage!.replaceChildren(this.#svg);
 
+      if (this.#keyWrap) {
+        if (showKey) {
+          this.#keyWrap.style.display = "";
+          this.#keyWrap.replaceChildren(
+            buildMeteogramKeySvgDom(buildKeySpec(scene, this.#keyOptions), {
+              idPrefix: `${this.#idPrefix}-key`,
+              maxWidthPx: widthPx,
+            }),
+          );
+        } else {
+          this.#keyWrap.style.display = "none";
+          this.#keyWrap.replaceChildren();
+        }
+      }
+
       this.#selState = reconcileSelection(this.#selState, scene);
+    }
+
+    if (this.#toolbar) {
+      if (showControls && this.#dataModel) {
+        this.#toolbar.style.display = "";
+        this.#renderToolbar(mergedOverlays, units, this.#dataModel.hasStationObservationsInWindow);
+      } else {
+        this.#toolbar.style.display = "none";
+        this.#toolbar.replaceChildren();
+      }
     }
 
     if (
@@ -327,6 +456,104 @@ export class MeteogramElement extends MeteoBriefingElement {
     }
 
     this.#updateSelectionOverlay();
+  }
+
+  #toggleOverlay(key: OverlayName): void {
+    const current = this.#overlayToggles[key] ?? this.#overlays?.[key] ?? DEFAULT_OVERLAYS[key];
+    this.#overlayToggles = { ...this.#overlayToggles, [key]: !current };
+    this.requestRender();
+  }
+
+  #updateLocalUnits(patch: DisplayUnits): void {
+    const updated = resolveDisplayUnits(patch, this.#lastUnits);
+    this.#localUnits = updated;
+    this.dispatchEvent(
+      new CustomEvent("meteo-units-change", {
+        bubbles: true,
+        composed: true,
+        detail: updated,
+      }),
+    );
+    this.requestRender();
+  }
+
+  #renderToolbar(
+    mergedOverlays: Partial<Record<OverlayName, boolean>>,
+    units: ResolvedDisplayUnits,
+    stationAvailable: boolean,
+  ): void {
+    if (!this.#toolbar) return;
+    const overlayGroup = h("div", {
+      class: "meteo-briefing-group",
+      role: "group",
+      "aria-label": "Overlays",
+    });
+    for (const { key, label } of TOGGLEABLE_OVERLAYS) {
+      const active = Boolean(mergedOverlays[key] ?? DEFAULT_OVERLAYS[key]);
+      const btn = h(
+        "button",
+        { type: "button", class: "meteo-briefing-pill", "aria-pressed": String(active) },
+        label,
+      );
+      btn.addEventListener("click", () => this.#toggleOverlay(key));
+      overlayGroup.appendChild(btn);
+    }
+    if (stationAvailable) {
+      const stationEnabled =
+        mergedOverlays.stationObservations ?? DEFAULT_OVERLAYS.stationObservations;
+      const btn = h(
+        "button",
+        { type: "button", class: "meteo-briefing-pill", "aria-pressed": String(stationEnabled) },
+        "Live station",
+      );
+      btn.addEventListener("click", () => this.#toggleOverlay("stationObservations"));
+      overlayGroup.appendChild(btn);
+    }
+
+    const unitGroup = h("div", {
+      class: "meteo-briefing-group",
+      role: "group",
+      "aria-label": "Display units",
+    });
+    const speedBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "meteo-briefing-pill",
+        "aria-label": `Speed unit: ${speedUnitLabel(units.speed)}`,
+      },
+      speedUnitLabel(units.speed),
+    );
+    speedBtn.addEventListener("click", () => {
+      const nextIdx = (SPEED_CYCLE.indexOf(units.speed) + 1) % SPEED_CYCLE.length;
+      this.#updateLocalUnits({ speed: SPEED_CYCLE[nextIdx] });
+    });
+    const altBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "meteo-briefing-pill",
+        "aria-label": `Altitude unit: ${units.altitude}`,
+      },
+      units.altitude,
+    );
+    altBtn.addEventListener("click", () => {
+      this.#updateLocalUnits({ altitude: units.altitude === "m" ? "ft" : "m" });
+    });
+    const tempBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "meteo-briefing-pill",
+        "aria-label": `Temperature unit: °${units.temperature}`,
+      },
+      `°${units.temperature}`,
+    );
+    tempBtn.addEventListener("click", () => {
+      this.#updateLocalUnits({ temperature: units.temperature === "C" ? "F" : "C" });
+    });
+    unitGroup.append(speedBtn, altBtn, tempBtn);
+    this.#toolbar.replaceChildren(overlayGroup, unitGroup);
   }
 
   #dispatchSelect(pinned: boolean): void {

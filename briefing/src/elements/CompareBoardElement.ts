@@ -30,11 +30,24 @@ export class CompareBoardElement extends MeteoBriefingElement {
   #forecasts: ReadonlyArray<SiteForecast> | undefined;
   #launch: { elevationM: number } | null | undefined = undefined;
   #units: DisplayUnits | undefined;
+  #modelLabels: Readonly<Record<string, string>> | undefined;
+  #selectableModels:
+    | ReadonlySet<string>
+    | ((model: string, row: CompareBoardRow) => boolean)
+    | undefined;
   readonly #idPrefix = `meteo-board-el-${++boardIdCounter}`;
 
   constructor() {
     super();
-    for (const prop of ["scene", "analyses", "forecasts", "launch", "units"]) {
+    for (const prop of [
+      "scene",
+      "analyses",
+      "forecasts",
+      "launch",
+      "units",
+      "modelLabels",
+      "selectableModels",
+    ]) {
       this.upgradeProperty(prop);
     }
   }
@@ -76,6 +89,27 @@ export class CompareBoardElement extends MeteoBriefingElement {
   }
   set units(value: DisplayUnits | undefined) {
     this.#units = value;
+    this.requestRender();
+  }
+
+  get modelLabels(): Readonly<Record<string, string>> | undefined {
+    return this.#modelLabels;
+  }
+  set modelLabels(value: Readonly<Record<string, string>> | undefined) {
+    this.#modelLabels = value;
+    this.requestRender();
+  }
+
+  get selectableModels():
+    | ReadonlySet<string>
+    | ((model: string, row: CompareBoardRow) => boolean)
+    | undefined {
+    return this.#selectableModels;
+  }
+  set selectableModels(
+    value: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean) | undefined,
+  ) {
+    this.#selectableModels = value;
     this.requestRender();
   }
 
@@ -128,11 +162,30 @@ export class CompareBoardElement extends MeteoBriefingElement {
       return;
     }
 
+    const mergedModelLabels =
+      ambient?.models?.models || this.#modelLabels
+        ? {
+            ...Object.fromEntries((ambient?.models?.models ?? []).map((m) => [m.slug, m.label])),
+            ...this.#modelLabels,
+          }
+        : undefined;
+
+    const canSelectRow = (row: CompareBoardRow): boolean => {
+      if (this.#selectableModels === undefined) return true;
+      if (typeof this.#selectableModels === "function") {
+        return this.#selectableModels(row.model, row);
+      }
+      return this.#selectableModels.has(row.model);
+    };
+
     const svg = buildCompareBoardSvgDom(scene, {
       idPrefix: this.#idPrefix,
       units,
       selectedModel,
+      modelLabels: mergedModelLabels,
+      selectableModels: this.#selectableModels,
       onSelectModel: (model: string, row: CompareBoardRow) => {
+        if (!canSelectRow(row)) return;
         ambient?.selectModel(model);
         this.dispatchEvent(
           new CustomEvent("meteo-model-select", {

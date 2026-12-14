@@ -85,6 +85,39 @@ describe("scales and layout", () => {
     expect(sydney.hourValidAts).toEqual(profile.hours.map((hour) => hour.validAt));
   });
 
+  it("filters full 24h days to daylight display hours by default unless includeNightHours is true", () => {
+    const base = deterministicSceneProfile();
+    const template = base.hours[0];
+    // Full 24h day in America/Vancouver (PDT = UTC-7): 00:00..23:00 local = 07:00Z..06:00Z next day
+    const startMs = Date.parse("2026-08-09T07:00:00Z");
+    const fullDay = {
+      ...base,
+      hours: Array.from({ length: 24 }, (_, idx) => ({
+        ...template,
+        validAt: new Date(startMs + idx * 3_600_000).toISOString().replace(".000Z", "Z"),
+      })),
+    };
+    const daylight = buildMeteogramScene(fullDay, {
+      ...TZ,
+      hours: { timeZone: "America/Vancouver", dateKey: "2026-08-09" },
+    });
+    expect(daylight.scales.hourCount).toBe(15);
+    expect(daylight.axes.hours[0].label).toBe("7");
+    expect(daylight.axes.hours.at(-1)?.label).toBe("21");
+
+    const allHours = buildMeteogramScene(fullDay, {
+      ...TZ,
+      hours: {
+        timeZone: "America/Vancouver",
+        dateKey: "2026-08-09",
+        includeNightHours: true,
+      },
+    });
+    expect(allHours.scales.hourCount).toBe(24);
+    expect(allHours.axes.hours[0].label).toBe("0");
+    expect(allHours.axes.hours.at(-1)?.label).toBe("23");
+  });
+
   it("gives hourIndices precedence over hours when both are passed", () => {
     const profile = deterministicSceneProfile();
     const both = buildMeteogramScene(profile, {

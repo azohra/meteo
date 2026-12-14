@@ -1,3 +1,4 @@
+import { layoutKeySpec, type KeySpec } from "../../scene/key.js";
 import { short } from "../../scene/path.js";
 import type {
   BarbPlacement,
@@ -765,6 +766,221 @@ export function updateMeteogramSelectionDom(
   }
 }
 
+/** Builds a Meteogram key SVG DOM element strictly via `createElementNS`. */
+export function buildMeteogramKeySvgDom(
+  spec: KeySpec,
+  options: { idPrefix: string; maxWidthPx?: number },
+): SVGSVGElement {
+  const layout = layoutKeySpec(spec, { maxWidthPx: options.maxWidthPx });
+  const hatchId = `${options.idPrefix}-cloud-hatch`;
+  const svg = hs("svg", {
+    viewBox: `0 0 ${short(layout.width)} ${short(layout.height)}`,
+    role: "img",
+    "aria-label": layout.ariaLabel,
+    class: "meteo-gram meteo-gram-key",
+  }) as SVGSVGElement;
+
+  svg.appendChild(hs("style", null, DEFAULT_STYLESHEET));
+  if (layout.hasHatch) {
+    svg.appendChild(
+      hs(
+        "defs",
+        null,
+        hs(
+          "pattern",
+          {
+            id: hatchId,
+            width: 7,
+            height: 7,
+            patternUnits: "userSpaceOnUse",
+            patternTransform: "rotate(45)",
+          },
+          hs("line", {
+            x1: 0,
+            y1: 0,
+            x2: 0,
+            y2: 7,
+            class: "meteo-gram-cloud-hatch-line",
+            "stroke-width": 1.2,
+          }),
+        ),
+      ),
+    );
+  }
+
+  for (const row of layout.rows) {
+    const { swatchY } = row;
+    for (const { item, x, swatchWidth, labelX } of row.items) {
+      const chipY = swatchY - layout.chipHeight / 2;
+      if (item.kind === "series") {
+        svg.appendChild(
+          hs("path", {
+            d: `M${short(x)} ${short(swatchY)} H${short(x + swatchWidth)}`,
+            class: item.className,
+            fill: "none",
+            "stroke-width": layout.swatchStroke,
+            "stroke-linecap": "round",
+            "stroke-dasharray": item.dash,
+          }),
+        );
+      } else if (item.kind === "ramp") {
+        item.classes.forEach((className, cIdx) => {
+          svg.appendChild(
+            hs("rect", {
+              x: short(x + cIdx * layout.rampCellWidth),
+              y: short(chipY),
+              width: layout.rampCellWidth,
+              height: layout.chipHeight,
+              class: className,
+            }),
+          );
+        });
+        svg.appendChild(
+          hs("rect", {
+            x: short(x),
+            y: short(chipY),
+            width: swatchWidth,
+            height: layout.chipHeight,
+            class: "meteo-gram-key-frame",
+            "stroke-width": 0.7,
+          }),
+        );
+      } else if (item.kind === "windWindow") {
+        const xIn = x + layout.chipWidth / 4;
+        svg.appendChild(
+          hs("path", {
+            d: `M${short(xIn)} ${short(swatchY - 3.2)} L${short(xIn + 3)} ${short(swatchY + 2.4)} L${short(xIn - 3)} ${short(swatchY + 2.4)} Z`,
+            class: "meteo-gram-wind-window-in",
+          }),
+        );
+        svg.appendChild(
+          hs("circle", {
+            cx: short(x + (3 * layout.chipWidth) / 4),
+            cy: short(swatchY),
+            r: 2.4,
+            class: "meteo-gram-wind-window-out",
+            fill: "none",
+            "stroke-width": 1.2,
+          }),
+        );
+      } else if (item.kind === "stationObservation") {
+        const cx = x + layout.chipWidth / 2;
+        const r = 3.5;
+        svg.appendChild(
+          hs("path", {
+            d: `M${short(cx)} ${short(swatchY - r)} L${short(cx + r)} ${short(swatchY)} L${short(cx)} ${short(swatchY + r)} L${short(cx - r)} ${short(swatchY)} Z`,
+            class: "meteo-gram-station-anchor",
+            "stroke-width": 1.2,
+          }),
+        );
+      } else if (item.kind !== "note") {
+        svg.appendChild(
+          hs("rect", {
+            x: short(x),
+            y: short(chipY),
+            width: layout.chipWidth,
+            height: layout.chipHeight,
+            fill: item.kind === "hatch" ? `url(#${hatchId})` : undefined,
+            class:
+              item.kind === "smokeHaze"
+                ? "meteo-gram-smoke-cell"
+                : item.kind === "measuredDimming"
+                  ? "meteo-gram-dim-cell"
+                  : item.kind === "band"
+                    ? "meteo-gram-key-band"
+                    : undefined,
+            opacity: item.kind === "smokeHaze" || item.kind === "measuredDimming" ? 0.5 : undefined,
+          }),
+        );
+        svg.appendChild(
+          hs("rect", {
+            x: short(x),
+            y: short(chipY),
+            width: layout.chipWidth,
+            height: layout.chipHeight,
+            class: "meteo-gram-key-frame",
+            "stroke-width": 0.7,
+          }),
+        );
+      }
+      svg.appendChild(
+        hs(
+          "text",
+          { x: short(labelX), y: short(swatchY + 3.5), class: "meteo-gram-key-label" },
+          item.label,
+        ),
+      );
+    }
+  }
+
+  if (layout.stability) {
+    const stab = layout.stability;
+    const g = hs("g", {
+      role: "img",
+      "aria-label":
+        "Lapse-rate stability ramp: very unstable at the left through strong inversion at the right; boundary values in °C per 1,000 ft",
+    });
+    g.appendChild(
+      hs(
+        "text",
+        {
+          x: stab.titleX,
+          y: short(stab.barTop + stab.barHeight / 2 + 3),
+          class: "meteo-gram-key-title",
+        },
+        stab.title,
+      ),
+    );
+    for (const entry of stab.classes) {
+      g.appendChild(
+        hs(
+          "rect",
+          {
+            x: short(entry.x),
+            y: short(stab.barTop),
+            width: short(stab.cellW),
+            height: stab.barHeight,
+            class: `meteo-gram-stab-${entry.className}`,
+          },
+          hs("title", null, entry.label),
+        ),
+      );
+    }
+    for (const boundary of stab.boundaries) {
+      g.appendChild(
+        hs(
+          "text",
+          {
+            x: short(boundary.x),
+            y: short(stab.barTop - 4),
+            "text-anchor": "middle",
+            class: "meteo-gram-key-boundary meteo-gram-mono",
+          },
+          boundary.label,
+        ),
+      );
+    }
+    for (const group of stab.groups) {
+      g.appendChild(
+        hs(
+          "text",
+          {
+            x: short(group.x),
+            y: short(stab.barTop + stab.barHeight / 2 + 3),
+            "text-anchor": "middle",
+            class: "meteo-gram-key-group",
+            "stroke-width": 2,
+          },
+          group.label,
+        ),
+      );
+    }
+    svg.appendChild(g);
+  }
+
+  return svg;
+}
+
 function createSoundingBarbNode(barb: SoundingBarb, barbX: number): SVGElement {
   if (barb.calm) {
     return hs("circle", {
@@ -1111,9 +1327,6 @@ export function buildSoundingSvgDom(
   }
   if (scene.triggerTemperature) {
     const trig = scene.triggerTemperature;
-    const tx = Math.min(plotRight - 4, Math.max(plotLeft + 4, trig.x));
-    const anchor = tx > plotLeft + plotWidth * 0.62 ? "end" : "start";
-    const labelX = anchor === "end" ? tx - 6 : tx + 6;
     svg.appendChild(
       hs("path", {
         d: `M${short(trig.x)} ${short(trig.y - 5)} L${short(trig.x + 4)} ${short(trig.y + 2)} L${short(trig.x - 4)} ${short(trig.y + 2)} Z`,
@@ -1125,9 +1338,9 @@ export function buildSoundingSvgDom(
       hs(
         "text",
         {
-          x: short(labelX),
-          y: short(trig.y - 6),
-          "text-anchor": anchor,
+          x: short(trig.labelPlacement.x),
+          y: short(trig.labelPlacement.y),
+          "text-anchor": trig.labelPlacement.anchor,
           class: "meteo-sounding-trigger-label meteo-sounding-haloed-text meteo-sounding-mono",
           "stroke-width": 2.4,
         },
@@ -1452,6 +1665,8 @@ export function buildCompareBoardSvgDom(
     idPrefix: string;
     units?: DisplayUnits;
     selectedModel?: string | null;
+    modelLabels?: Readonly<Record<string, string>>;
+    selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
     onSelectModel?: (model: string, row: CompareBoardRow) => void;
   },
 ): SVGSVGElement {
@@ -1521,22 +1736,31 @@ export function buildCompareBoardSvgDom(
     );
   }
 
+  const isRowSelectable = (row: CompareBoardRow): boolean => {
+    if (!options.onSelectModel) return false;
+    if (options.selectableModels === undefined) return true;
+    if (typeof options.selectableModels === "function") {
+      return options.selectableModels(row.model, row);
+    }
+    return options.selectableModels.has(row.model);
+  };
+
   scene.rows.forEach((row, index) => {
     const rowY = headHeight + index * rowHeight;
     const isSelected =
       options.selectedModel != null &&
       (options.selectedModel === row.model || options.selectedModel === row.member);
+    const displayLabel = options.modelLabels?.[row.model] ?? row.model;
+    const selectable = isRowSelectable(row);
     const rg = hs("g", {
-      class: options.onSelectModel
-        ? "meteo-board-row meteo-briefing-compare-row"
-        : "meteo-board-row",
+      class: selectable ? "meteo-board-row meteo-briefing-compare-row" : "meteo-board-row",
       "data-model": row.model,
-      role: options.onSelectModel ? "button" : undefined,
-      tabindex: options.onSelectModel ? 0 : undefined,
-      "aria-label": options.onSelectModel ? `Select model ${row.model}` : undefined,
-      "aria-pressed": options.onSelectModel ? String(isSelected) : undefined,
+      role: selectable ? "button" : undefined,
+      tabindex: selectable ? 0 : undefined,
+      "aria-label": selectable ? `Select model ${displayLabel}` : undefined,
+      "aria-pressed": selectable ? String(isSelected) : undefined,
     });
-    if (options.onSelectModel) {
+    if (selectable && options.onSelectModel) {
       const cb = options.onSelectModel;
       rg.addEventListener("click", () => cb(row.model, row));
       rg.addEventListener("keydown", (event: Event) => {
@@ -1558,7 +1782,7 @@ export function buildCompareBoardSvgDom(
       }),
     );
     rg.appendChild(
-      hs("text", { x: cols.model.x, y: rowY + 20, class: "meteo-board-model" }, row.model),
+      hs("text", { x: cols.model.x, y: rowY + 20, class: "meteo-board-model" }, displayLabel),
     );
     const notes: Array<{ content: string; className: string }> = [];
     if (row.kind === "ensemble") notes.push({ content: "ENSEMBLE", className: "meteo-board-kind" });

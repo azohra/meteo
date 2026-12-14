@@ -94,8 +94,10 @@ export interface MeteogramDataOptions {
   timeZone: string;
   /** Hours to render, by index into `profile.hours`; defaults to every hour and wins over `hours` when both are given. */
   hourIndices?: readonly number[];
-  /** Hours to render: hour objects matched back to the profile by `validAt` (unmatched hours are ignored), or `{ timeZone, dateKey }` for one local calendar day. */
-  hours?: ReadonlyArray<{ validAt: string }> | { timeZone: string; dateKey: string };
+  /** Hours to render: hour objects matched back to the profile by `validAt` (unmatched hours are ignored), or `{ timeZone, dateKey, includeNightHours? }` for one local calendar day (daylight window by default unless `includeNightHours` is true). */
+  hours?:
+    | ReadonlyArray<{ validAt: string }>
+    | { timeZone: string; dateKey: string; includeNightHours?: boolean };
   overlays?: Partial<Record<OverlayName, boolean>>;
   /** The launch to draw over this render — a render input, not a document field; absent, no marker draws. */
   launch?: { name?: string; elevationM: number } | null;

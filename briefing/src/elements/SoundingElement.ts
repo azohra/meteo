@@ -1,5 +1,5 @@
 import type { SiteForecast } from "../contract.js";
-import { p50 } from "../derive/ensemble.js";
+import { defaultValidAtFor } from "../client/selection.js";
 import {
   altitudeForY,
   buildSoundingScene,
@@ -24,24 +24,11 @@ import { BriefingWidthObserver } from "./lib/width-observer.js";
 
 let soundingIdCounter = 0;
 
-function defaultValidAt(profile: SiteForecast): string | null {
-  if (profile.hours.length === 0) return null;
-  let best = 0;
-  let bestW = p50(profile.hours[0].derived.thermalVelocityMps) ?? 0;
-  for (let i = 1; i < profile.hours.length; i += 1) {
-    const w = p50(profile.hours[i].derived.thermalVelocityMps) ?? 0;
-    if (w > bestW) {
-      bestW = w;
-      best = i;
-    }
-  }
-  return profile.hours[best].validAt;
-}
-
 /** Interactive `<meteo-sounding>` custom element synced to `<meteo-briefing>` or `valid-at`. */
 export class SoundingElement extends MeteoBriefingElement {
   static readonly observedAttributes = [
     "valid-at",
+    "day",
     "time-zone",
     "width-px",
     "height-px",
@@ -125,10 +112,13 @@ export class SoundingElement extends MeteoBriefingElement {
   protected override render(): void {
     const ambient = this.ambient();
     const profile = this.#profile !== undefined ? this.#profile : (ambient?.profile ?? null);
+    const timeZone =
+      this.getAttribute("time-zone") ?? ambient?.timeZone ?? profile?.site.timeZone ?? "UTC";
+    const dateKey = this.getAttribute("day") ?? ambient?.selectedDay ?? null;
     const validAt =
       this.getAttribute("valid-at") ??
       ambient?.selectedValidAt ??
-      (profile ? defaultValidAt(profile) : null);
+      (profile ? defaultValidAtFor(profile, dateKey, timeZone) : null);
 
     if (!profile || !validAt) {
       this.#widthObserver.disconnect();
@@ -180,8 +170,6 @@ export class SoundingElement extends MeteoBriefingElement {
         ? fixedH
         : Math.round(Math.min(560, Math.max(380, widthPx * 1.15)));
 
-    const timeZone =
-      this.getAttribute("time-zone") ?? ambient?.timeZone ?? profile.site.timeZone ?? "UTC";
     const launch = this.#launch !== undefined ? this.#launch : (ambient?.launch ?? null);
     const attrUnits = parseUnitsFromAttributes(this);
     const units = resolveDisplayUnits(

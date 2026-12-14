@@ -19,6 +19,9 @@ export type PressureUnit = "hPa" | "kPa";
  * Compare-Board builders, serializers, and interactive components.
  * Wire and derived scene quantities always remain SI (m/s, m, °C, hPa);
  * conversion happens strictly at presentation boundaries.
+ *
+ * Vertical thermal velocity (`w*`) stays in `m/s` for `kmh`, `mph`, and `mps`
+ * wind-speed preferences and displays in `kt` when `speed` is `"kt"`.
  */
 export interface DisplayUnits {
   speed?: SpeedUnit;

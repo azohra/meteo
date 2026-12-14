@@ -219,6 +219,12 @@ export interface SoundingTriggerMark {
   /** Dry-adiabatic ascent path from `(T_c, floorM)` to `targetAltitudeM`. */
   path: string;
   label: string;
+  /** Collision-solved label placement inside the plot, clear of trace and mark labels. */
+  labelPlacement: {
+    x: number;
+    y: number;
+    anchor: "start" | "end";
+  };
 }
 
 /** Resolved horizontal selection crosshair and nearest drawn wind barb. */

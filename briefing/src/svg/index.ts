@@ -1,7 +1,7 @@
 import { el, escapeXml, text, type AttrValue } from "../xml.js";
 import { convertTemperature, type TemperatureUnit } from "../units.js";
 import type { BarbPlacement, MeteogramScene, StationObservationMark } from "../scene/types.js";
-import type { KeySpec } from "../scene/key.js";
+import { layoutKeySpec, type KeySpec } from "../scene/key.js";
 import { short } from "../scene/path.js";
 import { DEFAULT_STYLESHEET } from "./theme.js";
 
@@ -702,22 +702,6 @@ export function renderMeteogramSvg(
   );
 }
 
-const KEY_PAD = 12;
-const KEY_LABEL_CHAR_PX = 5.8;
-const KEY_TITLE_CHAR_PX = 6.3;
-const KEY_GROUP_CHAR_PX = 4.9;
-const KEY_SWATCH_W = 26;
-const KEY_CHIP_W = 24;
-const KEY_CHIP_H = 9;
-const KEY_RAMP_CELL_W = 9;
-const KEY_SWATCH_STROKE = 2;
-const KEY_LABEL_GAP = 6;
-const KEY_ENTRY_GAP = 18;
-const KEY_ROW_H = 26;
-const KEY_TITLE_GAP = 10;
-const KEY_MIN_CELL_W = 40;
-const KEY_BAR_H = 22;
-
 /**
  * Serializes a key spec (scene/buildKeySpec) to a self-contained SVG
  * string — the reference key; swatches draw with each entry's real dash,
@@ -727,100 +711,11 @@ const KEY_BAR_H = 22;
 export function renderKeySvg(spec: KeySpec, options: RenderKeySvgOptions = {}): string {
   const idPrefix = options.idPrefix ?? "meteo-gram-key";
   const stylesheet = options.stylesheet === undefined ? DEFAULT_STYLESHEET : options.stylesheet;
-
-  type RowItem =
-    | { kind: "series"; label: string; className: string; dash: string | null }
-    | { kind: "hatch"; label: string }
-    | { kind: "band"; label: string }
-    | { kind: "smokeHaze"; label: string }
-    | { kind: "measuredDimming"; label: string }
-    | { kind: "windWindow"; label: string }
-    | { kind: "stationObservation"; label: string }
-    | { kind: "note"; label: string }
-    | { kind: "ramp"; label: string; classes: ReadonlyArray<string> };
-  const items: RowItem[] = [
-    ...spec.series.map((entry) => ({
-      kind: "series" as const,
-      label: entry.label,
-      className: entry.className,
-      dash: entry.dash,
-    })),
-    ...(spec.hatch ? [{ kind: "hatch" as const, label: spec.hatch.label }] : []),
-    ...(spec.band ? [{ kind: "band" as const, label: spec.band.label }] : []),
-    ...(spec.smokeHaze ? [{ kind: "smokeHaze" as const, label: spec.smokeHaze.label }] : []),
-    ...(spec.measuredDimming
-      ? [{ kind: "measuredDimming" as const, label: spec.measuredDimming.label }]
-      : []),
-    ...(spec.windWindow ? [{ kind: "windWindow" as const, label: spec.windWindow.label }] : []),
-    ...(spec.stationObservation
-      ? [{ kind: "stationObservation" as const, label: spec.stationObservation.label }]
-      : []),
-    ...spec.ramps.map((entry) => ({
-      kind: "ramp" as const,
-      label: entry.label,
-      classes: entry.classes,
-    })),
-    ...(spec.smokeAdjusted ? [{ kind: "note" as const, label: spec.smokeAdjusted.label }] : []),
-  ];
-  const itemSwatchWidth = (item: RowItem) =>
-    item.kind === "series"
-      ? KEY_SWATCH_W
-      : item.kind === "ramp"
-        ? item.classes.length * KEY_RAMP_CELL_W
-        : item.kind === "note"
-          ? 0
-          : KEY_CHIP_W;
-  const itemWidth = (item: RowItem) =>
-    itemSwatchWidth(item) + KEY_LABEL_GAP + Math.ceil(item.label.length * KEY_LABEL_CHAR_PX);
-  const measureRow = (row: ReadonlyArray<RowItem>) =>
-    row.reduce((sum, item) => sum + itemWidth(item), 0) +
-    KEY_ENTRY_GAP * Math.max(row.length - 1, 0);
-
-  const wrappedRows: RowItem[][] = [];
-  if (options.maxWidthPx !== undefined && options.maxWidthPx > 0 && items.length > 0) {
-    const innerBudget = Math.max(1, options.maxWidthPx - 2 * KEY_PAD);
-    let current: RowItem[] = [];
-    let currentWidth = 0;
-    for (const item of items) {
-      const w = itemWidth(item);
-      if (current.length > 0 && currentWidth + KEY_ENTRY_GAP + w > innerBudget) {
-        wrappedRows.push(current);
-        current = [item];
-        currentWidth = w;
-      } else {
-        currentWidth = current.length === 0 ? w : currentWidth + KEY_ENTRY_GAP + w;
-        current.push(item);
-      }
-    }
-    if (current.length > 0) wrappedRows.push(current);
-  } else if (items.length > 0) {
-    wrappedRows.push(items);
-  }
-
-  const maxRowWidth = wrappedRows.reduce((max, row) => Math.max(max, measureRow(row)), 0);
-  const title = spec.stability?.title ?? "";
-  const titleWidth = spec.stability
-    ? Math.ceil(title.length * KEY_TITLE_CHAR_PX) + KEY_TITLE_GAP
-    : 0;
-  const minStabilityWidth = spec.stability
-    ? options.maxWidthPx !== undefined && options.maxWidthPx > 0
-      ? Math.min(
-          Math.max(1, options.maxWidthPx - 2 * KEY_PAD),
-          titleWidth + KEY_MIN_CELL_W * spec.stability.classes.length,
-        )
-      : titleWidth + KEY_MIN_CELL_W * spec.stability.classes.length
-    : 0;
-  const width =
-    options.maxWidthPx !== undefined && options.maxWidthPx > 0
-      ? Math.max(options.maxWidthPx, maxRowWidth + 2 * KEY_PAD)
-      : Math.max(maxRowWidth, minStabilityWidth) + 2 * KEY_PAD;
-  const rowBottom = wrappedRows.length > 0 ? 6 + wrappedRows.length * KEY_ROW_H : 6;
-  const barTop = rowBottom + 14;
-  const height = spec.stability ? barTop + KEY_BAR_H + 10 : rowBottom + 6;
+  const layout = layoutKeySpec(spec, { maxWidthPx: options.maxWidthPx });
 
   const body: string[] = [];
   if (stylesheet) body.push(el("style", {}, `\n${stylesheet}\n`));
-  if (spec.hatch) {
+  if (layout.hasHatch) {
     const hatchId = `${idPrefix}-cloud-hatch`;
     body.push(
       el(
@@ -848,31 +743,29 @@ export function renderKeySvg(spec: KeySpec, options: RenderKeySvgOptions = {}): 
     );
   }
 
-  wrappedRows.forEach((row, rowIndex) => {
-    const thisRowWidth = measureRow(row);
-    let x = options.maxWidthPx !== undefined ? KEY_PAD : (width - thisRowWidth) / 2;
-    const swatchY = 6 + rowIndex * KEY_ROW_H + KEY_ROW_H / 2;
-    for (const item of row) {
+  for (const row of layout.rows) {
+    const { swatchY } = row;
+    for (const placed of row.items) {
+      const { item, x, swatchWidth, labelX } = placed;
       if (item.kind === "series") {
         const attrs: Record<string, AttrValue> = {
-          d: `M${short(x)} ${short(swatchY)} H${short(x + KEY_SWATCH_W)}`,
+          d: `M${short(x)} ${short(swatchY)} H${short(x + swatchWidth)}`,
           class: item.className,
           fill: "none",
-          "stroke-width": KEY_SWATCH_STROKE,
+          "stroke-width": layout.swatchStroke,
           "stroke-linecap": "round",
         };
         if (item.dash) attrs["stroke-dasharray"] = item.dash;
         body.push(el("path", attrs));
-        x += KEY_SWATCH_W;
       } else if (item.kind === "ramp") {
-        const rampY = short(swatchY - KEY_CHIP_H / 2);
+        const rampY = short(swatchY - layout.chipHeight / 2);
         item.classes.forEach((className, index) => {
           body.push(
             el("rect", {
-              x: short(x + index * KEY_RAMP_CELL_W),
+              x: short(x + index * layout.rampCellWidth),
               y: rampY,
-              width: KEY_RAMP_CELL_W,
-              height: KEY_CHIP_H,
+              width: layout.rampCellWidth,
+              height: layout.chipHeight,
               class: className,
             }),
           );
@@ -881,21 +774,19 @@ export function renderKeySvg(spec: KeySpec, options: RenderKeySvgOptions = {}): 
           el("rect", {
             x: short(x),
             y: rampY,
-            width: item.classes.length * KEY_RAMP_CELL_W,
-            height: KEY_CHIP_H,
+            width: swatchWidth,
+            height: layout.chipHeight,
             class: "meteo-gram-key-frame",
             "stroke-width": 0.7,
           }),
         );
-        x += item.classes.length * KEY_RAMP_CELL_W;
       } else if (item.kind === "windWindow") {
         body.push(
-          renderWindWindowMark(x + KEY_CHIP_W / 4, swatchY, true),
-          renderWindWindowMark(x + (3 * KEY_CHIP_W) / 4, swatchY, false),
+          renderWindWindowMark(x + layout.chipWidth / 4, swatchY, true),
+          renderWindWindowMark(x + (3 * layout.chipWidth) / 4, swatchY, false),
         );
-        x += KEY_CHIP_W;
       } else if (item.kind === "stationObservation") {
-        const cx = x + KEY_CHIP_W / 2;
+        const cx = x + layout.chipWidth / 2;
         const r = 3.5;
         body.push(
           el("path", {
@@ -904,17 +795,16 @@ export function renderKeySvg(spec: KeySpec, options: RenderKeySvgOptions = {}): 
             "stroke-width": 1.2,
           }),
         );
-        x += KEY_CHIP_W;
       } else if (item.kind === "note") {
         // Text-only: no swatch.
       } else {
         const chipX = short(x);
-        const chipY = short(swatchY - KEY_CHIP_H / 2);
+        const chipY = short(swatchY - layout.chipHeight / 2);
         const chip: Record<string, AttrValue> = {
           x: chipX,
           y: chipY,
-          width: KEY_CHIP_W,
-          height: KEY_CHIP_H,
+          width: layout.chipWidth,
+          height: layout.chipHeight,
         };
         if (item.kind === "hatch") chip["fill"] = `url(#${idPrefix}-cloud-hatch)`;
         else if (item.kind === "smokeHaze") {
@@ -929,80 +819,76 @@ export function renderKeySvg(spec: KeySpec, options: RenderKeySvgOptions = {}): 
           el("rect", {
             x: chipX,
             y: chipY,
-            width: KEY_CHIP_W,
-            height: KEY_CHIP_H,
+            width: layout.chipWidth,
+            height: layout.chipHeight,
             class: "meteo-gram-key-frame",
             "stroke-width": 0.7,
           }),
         );
-        x += KEY_CHIP_W;
       }
-      x += KEY_LABEL_GAP;
       body.push(
-        text({ x: short(x), y: short(swatchY + 3.5), class: "meteo-gram-key-label" }, item.label),
+        text(
+          { x: short(labelX), y: short(swatchY + 3.5), class: "meteo-gram-key-label" },
+          item.label,
+        ),
       );
-      x += Math.ceil(item.label.length * KEY_LABEL_CHAR_PX) + KEY_ENTRY_GAP;
     }
-  });
+  }
 
-  if (spec.stability) {
-    const barX = KEY_PAD + titleWidth;
-    const cellW = (width - 2 * KEY_PAD - titleWidth) / spec.stability.classes.length;
+  if (layout.stability) {
+    const stab = layout.stability;
     const cells: string[] = [];
     cells.push(
       text(
-        { x: KEY_PAD, y: short(barTop + KEY_BAR_H / 2 + 3), class: "meteo-gram-key-title" },
-        title,
+        {
+          x: stab.titleX,
+          y: short(stab.barTop + stab.barHeight / 2 + 3),
+          class: "meteo-gram-key-title",
+        },
+        stab.title,
       ),
     );
-    spec.stability.classes.forEach((entry, index) => {
+    for (const entry of stab.classes) {
       cells.push(
         el(
           "rect",
           {
-            x: short(barX + index * cellW),
-            y: short(barTop),
-            width: short(cellW),
-            height: KEY_BAR_H,
+            x: short(entry.x),
+            y: short(stab.barTop),
+            width: short(stab.cellW),
+            height: stab.barHeight,
             class: `meteo-gram-stab-${entry.className}`,
           },
           el("title", {}, escapeXml(entry.label)),
         ),
       );
-    });
-    spec.stability.classes.slice(0, -1).forEach((entry, index) => {
+    }
+    for (const boundary of stab.boundaries) {
       cells.push(
         text(
           {
-            x: short(barX + (index + 1) * cellW),
-            y: short(barTop - 4),
+            x: short(boundary.x),
+            y: short(stab.barTop - 4),
             "text-anchor": "middle",
             class: "meteo-gram-key-boundary meteo-gram-mono",
           },
-          String(entry.maxLapse),
+          boundary.label,
         ),
       );
-    });
-    let offset = 0;
-    for (const group of spec.stability.groups) {
-      const maxPx = group.span * cellW - 8;
-      const label =
-        group.label.length * KEY_GROUP_CHAR_PX <= maxPx
-          ? group.label
-          : `${group.label.slice(0, Math.max(1, Math.floor(maxPx / KEY_GROUP_CHAR_PX) - 1))}…`;
+    }
+    for (const group of stab.groups) {
       cells.push(
         text(
           {
-            x: short(barX + (offset + group.span / 2) * cellW),
-            y: short(barTop + KEY_BAR_H / 2 + 3),
+            x: short(group.x),
+            y: short(stab.barTop + stab.barHeight / 2 + 3),
             "text-anchor": "middle",
             class: "meteo-gram-key-group",
             "stroke-width": 2,
           },
-          label,
+          group.label,
         ),
       );
-      offset += group.span;
     }
     body.push(
       el(
@@ -1017,23 +903,13 @@ export function renderKeySvg(spec: KeySpec, options: RenderKeySvgOptions = {}): 
     );
   }
 
-  const lineItems = items.filter((item) => item.kind !== "ramp");
-  const ariaParts = [
-    lineItems.length > 0
-      ? `line styles for ${lineItems.map((item) => item.label).join(", ")}`
-      : null,
-    spec.ramps.length > 0
-      ? `shading ramps for ${spec.ramps.map((ramp) => ramp.label).join("; ")}`
-      : null,
-    spec.stability ? "lapse-rate stability ramp" : null,
-  ].filter((part): part is string => part !== null);
   return el(
     "svg",
     {
       xmlns: "http://www.w3.org/2000/svg",
-      viewBox: `0 0 ${short(width)} ${short(height)}`,
+      viewBox: `0 0 ${short(layout.width)} ${short(layout.height)}`,
       role: "img",
-      "aria-label": `Meteogram key: ${ariaParts.join("; ") || "empty"}.`,
+      "aria-label": layout.ariaLabel,
       class: "meteo-gram meteo-gram-key",
     },
     `\n${body.join("\n")}\n`,

@@ -86,4 +86,17 @@ describe("renderCompareBoardSvg structure", () => {
     expect(prefixed).toContain('aria-labelledby="second-board-title"');
     expect(prefixed).not.toContain('"meteo-board-title"');
   });
+
+  it("supports human-readable modelLabels overrides in renderCompareBoardSvg", () => {
+    const analyses = boardAnalyses();
+    const scene = buildCompareBoardScene(analyses, compareAnalyses(analyses), {
+      dateKey: "2026-08-09",
+      timeZone: "America/Vancouver",
+    });
+    const firstSlug = scene.rows[0].model;
+    const labeled = renderCompareBoardSvg(scene, {
+      modelLabels: { [firstSlug]: "Club HRDPS 2.5k" },
+    });
+    expect(labeled).toContain(">Club HRDPS 2.5k</text>");
+  });
 });

@@ -399,9 +399,15 @@ export class BriefingElement extends MeteoBriefingElement {
 
   override attributeChangedCallback(name: string): void {
     if (!this.isConnected) return;
-    if (name === "site") this.#selectedSite = this.getAttribute("site");
+    if (name === "site") {
+      this.#selectedSite = this.getAttribute("site");
+      this.#selectedValidAt = null;
+    }
     if (name === "model") this.#selectedModel = this.getAttribute("model");
-    if (name === "day") this.#selectedDay = this.getAttribute("day");
+    if (name === "day") {
+      this.#selectedDay = this.getAttribute("day");
+      this.#selectedValidAt = null;
+    }
     if (name === "valid-at") this.#selectedValidAt = this.getAttribute("valid-at");
     if (["src", "poll-interval-ms", "paused"].includes(name)) {
       this.#syncStore();

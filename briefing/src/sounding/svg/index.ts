@@ -394,9 +394,6 @@ export function renderSoundingSvg(
 
   if (scene.triggerTemperature) {
     const trig = scene.triggerTemperature;
-    const tx = Math.min(plotRight - 4, Math.max(plotLeft + 4, trig.x));
-    const anchor = tx > plotLeft + plotWidth * 0.62 ? "end" : "start";
-    const labelX = anchor === "end" ? tx - 6 : tx + 6;
     body.push(
       el("path", {
         d: `M${short(trig.x)} ${short(trig.y - 5)} L${short(trig.x + 4)} ${short(trig.y + 2)} L${short(trig.x - 4)} ${short(trig.y + 2)} Z`,
@@ -405,9 +402,9 @@ export function renderSoundingSvg(
       }),
       text(
         {
-          x: short(labelX),
-          y: short(trig.y - 6),
-          "text-anchor": anchor,
+          x: short(trig.labelPlacement.x),
+          y: short(trig.labelPlacement.y),
+          "text-anchor": trig.labelPlacement.anchor,
           class: "meteo-sounding-trigger-label meteo-sounding-haloed-text meteo-sounding-mono",
           "stroke-width": 2.4,
         },

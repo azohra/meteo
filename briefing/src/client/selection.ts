@@ -5,6 +5,10 @@
  * view or DOM module.
  */
 
+import type { SiteForecast } from "../contract.js";
+import { localDateKey } from "../derive/day-window.js";
+import { p50 } from "../derive/ensemble.js";
+
 export interface SelectionBarbGeometry {
   hourIndex: number;
   y: number;
@@ -359,4 +363,33 @@ export function reconcileSelection(
     };
   }
   return { hover: null, pin: null, validAt: null };
+}
+
+/**
+ * Picks the peak-w* hour in `profile`, scoped to `selectedDay` (in `timeZone`)
+ * when provided and non-empty; falls back to the full profile only when
+ * `selectedDay` is null/omitted or matches no hours.
+ */
+export function defaultValidAtFor(
+  profile: SiteForecast,
+  selectedDay?: string | null,
+  timeZone?: string,
+): string | null {
+  if (profile.hours.length === 0) return null;
+  const tz = timeZone ?? profile.site.timeZone ?? "UTC";
+  const scoped =
+    selectedDay != null
+      ? profile.hours.filter((hour) => localDateKey(hour.validAt, tz) === selectedDay)
+      : [];
+  const candidates = scoped.length > 0 ? scoped : profile.hours;
+  let bestIndex = 0;
+  let bestW = p50(candidates[0].derived.thermalVelocityMps) ?? 0;
+  for (let i = 1; i < candidates.length; i += 1) {
+    const w = p50(candidates[i].derived.thermalVelocityMps) ?? 0;
+    if (w > bestW) {
+      bestW = w;
+      bestIndex = i;
+    }
+  }
+  return candidates[bestIndex].validAt;
 }

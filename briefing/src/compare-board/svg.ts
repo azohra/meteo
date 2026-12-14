@@ -21,6 +21,8 @@ export interface RenderCompareBoardSvgOptions {
   units?: DisplayUnits;
   /** Optional selected model slug or member key to highlight. */
   selectedModel?: string | null;
+  /** Optional display-label overrides keyed by model slug (e.g. `{ "hrdps-continental": "HRDPS 2.5k" }`). */
+  modelLabels?: Readonly<Record<string, string>>;
 }
 
 /** Short numeric attribute value (two decimals, no trailing zeros). */
@@ -425,7 +427,8 @@ export function renderCompareBoardSvg(
       );
     }
 
-    parts.push(text({ x: COLS.model.x, y: rowY + 20, class: "meteo-board-model" }, row.model));
+    const modelLabel = options.modelLabels?.[row.model] ?? row.model;
+    parts.push(text({ x: COLS.model.x, y: rowY + 20, class: "meteo-board-model" }, modelLabel));
     const noteLines: Array<{ content: string; class: string }> = [];
     if (row.kind === "ensemble") noteLines.push({ content: "ENSEMBLE", class: "meteo-board-kind" });
     const note = voteWords(row.vote, altUnit);

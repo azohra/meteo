@@ -25,6 +25,10 @@ export interface CompareBoardProps {
   launch?: { elevationM: number } | null;
   units?: DisplayUnits;
   selectedModel?: string | null;
+  /** Display-label overrides keyed by model slug (e.g. `{ "hrdps-continental": "HRDPS 2.5k" }`). */
+  modelLabels?: Readonly<Record<string, string>>;
+  /** Restricts which model rows are interactive/clickable (e.g. deterministic-only consumers skipping ensemble rows). */
+  selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
   onSelectModel?: (modelSlug: string, row: CompareBoardRow) => void;
   includeStylesheet?: boolean;
   className?: string;
@@ -90,10 +94,32 @@ export function CompareBoard(props: CompareBoardProps) {
     units,
   ]);
 
+  const resolvedModelLabels = useMemo<Readonly<Record<string, string>> | undefined>(() => {
+    const catalogueModels = ctx?.models?.models;
+    if (!catalogueModels && !props.modelLabels) return undefined;
+    const merged: Record<string, string> = {};
+    if (catalogueModels) {
+      for (const entry of catalogueModels) {
+        merged[entry.slug] = entry.label;
+      }
+    }
+    if (props.modelLabels) {
+      Object.assign(merged, props.modelLabels);
+    }
+    return merged;
+  }, [ctx?.models, props.modelLabels]);
+
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const idPrefix = `meteo-board-${reactId}`;
 
+  const canSelectRow = (row: CompareBoardRow): boolean => {
+    if (props.selectableModels === undefined) return true;
+    if (typeof props.selectableModels === "function") return props.selectableModels(row.model, row);
+    return props.selectableModels.has(row.model);
+  };
+
   const handleSelectModel = (model: string, row: CompareBoardRow) => {
+    if (!canSelectRow(row)) return;
     ctx?.selectModel(model);
     props.onSelectModel?.(model, row);
   };
@@ -106,6 +132,8 @@ export function CompareBoard(props: CompareBoardProps) {
     );
   }
 
+  const hasSelectableRow = boardScene.rows.some((row) => canSelectRow(row));
+
   return (
     <div
       className={`meteo-briefing-compare-board meteo-briefing-card ${props.className ?? ""}`.trim()}
@@ -113,7 +141,7 @@ export function CompareBoard(props: CompareBoardProps) {
       <div className="meteo-briefing-header">
         <span className="meteo-briefing-microlabel">Model comparison</span>
         <span className="meteo-briefing-subtitle">
-          {`${formatDayLabel(boardScene.dateKey)} · ${boardScene.rows.length} ${boardScene.rows.length === 1 ? "model" : "models"} — click a row to switch`}
+          {`${formatDayLabel(boardScene.dateKey)} · ${boardScene.rows.length} ${boardScene.rows.length === 1 ? "model" : "models"}${hasSelectableRow ? " — click a row to switch" : ""}`}
         </span>
       </div>
       <div className="meteo-briefing-compare-scroll">
@@ -121,6 +149,8 @@ export function CompareBoard(props: CompareBoardProps) {
           scene={boardScene}
           units={units}
           selectedModel={selectedModel}
+          modelLabels={resolvedModelLabels}
+          selectableModels={props.selectableModels}
           idPrefix={idPrefix}
           includeStylesheet={props.includeStylesheet}
           onSelectModel={handleSelectModel}

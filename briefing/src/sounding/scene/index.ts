@@ -27,11 +27,17 @@ export {
   type SoundingSelfLabeledFamily,
 } from "./key.js";
 export {
+  boxesOverlap,
   solveLabelRows,
+  solveTriggerLabel,
   solveVerticalLabels,
+  type LabelBox,
   type RowLabelInput,
   type RowLabelPlacement,
   type RowSolveOptions,
+  type TriggerLabelInput,
+  type TriggerLabelPlacement,
+  type TriggerLabelSolveOptions,
   type VerticalLabelInput,
   type VerticalLabelPlacement,
   type VerticalSolveOptions,

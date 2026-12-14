@@ -9,7 +9,7 @@ import {
   type PointerEvent,
 } from "react";
 import type { SiteForecast } from "../../contract.js";
-import { p50 } from "../../derive/ensemble.js";
+import { defaultValidAtFor } from "../../client/selection.js";
 import {
   altitudeForY,
   buildSoundingScene,
@@ -33,8 +33,10 @@ import { useMeasuredWidth } from "../lib/use-measured-width.js";
 
 export interface SoundingProps {
   profile?: SiteForecast | null;
-  /** UTC validAt instant; defaults to BriefingProvider's `selectedValidAt`, then peak-w* hour. */
+  /** UTC validAt instant; defaults to BriefingProvider's `selectedValidAt`, then day-scoped peak-w* hour. */
   validAt?: string | null;
+  /** Local day key (`YYYY-MM-DD`) used to scope the peak-w* fallback when `validAt` is omitted; defaults to `BriefingProvider`'s `selectedDay`. */
+  dateKey?: string | null;
   timeZone?: string;
   launch?: { elevationM: number } | null;
   units?: DisplayUnits;
@@ -55,24 +57,11 @@ const INTERACTIVE_SOUNDING_DEFAULTS: Partial<SoundingOverlays> = {
   triggerTemperature: true,
 };
 
-function defaultValidAtFor(profile: SiteForecast): string | null {
-  if (profile.hours.length === 0) return null;
-  let bestIndex = 0;
-  let bestW = p50(profile.hours[0].derived.thermalVelocityMps) ?? 0;
-  for (let i = 1; i < profile.hours.length; i += 1) {
-    const w = p50(profile.hours[i].derived.thermalVelocityMps) ?? 0;
-    if (w > bestW) {
-      bestW = w;
-      bestIndex = i;
-    }
-  }
-  return profile.hours[bestIndex].validAt;
-}
-
 export function Sounding(props: SoundingProps) {
   const ctx = useBriefingContext();
   const profile = props.profile !== undefined ? props.profile : (ctx?.profile ?? null);
   const timeZone = props.timeZone ?? ctx?.timeZone ?? profile?.site.timeZone ?? "UTC";
+  const dateKey = props.dateKey !== undefined ? props.dateKey : (ctx?.selectedDay ?? null);
   const launch = props.launch !== undefined ? props.launch : (ctx?.launch ?? null);
   const units = useMemo(
     () =>
@@ -86,7 +75,9 @@ export function Sounding(props: SoundingProps) {
   );
 
   const validAt =
-    props.validAt ?? ctx?.selectedValidAt ?? (profile ? defaultValidAtFor(profile) : null);
+    props.validAt ??
+    ctx?.selectedValidAt ??
+    (profile ? defaultValidAtFor(profile, dateKey, timeZone) : null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);

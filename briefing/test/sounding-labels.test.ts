@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  boxesOverlap,
   buildSoundingScene,
+  renderSoundingSvg,
   solveLabelRows,
   solveVerticalLabels,
+  type LabelBox,
   type SoundingScene,
 } from "../src/sounding.js";
 import { deterministicSceneProfile, SCENE_LAUNCH } from "./scene-fixtures.js";
@@ -192,6 +195,129 @@ describe("scene label placement", () => {
       // At ~1.7 px apart at least one of the two moves beyond the
       // threshold and gains a leader tick.
       expect([cloudBase!, lcl!].some((entry) => entry.leader !== null)).toBe(true);
+    }
+  });
+
+  it("places Tc trigger label without overlapping Dew point, Temperature, Parcel, or mark labels on winter and summer profiles", () => {
+    const assertTriggerLabelClear = (built: SoundingScene) => {
+      const trig = built.triggerTemperature;
+      expect(trig).not.toBeNull();
+      const { plotLeft, plotTop, plotWidth, plotHeight } = built.scales;
+      const plotRight = plotLeft + plotWidth;
+      const plotBottom = plotTop + plotHeight;
+
+      const tcWidth = Math.ceil(trig!.label.length * 6.4);
+      const tcBox: LabelBox = {
+        x1:
+          trig!.labelPlacement.anchor === "start"
+            ? trig!.labelPlacement.x
+            : trig!.labelPlacement.x - tcWidth,
+        x2:
+          trig!.labelPlacement.anchor === "start"
+            ? trig!.labelPlacement.x + tcWidth
+            : trig!.labelPlacement.x,
+        y1: trig!.labelPlacement.y - 10,
+        y2: trig!.labelPlacement.y + 3,
+      };
+      expect(tcBox.x1).toBeGreaterThanOrEqual(plotLeft);
+      expect(tcBox.x2).toBeLessThanOrEqual(plotRight);
+      expect(tcBox.y1).toBeGreaterThanOrEqual(plotTop);
+      expect(tcBox.y2).toBeLessThanOrEqual(plotBottom);
+
+      for (const trace of built.traces) {
+        const traceBox: LabelBox = {
+          x1: trace.label.chip.x1,
+          x2: trace.label.x + Math.ceil(trace.label.text.length * 6.1),
+          y1: trace.label.y - 10,
+          y2: trace.label.y + 3,
+        };
+        expect(boxesOverlap(tcBox, traceBox), `Tc overlapped ${trace.key}`).toBe(false);
+      }
+
+      for (const markLabel of built.markLabels) {
+        const mw = Math.ceil(markLabel.text.length * 6.0);
+        const markBox: LabelBox = {
+          x1: markLabel.anchor === "start" ? markLabel.x : markLabel.x - mw,
+          x2: markLabel.anchor === "start" ? markLabel.x + mw : markLabel.x,
+          y1: markLabel.y - 10,
+          y2: markLabel.y + 3,
+        };
+        expect(boxesOverlap(tcBox, markBox), `Tc overlapped ${markLabel.key}`).toBe(false);
+      }
+
+      const svg = renderSoundingSvg(built);
+      expect(svg).toContain(`y="${Math.round(trig!.labelPlacement.y * 100) / 100}"`);
+    };
+
+    // Cold winter profile: surface -4°C, dew point -6°C, tight near-surface spread where Tc
+    // sits right beside Dew point / Temperature / Parcel at the bottom of the plot.
+    const winterBase = deterministicSceneProfile();
+    const winterProfile = {
+      ...winterBase,
+      hours: winterBase.hours.map((hour, idx) => ({
+        ...hour,
+        surface: {
+          ...hour.surface,
+          temperatureC: -4 + idx * 0.5,
+          dewPointC: -6 + idx * 0.2,
+        },
+        levels: [
+          {
+            pressureHpa: 850,
+            heightM: 1450,
+            temperatureC: -5,
+            dewPointC: -8,
+            windSpeedMps: 4,
+            windDirectionDeg: 240,
+          },
+          {
+            pressureHpa: 800,
+            heightM: 1950,
+            temperatureC: -9,
+            dewPointC: -13,
+            windSpeedMps: 6,
+            windDirectionDeg: 250,
+          },
+          {
+            pressureHpa: 750,
+            heightM: 2500,
+            temperatureC: -13,
+            dewPointC: -18,
+            windSpeedMps: 8,
+            windDirectionDeg: 260,
+          },
+          {
+            pressureHpa: 700,
+            heightM: 3050,
+            temperatureC: -17,
+            dewPointC: -22,
+            windSpeedMps: 10,
+            windDirectionDeg: 270,
+          },
+        ],
+      })),
+    };
+
+    for (const widthPx of [420, 320]) {
+      const winterScene = buildSoundingScene(winterProfile, {
+        validAt: winterProfile.hours[2].validAt,
+        launch: SCENE_LAUNCH,
+        timeZone: "America/Vancouver",
+        widthPx,
+        overlays: { triggerTemperature: true },
+      });
+      expect(winterScene).not.toBeNull();
+      assertTriggerLabelClear(winterScene!);
+
+      const summerScene = buildSoundingScene(deterministicSceneProfile(), {
+        validAt: "2026-08-09T17:00:00Z",
+        launch: SCENE_LAUNCH,
+        timeZone: "America/Vancouver",
+        widthPx,
+        overlays: { triggerTemperature: true },
+      });
+      expect(summerScene).not.toBeNull();
+      assertTriggerLabelClear(summerScene!);
     }
   });
 });
