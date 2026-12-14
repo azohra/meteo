@@ -1,5 +1,11 @@
 # @azohra/meteo.forecast
 
+## 0.7.3
+
+### Patch Changes
+
+- Bump h5wasm from 0.10.3 to 0.11.1.
+
 ## 0.7.2
 
 ### Patch Changes
