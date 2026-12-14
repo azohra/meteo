@@ -18,6 +18,10 @@
   dir: briefing
   intents:
     - briefing-react-dogfood-fixes
+"@azohra/meteo.briefing@0.9.0":
+  dir: briefing
+  intents:
+    - audit-fixes-and-visual-polish
 "@azohra/meteo.core@0.3.1":
   dir: core
   intents:
@@ -30,6 +34,10 @@
   dir: core
   intents:
     - core-schema-split-and-guards
+"@azohra/meteo.core@0.5.0":
+  dir: core
+  intents:
+    - audit-fixes-and-visual-polish
 "@azohra/meteo.forecast@0.6.1":
   dir: forecast
   intents:
@@ -50,6 +58,10 @@
   dir: forecast
   intents:
     - forecast-r2-runs-etag
+"@azohra/meteo.forecast@0.7.2":
+  dir: forecast
+  intents:
+    - audit-fixes-and-visual-polish
 "@azohra/meteo.grib@0.1.5":
   dir: grib
   intents:
@@ -58,6 +70,10 @@
   dir: grib
   intents:
     - grib-streaming-and-coalescing
+"@azohra/meteo.grib@0.2.1":
+  dir: grib
+  intents:
+    - audit-fixes-and-visual-polish
 "@azohra/meteo.j2k@0.2.1":
   dir: j2k
   intents:
@@ -66,6 +82,14 @@
   dir: j2k
   intents:
     - j2k-tier1-region-speedup
+"@azohra/meteo.j2k@0.2.3":
+  dir: j2k
+  intents:
+    - audit-fixes-and-visual-polish
+"@azohra/meteo.station@0.10.0":
+  dir: station
+  intents:
+    - audit-fixes-and-visual-polish
 "@azohra/meteo.station@0.7.0":
   dir: station
   intents:
