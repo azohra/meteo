@@ -62,6 +62,10 @@
   dir: forecast
   intents:
     - audit-fixes-and-visual-polish
+"@azohra/meteo.forecast@0.7.3":
+  dir: forecast
+  intents:
+    - forecast-bump-h5wasm
 "@azohra/meteo.grib@0.1.5":
   dir: grib
   intents:
