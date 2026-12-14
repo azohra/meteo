@@ -10,6 +10,10 @@
   dir: briefing
   intents:
     - briefing-runtime-copy
+"@azohra/meteo.briefing@0.8.0":
+  dir: briefing
+  intents:
+    - briefing-interactive-multisite-verify
 "@azohra/meteo.core@0.3.1":
   dir: core
   intents:
@@ -18,6 +22,10 @@
   dir: core
   intents:
     - trusted-publishing
+"@azohra/meteo.core@0.4.0":
+  dir: core
+  intents:
+    - core-schema-split-and-guards
 "@azohra/meteo.forecast@0.6.1":
   dir: forecast
   intents:
@@ -30,14 +38,26 @@
   dir: forecast
   intents:
     - trusted-publishing
+"@azohra/meteo.forecast@0.7.0":
+  dir: forecast
+  intents:
+    - forecast-physics-wire-terrain
 "@azohra/meteo.grib@0.1.5":
   dir: grib
   intents:
     - trusted-publishing
+"@azohra/meteo.grib@0.2.0":
+  dir: grib
+  intents:
+    - grib-streaming-and-coalescing
 "@azohra/meteo.j2k@0.2.1":
   dir: j2k
   intents:
     - trusted-publishing
+"@azohra/meteo.j2k@0.2.2":
+  dir: j2k
+  intents:
+    - j2k-tier1-region-speedup
 "@azohra/meteo.station@0.7.0":
   dir: station
   intents:
@@ -58,3 +78,7 @@
   dir: station
   intents:
     - station-runtime-copy
+"@azohra/meteo.station@0.9.0":
+  dir: station
+  intents:
+    - station-archive-adapters-fixes
