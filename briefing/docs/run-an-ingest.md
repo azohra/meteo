@@ -89,7 +89,7 @@ export async function ingestProfileModel(
   }
   if (set.syncing) {
     // A publish is mid-flight; set.runsSeen names the runs observed.
-    // Ingest nothing — the next poll reads cleanly.
+    // Ingest nothing — the next poll reads a coherent set.
     return null;
   }
   for (const [siteSlug, miss] of Object.entries(set.misses)) {
@@ -141,7 +141,7 @@ export async function ingestObservations(
 ## Serve through delays and separate feed criticality
 
 Keep serving the newest complete publication per model until a newer set
-ingests cleanly, then swap atomically — never serve partial runs or delete
+ingests completely, then swap atomically — never serve partial runs or delete
 cached runs on a fetch miss. Because
 [history archives](/docs/briefing/history-archives/) preserve past runs
 upstream, your local store only needs what your service actively serves.
@@ -163,7 +163,7 @@ import { runFreshness, type RunFreshness } from "@azohra/meteo.briefing/derive";
 
 /** This product's tolerance; yours will differ. */
 const THRESHOLDS = {
-  currentIntervals: 1, // the successor run may simply not exist yet
+  currentIntervals: 1, // the successor run may not exist yet
   staleAfterIntervals: 3, // a whole run skipped, and the one after is late too
 };
 

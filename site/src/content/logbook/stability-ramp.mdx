@@ -1,5 +1,5 @@
 ---
-title: "The stability ramp, measured"
+title: "Testing contrast in the stability palette"
 summary: "Colour-vision floors, a defect found by OKLab validation, and how the shipped ramp adapts Canada RASP's palette"
 section: "Palette design"
 kind: "experiment"
@@ -15,19 +15,19 @@ thumbnail: "stability-contrast"
 import RampAdjacentDeltaE from "../../components/logbook/RampAdjacentDeltaE.astro";
 import StabilityRampStrips from "../../components/logbook/StabilityRampStrips.astro";
 
-# The stability ramp, measured
+# Testing contrast in the stability palette
 
-The stability field fills the background behind every Meteogram, underneath usable lift, cloud base, wind barbs, and markers. Its eight colours have to read at a glance without overwhelming the lines on top. This note explains the shipped default ramp and the colour-vision defect an OKLab validator caught in the Canada RASP palette it came from.
+The stability field fills the background behind every Meteogram, underneath usable lift, cloud base, wind barbs, and markers. Its eight colours have to read at a glance without overwhelming the lines on top. This note explains the shipped default ramp and the colour-vision defect an OKLab check caught in the Canada RASP palette it came from.
 
 In the numbers below, colour difference (ΔE) is Euclidean distance in OKLab scaled by 100, and lightness spans are in CIE L*. Colour-vision deficiency is simulated at full severity using the Machado–Oliveira–Fernandes (2009) matrices for protanopia and deuteranopia.
 
-## Figure-ground contrast first
+## Keeping the background pale
 
-Overlaid lines come first. Saturated fills compete with wind barbs and lift curves, so all eight fills stay within a pale 19.6 L* span near the background. Warm unstable classes still stand out against the muted conditional and stable cells that cover most summer charts; the palest cells are near 2:1 contrast against the background by design.
+Saturated background fills compete with wind barbs and lift curves, so all eight stability fills stay within a pale 19.6 L* span near the page background. Warm unstable classes still stand out against the muted conditional and stable cells that cover most summer charts, while the palest cells sit near 2:1 contrast against the background.
 
 A 19.6 L* lightness span across eight classes cannot hold a greyscale-ordered ramp, so none is claimed. Hue distinguishes the classes, while the key, cursor readouts, and vertical column structure identify them without relying on lightness order.
 
-Both the shipped ramp and its Canada RASP predecessor are shown below, with greyscale rows showing the lightness ordering traded away.
+Both the shipped ramp and its Canada RASP predecessor appear below, with luminance-matched greyscale rows underneath.
 
 <StabilityRampStrips />
 
@@ -35,11 +35,11 @@ Both the shipped ramp and its Canada RASP predecessor are shown below, with grey
 
 The hue sequence comes from [canadarasp](https://github.com/ajberkley/canadarasp): warm reds and oranges for instability, pink and lavender for conditional instability, a tan middle, blue for stable air, and greys for inversions.
 
-Two details from its source are worth noting. First, its code defines nine lapse-rate bands where meteo draws eight classes, but the extra −0.5 °C per 1,000 ft boundary paints the same colour on both sides, so the chart always had eight visible bands on the same boundaries meteo uses. Second, its colormap file notes "matching the background is stable". On canadarasp's blue page, stable air blends into the background; on meteo's light surface, stable air stays pale rather than invisible.
+Two details in the original code explain how the palettes compare. First, its code defines nine lapse-rate bands where meteo draws eight classes, but the extra −0.5 °C per 1,000 ft boundary paints the same colour on both sides, so the chart always showed eight visible bands on the same boundaries meteo uses. Second, its colormap file comments "matching the background is stable". On canadarasp's blue page, stable air blends into the background; on meteo's light surface, stable air stays pale instead of invisible.
 
-## Measured against colour-vision deficiency
+## Colour-vision checks
 
-Testing the original canadarasp palette (`windgram-continental-colormap.ncl`) in OKLab caught a defect visual review missed. Its two conditional purples (`#ff96ff` and `#ccbfff`) had an adjacent ΔE of 11.8 in normal vision, but dropped to 1.8 under simulated deuteranopia. Around ΔE 6 is the practical floor for telling adjacent fills apart; at 1.8, the two classes merge into one colour, erasing the boundary between conditional-strong and conditional instability for the most common form of colour-vision deficiency.
+Running the original canadarasp palette (`windgram-continental-colormap.ncl`) through an OKLab check exposed a problem that looked fine in normal vision. Its two conditional purples (`#ff96ff` and `#ccbfff`) had an adjacent ΔE of 11.8 in normal vision, but dropped to 1.8 under simulated deuteranopia. Around ΔE 6 is the practical floor for telling adjacent fills apart. At 1.8, the two classes merge into one colour and hide the boundary between conditional-strong and conditional instability for readers with deuteranopia.
 
 The shipped default, [`STABILITY_TOKEN_DEFAULTS`](https://github.com/azohra/meteo/blob/main/briefing/src/svg/theme.ts), keeps the hue layout while shifting all eight colours into the pale lightness band (per-class ΔE 6.8 to 14.8 from the canadarasp fills). Pulling the conditional purples apart raised their deuteranopic ΔE from 1.8 to 7.0, and the grey tail is ordered by lightness from stable through strong inversion. Every adjacent pair now clears 6.0 across all three vision modes, with minima of 7.8 normal, 7.8 protanopic, and 7.0 deuteranopic.
 

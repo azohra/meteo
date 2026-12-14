@@ -180,7 +180,7 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
   let lastUpdatedMs: number | null = hasInitialData ? Date.now() : null;
   let error: BriefingStoreError | null = null;
 
-  const loadedRunStamp = new Map<string, string>();
+  let loadedRunStamp = new Map<string, string>();
   const listeners = new Set<() => void>();
 
   let destroyed = false;
@@ -394,8 +394,10 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
       const nextSmoke: Record<string, SmokeDocument> = { ...smoke };
       const nextObs: Record<string, ObservationDocument> = { ...observations };
       const nextAot: Record<string, ObservationDocument> = { ...aotObservations };
+      const nextLoadedRunStamp = new Map<string, string>(loadedRunStamp);
 
-      const tasks: Array<Promise<void>> = [];
+      const tasks: Array<{ stage: BriefingStoreError["stage"]; promise: Promise<void> }> = [];
+      let updatedAny = false;
 
       for (const siteSlug of siteTargets) {
         for (const modelSlug of profileModelSlugs) {
@@ -408,8 +410,9 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
           ) {
             continue;
           }
-          tasks.push(
-            loadForecast({
+          tasks.push({
+            stage: "forecast",
+            promise: loadForecast({
               fetch: fetchImpl,
               baseUrl,
               modelSlug,
@@ -423,12 +426,13 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
               } else {
                 nextForecasts[key] = loaded.profile;
                 delete nextMisses[key];
+                updatedAny = true;
                 if (!loaded.stale) {
-                  loadedRunStamp.set(key, stamp ?? loaded.manifest.referenceTime);
+                  nextLoadedRunStamp.set(key, stamp ?? loaded.manifest.referenceTime);
                 }
               }
             }),
-          );
+          });
         }
 
         for (const smokeSlug of smokeModelSlugs) {
@@ -437,8 +441,9 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
           if (nextSmoke[key] !== undefined && stamp !== null && loadedRunStamp.get(key) === stamp) {
             continue;
           }
-          tasks.push(
-            loadSmoke({
+          tasks.push({
+            stage: "smoke",
+            promise: loadSmoke({
               fetch: fetchImpl,
               baseUrl,
               modelSlug: smokeSlug,
@@ -452,12 +457,13 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
               } else {
                 nextSmoke[key] = loaded.smoke;
                 delete nextMisses[key];
+                updatedAny = true;
                 if (!loaded.stale) {
-                  loadedRunStamp.set(key, stamp ?? loaded.manifest.referenceTime);
+                  nextLoadedRunStamp.set(key, stamp ?? loaded.manifest.referenceTime);
                 }
               }
             }),
-          );
+          });
         }
 
         for (const obsEntry of observationModelEntries) {
@@ -467,8 +473,9 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
           if (existing !== undefined && stamp !== null && loadedRunStamp.get(key) === stamp) {
             continue;
           }
-          tasks.push(
-            loadObservation({
+          tasks.push({
+            stage: "observation",
+            promise: loadObservation({
               fetch: fetchImpl,
               baseUrl,
               modelSlug: obsEntry.slug,
@@ -483,25 +490,44 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
                 if (isAot) nextAot[key] = loaded;
                 else nextObs[key] = loaded;
                 delete nextMisses[key];
-                loadedRunStamp.set(key, stamp ?? loaded.observed.lastObservedAt);
+                updatedAny = true;
+                nextLoadedRunStamp.set(key, stamp ?? loaded.observed.lastObservedAt);
               }
             }),
-          );
+          });
         }
       }
 
-      await Promise.all(tasks);
+      const settled = await Promise.allSettled(tasks.map((task) => task.promise));
       if (signal.aborted || destroyed) return;
+
+      let firstFailure: { stage: BriefingStoreError["stage"]; reason: unknown } | null = null;
+      for (let i = 0; i < settled.length; i += 1) {
+        const result = settled[i];
+        if (result.status === "rejected") {
+          if (isAbortError(result.reason)) return;
+          if (firstFailure === null) {
+            firstFailure = { stage: tasks[i].stage, reason: result.reason };
+          }
+        }
+      }
 
       forecasts = nextForecasts;
       smoke = nextSmoke;
       observations = nextObs;
       aotObservations = nextAot;
       misses = nextMisses;
-      status = "ready";
+      loadedRunStamp = nextLoadedRunStamp;
       refreshing = false;
-      error = null;
-      lastUpdatedMs = Date.now();
+      if (firstFailure !== null) {
+        error = toStoreError(firstFailure.stage, firstFailure.reason);
+        status = Object.keys(forecasts).length > 0 ? "ready" : "error";
+        if (updatedAny) lastUpdatedMs = Date.now();
+      } else {
+        error = null;
+        status = "ready";
+        lastUpdatedMs = Date.now();
+      }
       emit();
     } catch (caught) {
       if (signal.aborted || destroyed || isAbortError(caught)) return;
@@ -569,13 +595,31 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
       document.removeEventListener("visibilitychange", visibilityHandler);
       visibilityHandler = null;
     }
+    let changed = false;
+    if (refreshing) {
+      refreshing = false;
+      changed = true;
+    }
+    if (status === "loading") {
+      const hasData =
+        Object.keys(forecasts).length > 0 || models !== null || sites !== null || runs !== null;
+      status = hasData ? "ready" : "idle";
+      changed = true;
+    }
+    if (changed) {
+      if (destroyed) {
+        snapshot = buildSnapshot();
+      } else {
+        emit();
+      }
+    }
   };
 
   const selectSite = (siteSlug: string) => {
     if (destroyed || siteSlug === selectedSite) return;
     selectedSite = siteSlug;
     emit();
-    if (baseUrl !== "") {
+    if (running && baseUrl !== "") {
       void triggerRefresh(false);
     }
   };
@@ -585,6 +629,7 @@ export function createBriefingStore(options: BriefingStoreOptions): BriefingStor
     selectedModel = modelSlug;
     emit();
     if (
+      running &&
       baseUrl !== "" &&
       selectedSite !== null &&
       forecasts[docKey(modelSlug, selectedSite)] === undefined

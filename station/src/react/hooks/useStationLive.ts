@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createStationLiveStore } from "../../client/index.js";
 import type { LiveStatus, PollError } from "../../client/index.js";
-import type { LiveSample, Station } from "../../index.js";
+import type { LiveSample, Station } from "../../contract.js";
 
 export function useStationLive(
   url: string,
@@ -22,7 +22,10 @@ export function useStationLive(
 } {
   const { enabled = true, fetchInit, windowSeconds } = options;
   const fetchInitRef = useRef(fetchInit);
-  fetchInitRef.current = fetchInit;
+
+  useEffect(() => {
+    fetchInitRef.current = fetchInit;
+  });
 
   const store = useMemo(
     () =>

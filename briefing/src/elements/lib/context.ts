@@ -6,14 +6,18 @@ import type {
   SitesCatalogue,
   SmokeDocument,
 } from "../../contract.js";
+import type { BriefingSnapshot, BriefingStoreError } from "../../client/store.js";
 import type { ObservedStationSeries } from "../../observations.js";
 import type { LaunchWindowArc } from "../../scene/types.js";
-import type { ResolvedDisplayUnits } from "../../units.js";
+import type { DisplayUnits, ResolvedDisplayUnits } from "../../units.js";
 
 export const BRIEFING_CONTEXT_EVENT = "meteo-briefing-context-request";
 export const BRIEFING_CONTEXT_KEY = "meteo-briefing";
 
 export interface AmbientBriefingContext {
+  status: BriefingSnapshot["status"];
+  refreshing: boolean;
+  error: BriefingStoreError | null;
   forecasts: Readonly<Record<string, SiteForecast>>;
   forecastsByModel: Readonly<Record<string, SiteForecast>>;
   profile: SiteForecast | null;
@@ -37,6 +41,7 @@ export interface AmbientBriefingContext {
   selectModel(modelSlug: string): void;
   selectDay(dateKey: string | null): void;
   selectValidAt(validAt: string | null): void;
+  setUnits(next: DisplayUnits): void;
 }
 
 export interface ContextProvision<T> {

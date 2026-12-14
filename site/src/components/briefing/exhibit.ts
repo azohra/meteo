@@ -92,7 +92,7 @@ export function findingRow(finding: ForecastFinding): FindingRow | null {
       const aboveLaunch =
         finding.peakLiftTopAboveLaunchM === null
           ? ""
-          : ` — ${finding.peakLiftTopAboveLaunchM} m above launch`;
+          : ` (${Math.round(finding.peakLiftTopAboveLaunchM)} m above launch)`;
       const clipped =
         finding.clippedAtStart && finding.clippedAtEnd
           ? ", open at both edges of the document's horizon"
@@ -100,7 +100,7 @@ export function findingRow(finding: ForecastFinding): FindingRow | null {
       return {
         kind: finding.kind,
         term: "Thermal window",
-        statement: `${clock(finding.start)}–${clock(finding.end)}, ${finding.durationHours} h of usable lift${clipped}. Peak climb ${finding.peakThermalVelocityMps} m/s; the lift tops out at ${finding.peakLiftTopM} m at ${clock(finding.peakLiftTopAt)}${aboveLaunch}.`,
+        statement: `${clock(finding.start)}–${clock(finding.end)}, ${finding.durationHours} h of usable lift${clipped}. Peak climb ${finding.peakThermalVelocityMps} m/s; lift tops out at ${Math.round(finding.peakLiftTopM)} m at ${clock(finding.peakLiftTopAt)}${aboveLaunch}.`,
       };
     }
     case "liftCeiling": {
@@ -113,8 +113,8 @@ export function findingRow(finding: ForecastFinding): FindingRow | null {
         const boundaryLayer =
           evidence.boundaryLayerTopM === null
             ? ""
-            : `, while the heated boundary layer reaches ${evidence.boundaryLayerTopM} m`;
-        return `${cause}: usable lift peaks at ${evidence.peakUsableLiftTopM} m under a ${evidence.cloudBaseM} m cloud base${boundaryLayer}.`;
+            : `, while the heated boundary layer reaches ${Math.round(evidence.boundaryLayerTopM)} m`;
+        return `${cause}: usable lift peaks at ${Math.round(evidence.peakUsableLiftTopM)} m under a ${Math.round(evidence.cloudBaseM)} m cloud base${boundaryLayer}.`;
       });
       if (statements.length === 0) return null;
       return { kind: finding.kind, term: "Lift ceiling", statement: statements.join(" ") };
@@ -163,7 +163,7 @@ export function findingRow(finding: ForecastFinding): FindingRow | null {
         surface.end.directionDeg !== null
       ) {
         parts.push(
-          `Surface flow veers ${finding.netVeerDeg}° across the window — ${surface.start.directionDeg}° at ${surface.start.speedMps} m/s opening, ${surface.end.directionDeg}° at ${surface.end.speedMps} m/s closing.`,
+          `Surface flow veers ${finding.netVeerDeg}° across the window, from ${surface.start.directionDeg}° at ${surface.start.speedMps} m/s opening to ${surface.end.directionDeg}° at ${surface.end.speedMps} m/s closing.`,
         );
       }
       if (finding.bandVectorMean && finding.bandVectorMean.directionDeg !== null) {
@@ -179,7 +179,7 @@ export function findingRow(finding: ForecastFinding): FindingRow | null {
       return {
         kind: finding.kind,
         term: "Shear in the climb band",
-        statement: `Strongest layer shear ${max.shearMps} m/s across ${max.layer.fromM}–${max.layer.toM} m at ${clock(max.at)} — ${max.ratePerKm} m/s per km, from ${max.lower.speedMps} m/s at ${max.lower.directionDeg}° up to ${max.upper.speedMps} m/s at ${max.upper.directionDeg}°.`,
+        statement: `Strongest layer shear ${max.shearMps} m/s (${max.ratePerKm} m/s per km) across ${Math.round(max.layer.fromM)}–${Math.round(max.layer.toM)} m at ${clock(max.at)}, from ${max.lower.speedMps} m/s at ${max.lower.directionDeg}° up to ${max.upper.speedMps} m/s at ${max.upper.directionDeg}°.`,
       };
     }
     case "dataCaveats": {

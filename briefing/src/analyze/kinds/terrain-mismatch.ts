@@ -1,4 +1,4 @@
-import { isEnsembleValue } from "../../contract.js";
+import { isEnsembleValue } from "../../ensemble-guard.js";
 import { p50 } from "../../derive/ensemble.js";
 import { round1, type CitedInstant, type Context } from "./shared.js";
 

@@ -102,7 +102,7 @@ export function trendScene(input: {
   const grid: SceneChild[] = [0, 0.5, 1].map((fraction) => {
     const gridY = frame.plotBottom - fraction * (frame.plotBottom - frame.plotTop);
     return keyed(
-      String(fraction),
+      `grid-${fraction}`,
       "g",
       undefined,
       plotLine({ class: "meteo-grid-line" }, frame.left, frame.right, gridY, gridY),
@@ -117,7 +117,7 @@ export function trendScene(input: {
   });
 
   /* Floor 2 time labels (the ends), ceiling 5 — what the width seats. */
-  const tickCount = Math.max(2, Math.min(5, Math.floor((frame.right - frame.left) / 76)));
+  const tickCount = Math.max(2, Math.min(5, Math.floor((frame.right - frame.left) / 75)));
   const ticks: SceneChild[] = Array.from(
     { length: tickCount },
     (_, at) => at / (tickCount - 1),
@@ -126,12 +126,12 @@ export function trendScene(input: {
     return {
       ...plotText(
         { class: "meteo-tick" },
-        tickAnchor(index, 4),
+        tickAnchor(index, tickCount - 1),
         scales.xAtMs(timeMs),
         frame.labelRow,
         formatTime(new Date(timeMs)),
       ),
-      key: String(index),
+      key: `tick-${index}`,
     };
   });
 
@@ -162,7 +162,7 @@ export function trendScene(input: {
         segments,
         ticks,
         cursor,
-        el("rect", {
+        keyed("hit", "rect", {
           class: "meteo-hit",
           fill: "transparent",
           height: frame.height,
@@ -191,10 +191,18 @@ export function trendScene(input: {
           span: `${seriesLabel} ${activeValue == null ? EM_DASH : `${activeValue.toFixed(1)} ${unitWord}`}`,
         },
         cursor: [
-          plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.plotBottom + 4),
+          {
+            ...plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.plotBottom + 4),
+            key: "cursor-line",
+          },
           activeValue == null
             ? null
-            : el("circle", { class: "meteo-cursor-dot", cx: x, cy: scale.yAt(activeValue), r: 3 }),
+            : keyed("cursor-dot", "circle", {
+                class: "meteo-cursor-dot",
+                cx: x,
+                cy: scale.yAt(activeValue),
+                r: 3,
+              }),
         ],
       };
     },

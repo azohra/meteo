@@ -114,7 +114,11 @@ describe("renderMeteogramSvg structure", () => {
     expect(svg).toContain('class="meteo-gram-series-usable"');
     expect(svg).toContain('class="meteo-gram-barb"');
     expect(svg).toContain(">7</text>");
-    expect(svg).toContain("launch 1485 m");
+    expect(svg).toContain("Launch 1485 m");
+    // Emits intrinsic width and height matching viewBox for crisp 1:1 desktop rendering.
+    const vb = svg.match(/viewBox="0 0 (\d+) (\d+)"/);
+    expect(vb).not.toBeNull();
+    expect(svg).toContain(`width="${vb![1]}" height="${vb![2]}"`);
   });
 
   it("renders the new overlay strips and fields when enabled", () => {
@@ -220,7 +224,7 @@ describe("renderMeteogramSvg structure", () => {
       "meteo-gram-launch-line",
       "meteo-gram-selected-column",
       "meteo-gram-selected-line",
-      "launch 1485 m",
+      "Launch 1485 m",
     ]) {
       expect(everythingOff, forbidden).not.toContain(forbidden);
     }

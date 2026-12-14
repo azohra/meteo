@@ -33,18 +33,21 @@ export function surfaceToBoundaryLayerShearMps(args: {
 }): number | null {
   if (args.boundaryLayerTopM === null || args.levels.length === 0) return null;
 
+  const aboveGround = args.levels
+    .filter((level) => Number.isFinite(level.heightM) && level.heightM > args.modelElevationM)
+    .sort((left, right) => left.heightM - right.heightM);
+  if (aboveGround.length === 0) return null;
+
   const surface = windToComponents(
     args.surfaceWind.windSpeedMps,
     args.surfaceWind.windDirectionDeg,
   );
   const nodes: Array<{ heightM: number; components: WindComponents }> = [
     { heightM: args.modelElevationM, components: surface },
-    ...[...args.levels]
-      .sort((left, right) => left.heightM - right.heightM)
-      .map((level) => ({
-        heightM: level.heightM,
-        components: windToComponents(level.windSpeedMps, level.windDirectionDeg),
-      })),
+    ...aboveGround.map((level) => ({
+      heightM: level.heightM,
+      components: windToComponents(level.windSpeedMps, level.windDirectionDeg),
+    })),
   ];
 
   const top = interpolateComponents(nodes, args.boundaryLayerTopM);

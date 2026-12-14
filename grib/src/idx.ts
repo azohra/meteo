@@ -18,17 +18,22 @@ export class MissingRecordError extends Error {}
 
 export function parseIdx(text: string): IdxRecord[] {
   const rows: Array<[number, string, string, string, string]> = [];
+  let previousOffset = 0;
   for (const rawLine of text.split("\n")) {
     const line = rawLine.trimEnd();
+    if (line === "") continue;
     const parts = line.split(":");
     if (parts.length < 6) continue;
-    rows.push([
-      Number.parseInt(parts[1]!, 10),
-      parts[3]!,
-      parts[4]!,
-      parts[5]!,
-      parts.slice(6).join(":"),
-    ]);
+    if (!/^\d+(?:\.\d+)?$/.test(parts[0]!) || !/^\d+$/.test(parts[1]!)) continue;
+    const offset = Number(parts[1]!);
+    if (!Number.isFinite(offset) || !Number.isSafeInteger(offset)) continue;
+    if (rows.length > 0 && offset < previousOffset) {
+      throw new Error(
+        `non-monotonic .idx byte offset ${offset} after ${previousOffset} in line "${line}"`,
+      );
+    }
+    previousOffset = offset;
+    rows.push([offset, parts[3]!, parts[4]!, parts[5]!, parts.slice(6).join(":")]);
   }
   return rows.map(([offset, variable, level, forecast, qualifier], index) => ({
     variable,

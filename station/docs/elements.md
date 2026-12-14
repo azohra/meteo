@@ -50,11 +50,14 @@ descendant tags:
   `current-poll-seconds` override cadence, `live` subscribes to `${src}/live`
   for live-capable stations when `station` is set, `paused` halts polling while
   keeping the held document, and `refresh()` fetches immediately.
-- Without `src`, set the `feed` and `receivedAtMs` properties directly.
+- Without `src`, set the `feed` and `receivedAtMs` properties directly. When
+  both `src` and seeded `.feed`/`.receivedAtMs` are provided, the seeded data
+  stays visible until the first fetch settles.
 - `unit`, `locale`, and `thresholds` work as attributes; `strings`,
   `formatTime`, `thresholds`, and `fetchInit` work as JS properties.
 - Dispatches `meteo-feed` (`{ feed, receivedAtMs }`) on updates and
-  `meteo-error` (`{ error }`) on poll errors (also exposed as `.error`).
+  `meteo-error` (`{ error }`) on poll errors (also exposed as `.error`), with
+  `bubbles: true` and `composed: true`.
 
 ## Attributes vs properties
 
@@ -85,7 +88,7 @@ their React twins ([Components](/docs/station/react/#components),
 | Tag | React twin | Tag-specific attributes and properties |
 |---|---|---|
 | `<meteo-station-card>` | `StationCard` | `compose`, `thresholds`, `unit`; authored children enable [composition](#composing-the-station-card) |
-| `<meteo-station-card-header>` `-instrument` `-chart` `-summary` | `StationCard.Header` et al. | Instrument and chart take `thresholds`/`unit` (chart also `plot-height`); all four take `strings`/`formatTime`. Throws outside `<meteo-station-card>` |
+| `<meteo-station-card-header>` `-instrument` `-chart` `-summary` | `StationCard.Header` et al. | Instrument and chart take `thresholds`/`unit` (chart also `plot-height`, `window-hours`, `compare-offset-days`, `night-shading`); all four take `strings`/`formatTime`. Throws outside `<meteo-station-card>` |
 | `<meteo-current-conditions>` | `CurrentConditions` | `thresholds`, `unit` |
 | `<meteo-wind-history-chart>` | `WindHistoryChart` | `plot-height`, `window-hours`, `compare-offset-days` (`1\|2\|3`), `night-shading`, `thresholds`, `unit` |
 | `<meteo-wind-sample-strip>` | `WindSampleStrip` | `plot-height`, `station-name`, `favorable-directions`, `unit`; `samples` property (or ambient `station.samples` under `<meteo-station-feed live>`) |
@@ -119,7 +122,7 @@ with identical formatting, calm, and absence rules: `<meteo-speed>`,
 `<meteo-band-chip>` (`labels` property).
 
 ```html
-<meteo-station-feed src="/api/wind" unit="knots">
+<meteo-station-feed src="/api/wind" unit="kt">
   <p>
     <meteo-speed></meteo-speed> <meteo-direction></meteo-direction>,
     gusting <meteo-gust></meteo-gust>, <meteo-updated-at></meteo-updated-at>
@@ -150,7 +153,7 @@ appending children dynamically.
 ```html
 <meteo-station-card station-id="launch">
   <meteo-station-card-header></meteo-station-card-header>
-  <meteo-station-card-chart thresholds='{"unit":"knots","values":[6,11,15]}'></meteo-station-card-chart>
+  <meteo-station-card-chart thresholds='{"unit":"kt","values":[6,11,15]}'></meteo-station-card-chart>
   <meteo-station-card-summary></meteo-station-card-summary>
 </meteo-station-card>
 ```

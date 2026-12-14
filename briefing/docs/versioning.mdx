@@ -4,7 +4,10 @@ description: The @azohra/meteo.briefing npm version, finding vocabularies, and r
 ---
 
 import { SITE_FORECAST_SCHEMA_VERSION } from '@azohra/meteo.briefing/contract';
-import { ANALYZE_VOCABULARY_VERSION } from '@azohra/meteo.briefing/analyze';
+import {
+  ANALYSIS_FRAME_VERSION,
+  ANALYZE_VOCABULARY_VERSION,
+} from '@azohra/meteo.briefing/analyze';
 import { COMPARE_VOCABULARY_VERSION } from '@azohra/meteo.briefing/compare';
 import { RUN_COMPARISON_VOCABULARY_VERSION } from '@azohra/meteo.briefing/history';
 import { BRIEFING_PACKAGE_VERSION } from '../../site/src/components/docs/package-info';
@@ -22,14 +25,15 @@ documents at the contract boundary, branch on scalar shape and declared
 capabilities rather than model slugs, and test both deterministic and ensemble
 profiles.
 
-## Finding vocabularies
+## Finding vocabularies and analysis frame
 
-Three finding vocabularies are versioned independently of the package and of
-each other:
+Three finding vocabularies and the public extension frame are versioned
+independently of the package and of each other:
 
 | Constant | Current value | Defined in | Versions |
 | --- | ---: | --- | --- |
 | `ANALYZE_VOCABULARY_VERSION` | <code>{ANALYZE_VOCABULARY_VERSION}</code> | `briefing/src/analyze/vocabulary.ts` | [Single-profile findings](/docs/briefing/analyze/) |
+| `ANALYSIS_FRAME_VERSION` | <code>{ANALYSIS_FRAME_VERSION}</code> | `briefing/src/analyze/frame.ts` | [`AnalysisFrame` extension contract](/docs/briefing/analyze/#extend-over-the-public-frame) |
 | `COMPARE_VOCABULARY_VERSION` | <code>{COMPARE_VOCABULARY_VERSION}</code> | `briefing/src/compare.ts` | [Cross-model comparison findings](/docs/briefing/compare/) |
 | `RUN_COMPARISON_VOCABULARY_VERSION` | <code>{RUN_COMPARISON_VOCABULARY_VERSION}</code> | `briefing/src/history/compare-runs.ts` | [Run-convergence findings](/docs/briefing/history/) |
 

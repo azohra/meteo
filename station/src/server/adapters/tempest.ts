@@ -32,6 +32,9 @@ const CACHE_TTL_SECONDS = 60;
 const HISTORY_PAST_CACHE_TTL_SECONDS = 21_600;
 const HISTORY_LIVE_CACHE_TTL_SECONDS = 300;
 const DAY_MS = 86_400_000;
+const TEMPEST_LIVE_CONNECT_TIMEOUT_MS = 10_000;
+const TEMPEST_LIVE_IDLE_TIMEOUT_MS = 75_000;
+const TEMPEST_LIVE_PING_INTERVAL_MS = 20_000;
 export const TEMPEST_RAPID_WIND_INTERVAL_SECONDS = 3;
 
 export type TempestAdapterOptions = StationAdapterOptions & {
@@ -65,6 +68,9 @@ export type TempestLiveOptions = {
   signal?: AbortSignal;
   wsUrl?: string;
   observationsUrl?: string;
+  connectTimeoutMs?: number;
+  idleTimeoutMs?: number;
+  pingIntervalMs?: number;
   createWebSocket?: (url: string) => TempestWebSocketLike;
 };
 
@@ -187,8 +193,10 @@ async function fetchDeviceHistoryRaw(
   if (deviceId == null) {
     throw new Error(`Tempest station ${config.stationId} has no deviceId configured`);
   }
-  const fromSec = Math.floor(fromMs / 1_000);
-  const toSec = Math.ceil(toMs / 1_000);
+  const fromDayMs = Math.floor(fromMs / DAY_MS) * DAY_MS;
+  const toDayMs = Math.ceil(toMs / DAY_MS) * DAY_MS;
+  const fromSec = Math.floor(fromDayMs / 1_000);
+  const toSec = Math.ceil(toDayMs / 1_000);
   const url = new URL(
     `${options.deviceObservationsUrl ?? TEMPEST_DEVICE_OBSERVATIONS_URL}/${deviceId}`,
   );
@@ -196,9 +204,9 @@ async function fetchDeviceHistoryRaw(
   url.searchParams.set("time_end", String(toSec));
   url.searchParams.set("token", config.token);
 
-  const fromDay = new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
-  const toDay = new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
-  const past = toMs <= environment.now().getTime() - 5 * 60_000;
+  const fromDay = new Date(fromDayMs).toISOString().slice(0, 10);
+  const toDay = new Date(toDayMs).toISOString().slice(0, 10);
+  const past = toDayMs <= environment.now().getTime() - 5 * 60_000;
   return fetchUpstreamText(environment, {
     url,
     /* Keyed without the token: credentials must never enter a shared cache. */
@@ -225,9 +233,7 @@ export async function loadTempestHistory(
     throw new Error(`Tempest device ${deviceId}: history window is empty`);
   }
   const environment = resolveEnvironment(options.environment);
-  const fromDayMs = Math.floor(query.fromMs / DAY_MS) * DAY_MS;
-  const toDayMs = Math.ceil(query.toMs / DAY_MS) * DAY_MS;
-  const raw = await fetchDeviceHistoryRaw(config, fromDayMs, toDayMs, environment, options);
+  const raw = await fetchDeviceHistoryRaw(config, query.fromMs, query.toMs, environment, options);
   const parsed = parseTempestDeviceHistory(raw, deviceId, config.elevationM ?? null);
   const sliced = parsed.history.points.filter((point) => {
     const ms = Date.parse(point.observedAt);
@@ -365,6 +371,17 @@ export async function openTempestLive(
     environment,
     observationsUrl: options.observationsUrl,
   });
+  if (station.status !== "ok") {
+    const message = `Tempest station ${config.stationId} unavailable (${station.reason})`;
+    if (
+      station.reason === "timeout" ||
+      station.reason === "rate_limited" ||
+      station.reason === "upstream_error"
+    ) {
+      throw new UpstreamError(message, station.reason);
+    }
+    throw new Error(message);
+  }
 
   const wsUrl = new URL(options.wsUrl ?? TEMPEST_WS_URL);
   wsUrl.searchParams.set("token", config.token);
@@ -379,9 +396,14 @@ export async function openTempestLive(
 
   const socket = socketFactory(wsUrl.toString());
   const elevationM = station.elevationM ?? config.elevationM ?? null;
+  let lastConditions: AirConditions | null = station.reading.conditions;
 
   let closed = false;
   let aborted = false;
+  let connectTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+  let onAbort: (() => void) | null = null;
 
   const stopSocket = () => {
     try {
@@ -390,6 +412,30 @@ export async function openTempestLive(
       /* best-effort */
     }
   };
+
+  const cleanup = () => {
+    if (connectTimer != null) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+    if (idleTimer != null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    if (pingTimer != null) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+    if (onAbort != null) {
+      options.signal?.removeEventListener("abort", onAbort);
+      onAbort = null;
+    }
+    stopSocket();
+  };
+
+  const connectTimeoutMs = options.connectTimeoutMs ?? TEMPEST_LIVE_CONNECT_TIMEOUT_MS;
+  const idleTimeoutMs = options.idleTimeoutMs ?? TEMPEST_LIVE_IDLE_TIMEOUT_MS;
+  const pingIntervalMs = options.pingIntervalMs ?? TEMPEST_LIVE_PING_INTERVAL_MS;
 
   return new ReadableStream<StationLiveFrame>({
     start: (controller) => {
@@ -411,10 +457,23 @@ export async function openTempestLive(
             /* already closed */
           }
         }
-        options.signal?.removeEventListener("abort", onAbort);
-        stopSocket();
+        cleanup();
       };
-      const onAbort = () => {
+      const resetIdle = () => {
+        if (idleTimer != null) clearTimeout(idleTimer);
+        if (idleTimeoutMs <= 0) return;
+        idleTimer = setTimeout(() => {
+          if (aborted || closed) return;
+          logUpstreamFailure(
+            environment,
+            `${config.name} live WebSocket went quiet`,
+            new UpstreamError("Tempest live WebSocket timed out", "timeout"),
+            { station: config.id },
+          );
+          finish("timeout");
+        }, idleTimeoutMs);
+      };
+      onAbort = () => {
         aborted = true;
         finish();
       };
@@ -428,19 +487,44 @@ export async function openTempestLive(
         type: "init",
         schemaVersion: STATION_SCHEMA_VERSION,
         servedAt: environment.now().toISOString(),
-        station: station.status === "ok" ? { ...station, history: null } : station,
+        station: { ...station, history: null },
       });
+
+      if (connectTimeoutMs > 0) {
+        connectTimer = setTimeout(() => {
+          if (aborted || closed) return;
+          logUpstreamFailure(
+            environment,
+            `${config.name} live WebSocket connect timed out`,
+            new UpstreamError("Tempest live WebSocket connect timed out", "timeout"),
+            { station: config.id },
+          );
+          finish("timeout");
+        }, connectTimeoutMs);
+      }
 
       socket.addEventListener("open", () => {
         if (closed) return;
+        if (connectTimer != null) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
         socket.send(
           JSON.stringify({ type: "listen_rapid_start", device_id: deviceId, id: "meteo-rapid" }),
         );
         socket.send(JSON.stringify({ type: "listen_start", device_id: deviceId, id: "meteo-obs" }));
+        resetIdle();
+        if (pingIntervalMs > 0) {
+          pingTimer = setInterval(() => {
+            if (closed) return;
+            enqueue({ type: "ping", servedAt: environment.now().toISOString() });
+          }, pingIntervalMs);
+        }
       });
 
       socket.addEventListener("message", (event: unknown) => {
         if (closed) return;
+        resetIdle();
         const raw = isRecord(event) && typeof event.data === "string" ? event.data : null;
         if (raw == null) return;
         try {
@@ -457,7 +541,10 @@ export async function openTempestLive(
           if (isRecord(parsed) && parsed.type === "obs_st" && Array.isArray(parsed.obs)) {
             const mapped = parseTempestDeviceHistory(raw, deviceId, elevationM);
             const latest = mapped.history.points[mapped.history.points.length - 1];
-            if (latest != null) {
+            const rawRow = parsed.obs[parsed.obs.length - 1];
+            if (latest != null && Array.isArray(rawRow)) {
+              const summary = isRecord(parsed.summary) ? parsed.summary : null;
+              lastConditions = mergeTempestObsStConditions(rawRow, summary, latest, lastConditions);
               const reading: Reading = {
                 observedAt: latest.observedAt,
                 windAvgMps: latest.windAvgMps,
@@ -466,10 +553,7 @@ export async function openTempestLive(
                 windLullMps: latest.windLullMps,
                 temperatureC: latest.temperatureC,
                 windChillC: null,
-                conditions:
-                  latest.seaLevelPressureHpa != null
-                    ? emptyConditions({ seaLevelPressureHpa: latest.seaLevelPressureHpa })
-                    : null,
+                conditions: lastConditions,
               };
               const telemetry: StationTelemetry | null =
                 mapped.latestBatteryV != null ? { batteryVoltage: mapped.latestBatteryV } : null;
@@ -503,9 +587,66 @@ export async function openTempestLive(
     cancel: () => {
       aborted = true;
       closed = true;
-      stopSocket();
+      cleanup();
     },
   });
+}
+
+function mergeTempestObsStConditions(
+  row: unknown[],
+  summary: Record<string, unknown> | null,
+  latest: HistoryPoint,
+  previous: AirConditions | null,
+): AirConditions {
+  const base = previous ?? emptyConditions();
+  const rh = finiteAt(row, 8);
+  const uv = finiteAt(row, 10);
+  const solar = finiteAt(row, 11);
+  const precip = finiteAt(row, 12);
+  const strikeDist = finiteAt(row, 14);
+  const strikeCount = finiteAt(row, 15);
+
+  const summaryDewPoint = summary != null ? nullableNumberField(summary, "dew_point") : null;
+  const summaryPressureTrend =
+    summary != null ? nullablePressureTrend(summary, "pressure_trend") : null;
+  const summaryStrikeCount1h =
+    summary != null ? nullableNumberField(summary, "strike_count_1h", nonnegativeInteger) : null;
+  const summaryStrikeLastDist =
+    summary != null ? nullableNumberField(summary, "strike_last_dist", nonnegativeNumber) : null;
+  const summaryStrikeLastEpoch =
+    summary != null ? nullableEpochField(summary, "strike_last_epoch") : null;
+  const summaryPrecipToday =
+    summary != null
+      ? nullableNumberField(summary, "precip_accum_local_day", nonnegativeNumber)
+      : null;
+  const summaryPrecipMinutes =
+    summary != null
+      ? nullableNumberField(summary, "precip_minutes_local_day", nonnegativeInteger)
+      : null;
+  const summarySlp =
+    summary != null ? nullableNumberField(summary, "sea_level_pressure", positiveNumber) : null;
+
+  const hasNewStrike = strikeCount != null && strikeCount > 0;
+  return {
+    dewPointC: summaryDewPoint ?? base.dewPointC,
+    lastLightningStrikeAt:
+      summaryStrikeLastEpoch ?? (hasNewStrike ? latest.observedAt : base.lastLightningStrikeAt),
+    lastLightningStrikeDistanceKm:
+      summaryStrikeLastDist ??
+      (hasNewStrike && strikeDist != null && strikeDist > 0
+        ? nonnegativeNumber(strikeDist)
+        : base.lastLightningStrikeDistanceKm),
+    lightningStrikeCountLastHour: summaryStrikeCount1h ?? base.lightningStrikeCountLastHour,
+    precipitationMinutesToday: summaryPrecipMinutes ?? base.precipitationMinutesToday,
+    precipitationRateMmPerHour:
+      precip != null ? nonnegativeNumber(precip) * 60 : base.precipitationRateMmPerHour,
+    precipitationTodayMm: summaryPrecipToday ?? base.precipitationTodayMm,
+    pressureTrend: summaryPressureTrend ?? base.pressureTrend,
+    relativeHumidityPercent: rh != null ? percentage(rh) : base.relativeHumidityPercent,
+    seaLevelPressureHpa: summarySlp ?? latest.seaLevelPressureHpa ?? base.seaLevelPressureHpa,
+    solarRadiationWm2: solar != null ? nonnegativeNumber(solar) : base.solarRadiationWm2,
+    uvIndex: uv != null ? nonnegativeNumber(uv) : base.uvIndex,
+  };
 }
 
 export function parseTempestWind(value: string, expectedStationId: number): TempestObservation {

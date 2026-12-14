@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -9,13 +9,14 @@ import type { ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 import type { ForecastSemantics } from "@azohra/meteo.briefing/contract";
 import {
   aggregateMemberProfiles,
+  cataloguedModelSlugs,
   deriveSiteForecast,
-  packagedModelsPath,
   roundDocument,
   type MemberProfile,
   type SourceProfile,
 } from "@azohra/meteo.forecast";
 import {
+  SCENARIO_INDEX_SCHEMA_VERSION,
   scenarioCapabilitiesSchema,
   scenarioIndexSchema,
   type ScenarioCapabilities,
@@ -97,31 +98,15 @@ function jsonBytes(value: unknown): Buffer {
   return Buffer.from(JSON.stringify(value, null, 2) + "\n", "utf-8");
 }
 
-/** Python repr() for the error messages that quote values. */
-function pyRepr(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "None";
+function formatValue(value: unknown): string {
+  if (value === undefined) {
+    return "undefined";
   }
-  if (typeof value === "boolean") {
-    return value ? "True" : "False";
-  }
-  if (typeof value === "string") {
-    return `'${value}'`;
-  }
-  if (typeof value === "number") {
-    return String(value);
-  }
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? String(value);
 }
 
 function isRecord(value: unknown): value is PlainRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isPlainRecord(value: unknown | undefined): value is PlainRecord {
-  return (
-    value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value)
-  );
 }
 
 const ISO_INSTANT =
@@ -129,12 +114,12 @@ const ISO_INSTANT =
 
 function utcEpochMs(value: unknown, label: string): number {
   if (typeof value !== "string") {
-    throw new ScenarioError(`${label}: invalid UTC instant ${pyRepr(value)}`);
+    throw new ScenarioError(`${label}: invalid UTC instant ${formatValue(value)}`);
   }
   const replaced = value.split("Z").join("+00:00");
   const match = ISO_INSTANT.exec(replaced);
   if (match === null) {
-    throw new ScenarioError(`${label}: invalid UTC instant ${pyRepr(value)}`);
+    throw new ScenarioError(`${label}: invalid UTC instant ${formatValue(value)}`);
   }
   const [
     ,
@@ -159,23 +144,32 @@ function utcEpochMs(value: unknown, label: string): number {
   if (offset !== 0) {
     throw new ScenarioError(`${label}: instant must be UTC`);
   }
+  const yearNum = Number(year);
+  const monthNum = Number(month);
+  const dayNum = Number(day);
+  const hourNum = Number(hour ?? 0);
+  const minuteNum = Number(minute ?? 0);
+  const secondNum = Number(second ?? 0);
   const milliseconds = fraction === undefined ? 0 : Math.trunc(Number(`0.${fraction}`) * 1000);
   const epoch = Date.UTC(
-    Number(year),
-    Number(month) - 1,
-    Number(day),
-    Number(hour ?? 0),
-    Number(minute ?? 0),
-    Number(second ?? 0),
+    yearNum,
+    monthNum - 1,
+    dayNum,
+    hourNum,
+    minuteNum,
+    secondNum,
     milliseconds,
   );
   const check = new Date(epoch);
   if (
-    check.getUTCFullYear() !== Number(year) ||
-    check.getUTCMonth() !== Number(month) - 1 ||
-    check.getUTCDate() !== Number(day)
+    check.getUTCFullYear() !== yearNum ||
+    check.getUTCMonth() !== monthNum - 1 ||
+    check.getUTCDate() !== dayNum ||
+    check.getUTCHours() !== hourNum ||
+    check.getUTCMinutes() !== minuteNum ||
+    check.getUTCSeconds() !== secondNum
   ) {
-    throw new ScenarioError(`${label}: invalid UTC instant ${pyRepr(value)}`);
+    throw new ScenarioError(`${label}: invalid UTC instant ${formatValue(value)}`);
   }
   return epoch;
 }
@@ -265,10 +259,7 @@ export function validateDefinition(
   }
 
   const scenarioId = plain["id"] as string;
-  const models = loadScenarioJson(packagedModelsPath()) as {
-    models: Array<{ slug: string }>;
-  };
-  if (models.models.some((model) => model.slug === scenarioId)) {
+  if (cataloguedModelSlugs().includes(scenarioId)) {
     throw new ScenarioError(
       `scenario ${scenarioId}: id is a production model slug; use a synthetic identity`,
     );
@@ -306,7 +297,7 @@ export function validateDefinition(
     const target = transform["target"];
     if (kind === "comparison") {
       if (target !== undefined && !variantIds.has(target as string)) {
-        throw new ScenarioError(`${label}: unknown comparison target ${pyRepr(target)}`);
+        throw new ScenarioError(`${label}: unknown comparison target ${formatValue(target)}`);
       }
     } else if (target !== undefined) {
       throw new ScenarioError(`${label}: target is valid only for comparison scenarios`);
@@ -382,7 +373,7 @@ function validatePoints(points: readonly PlainRecord[], hourCount: number, label
 }
 
 function containsKey(value: unknown, prohibited: string): boolean {
-  if (isPlainRecord(value)) {
+  if (isRecord(value)) {
     return (
       prohibited in value || Object.values(value).some((item) => containsKey(item, prohibited))
     );
@@ -400,17 +391,34 @@ function requireFields(value: PlainRecord, fields: readonly string[], label: str
   }
 }
 
+function resolveUnderScenarios(
+  scenariosRoot: string,
+  relPath: string,
+  scenarioId: string,
+  label: string,
+): string {
+  const resolvedRoot = resolve(scenariosRoot);
+  const target = resolve(resolvedRoot, relPath);
+  const rel = relative(resolvedRoot, target);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+    throw new ScenarioError(`scenario ${scenarioId}: ${label} escapes scenarios/`);
+  }
+  return target;
+}
+
 export function loadBaseline(definition: unknown, repositoryRoot: string): PlainRecord {
   const def = definition as PlainRecord;
   const scenarioId = (def["id"] as string) ?? "<unknown>";
   const baselineBlock = def["baseline"] as PlainRecord;
   const scenariosRoot = join(repositoryRoot, "scenarios");
-  const path = join(scenariosRoot, baselineBlock["path"] as string);
-  if (relative(resolve(scenariosRoot), resolve(path)).startsWith("..")) {
-    throw new ScenarioError(`scenario ${scenarioId}: baseline escapes scenarios/`);
-  }
+  const path = resolveUnderScenarios(
+    scenariosRoot,
+    baselineBlock["path"] as string,
+    scenarioId,
+    "baseline",
+  );
   const baseline = loadScenarioJson(path);
-  if (!isPlainRecord(baseline)) {
+  if (!isRecord(baseline)) {
     throw new ScenarioError(`scenario ${scenarioId}: baseline must be a JSON object`);
   }
   if (containsKey(baseline, "derived")) {
@@ -427,7 +435,12 @@ export function loadBaseline(definition: unknown, repositoryRoot: string): Plain
     );
   }
   if (baselineBlock["type"] === "calibrated") {
-    const provenance = join(scenariosRoot, baselineBlock["provenancePath"] as string);
+    const provenance = resolveUnderScenarios(
+      scenariosRoot,
+      baselineBlock["provenancePath"] as string,
+      scenarioId,
+      "calibrated baseline provenance",
+    );
     let isFile = false;
     try {
       isFile = statSync(provenance).isFile();
@@ -487,7 +500,7 @@ export function prepareSource(definition: unknown, baseline: unknown): PlainReco
     siteTimeZone: def["timeZone"],
   });
   (source["hours"] as unknown[]).forEach((hour, index) => {
-    if (!isPlainRecord(hour)) {
+    if (!isRecord(hour)) {
       throw new ScenarioError(`scenario ${scenarioId} baseline hour ${index}: must be an object`);
     }
     hour["validAt"] = utcText(start + index * stepMs);
@@ -496,7 +509,7 @@ export function prepareSource(definition: unknown, baseline: unknown): PlainReco
 }
 
 function scheduledValue(schedule: unknown, hour: number): number {
-  if (!isPlainRecord(schedule)) {
+  if (!isRecord(schedule)) {
     return schedule as number;
   }
   const points = [...(schedule["byHour"] as PlainRecord[])].sort(
@@ -761,7 +774,9 @@ function finiteNumber(value: unknown | undefined, label: string): number {
     typeof value !== "number" ||
     !Number.isFinite(value)
   ) {
-    throw new ScenarioError(`${label}: expected a finite number, got ${pyRepr(value ?? null)}`);
+    throw new ScenarioError(
+      `${label}: expected a finite number, got ${formatValue(value ?? null)}`,
+    );
   }
   return value;
 }
@@ -873,7 +888,7 @@ function validateCapabilities(definition: PlainRecord, source: PlainRecord): voi
     }
     if (!capabilities.heatFluxes) {
       throw new ScenarioError(
-        `${label}: derive_site_forecast requires heat-flux source fields; this shape cannot declare heatFluxes false`,
+        `${label}: deriveSiteForecast requires heat-flux source fields; this shape cannot declare heatFluxes false`,
       );
     }
     for (const [path, capability] of Object.entries(SURFACE_OPTIONAL_CAPABILITIES)) {
@@ -1122,7 +1137,7 @@ function levelHeightPosition(level: PlainRecord): number {
   }
   if (typeof height === "boolean" || typeof height !== "number") {
     throw new ScenarioAssertionError(
-      `level at ${pyRepr(level["pressureHpa"])} hPa has no numeric height position`,
+      `level at ${formatValue(level["pressureHpa"])} hPa has no numeric height position`,
     );
   }
   return height;
@@ -1261,7 +1276,7 @@ export function evaluateAssertions(definition: PlainRecord, profiles: PlainRecor
       if (!passed) {
         throw new ScenarioAssertionError(
           `scenario ${scenarioId} assertion ${assertionId} (${context}): ` +
-            `expected ${operator}, actual ${pyRepr(actual)}`,
+            `expected ${operator}, actual ${formatValue(actual)}`,
         );
       }
       continue;
@@ -1299,7 +1314,7 @@ export function evaluateAssertions(definition: PlainRecord, profiles: PlainRecor
     if (typeof actual !== "number" || typeof expected !== "number") {
       throw new ScenarioAssertionError(
         `scenario ${scenarioId} assertion ${assertionId} (${context}): ` +
-          `expected numeric relation ${operator}, actual ${pyRepr(actual)}, expected ${pyRepr(expected)}`,
+          `expected numeric relation ${operator}, actual ${formatValue(actual)}, expected ${formatValue(expected)}`,
       );
     }
     let passed: boolean;
@@ -1307,7 +1322,7 @@ export function evaluateAssertions(definition: PlainRecord, profiles: PlainRecor
     if (operator === "absolute-difference-at-least") {
       const threshold = assertion["threshold"] as number;
       passed = Math.abs(actual - expected) >= threshold;
-      expectedRelation = `absolute difference >= ${threshold} from ${pyRepr(expected)}`;
+      expectedRelation = `absolute difference >= ${threshold} from ${formatValue(expected)}`;
     } else {
       if (!Object.hasOwn(RELATIONAL_OPERATORS, operator)) {
         throw new ScenarioAssertionError(
@@ -1317,12 +1332,12 @@ export function evaluateAssertions(definition: PlainRecord, profiles: PlainRecor
       }
       const tolerance = (assertion["tolerance"] as number | undefined) ?? 0;
       passed = RELATIONAL_OPERATORS[operator](actual, expected, tolerance);
-      expectedRelation = `${operator} ${pyRepr(expected)} (tolerance ${tolerance})`;
+      expectedRelation = `${operator} ${formatValue(expected)} (tolerance ${tolerance})`;
     }
     if (!passed) {
       throw new ScenarioAssertionError(
         `scenario ${scenarioId} assertion ${assertionId} (${context}): ` +
-          `expected ${expectedRelation}, actual ${pyRepr(actual)}`,
+          `expected ${expectedRelation}, actual ${formatValue(actual)}`,
       );
     }
   }
@@ -1414,6 +1429,15 @@ function generateComparisonProfiles(
   return profiles;
 }
 
+function generateValidatedScenario(record: PlainRecord, repositoryRoot: string): PlainRecord {
+  if (record["kind"] === "ensemble") {
+    return generateEnsembleProfile(record, repositoryRoot);
+  }
+  const profile = generateDeterministicProfile(record, repositoryRoot);
+  evaluateAssertions(record, profile);
+  return profile;
+}
+
 export function generateScenario(
   definition: unknown,
   { repositoryRoot }: ScenarioRepositoryOptions,
@@ -1427,12 +1451,7 @@ export function generateScenario(
     );
   }
   validateDefinition(record, { repositoryRoot, source: `scenario ${scenarioId}` });
-  if (record["kind"] === "ensemble") {
-    return generateEnsembleProfile(record, repositoryRoot);
-  }
-  const profile = generateDeterministicProfile(record, repositoryRoot);
-  evaluateAssertions(record, profile);
-  return profile;
+  return generateValidatedScenario(record, repositoryRoot);
 }
 
 interface OutputPayload {
@@ -1458,7 +1477,7 @@ function outputPayloads(definition: PlainRecord, repositoryRoot: string): Output
   return [
     {
       filename: `${scenarioId}.profile.json`,
-      payload: jsonBytes(generateScenario(definition, { repositoryRoot })),
+      payload: jsonBytes(generateValidatedScenario(definition, repositoryRoot)),
       metadata: {},
     },
   ];
@@ -1479,14 +1498,14 @@ export function buildScenarioArtifacts(repositoryRoot: string): {
   for (const filename of definitionFiles) {
     const definitionPath = join(definitionsDir, filename);
     const definitionTagged = loadScenarioJson(definitionPath);
-    if (!isPlainRecord(definitionTagged)) {
+    if (!isRecord(definitionTagged)) {
       throw new ScenarioError(`${definitionPath}: definition must be a JSON object`);
     }
     const definitionPlain = definitionTagged as PlainRecord;
     validateDefinition(definitionPlain, { repositoryRoot, source: definitionPath });
     const scenarioId = definitionPlain["id"] as string;
     if (seenIds.has(scenarioId)) {
-      throw new ScenarioError(`duplicate scenario id ${pyRepr(scenarioId)}`);
+      throw new ScenarioError(`duplicate scenario id ${formatValue(scenarioId)}`);
     }
     seenIds.add(scenarioId);
     const payloads = outputPayloads(definitionTagged, repositoryRoot);
@@ -1526,7 +1545,7 @@ export function buildScenarioArtifacts(repositoryRoot: string): {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
   const index = {
-    schemaVersion: 1,
+    schemaVersion: SCENARIO_INDEX_SCHEMA_VERSION,
     scenarios: entries.map(({ entry }) => entry),
   };
   validateScenarioIndex(index, "generated scenario index");

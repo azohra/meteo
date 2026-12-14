@@ -9,7 +9,7 @@ An adapter converts one vendor's hardware feed into
 fetches the upstream payload, validates values in vendor units, and normalizes
 them into SI wire fields.
 
-![Five vendor adapters (WindNerd, Tempest, Campbell, Ecowitt and custom) normalize their upstreams into the Station wire contract that the feed handler and clients read, and a failing adapter becomes an unavailable station with a reason code.](figures/adapter-flow.svg)
+![Built-in and custom vendor adapters normalize their upstreams into the Station wire contract that the feed handler and clients read, and a failing adapter becomes an unavailable station with a reason code.](figures/adapter-flow.svg)
 
 ## The shipped adapters
 
@@ -21,9 +21,9 @@ Seven vendor adapters are built in:
 | [Tempest](/docs/station/adapters/tempest/) | WeatherFlow Tempest (REST current, device history, and 3 s Rapid Wind live WebSocket) | `stationId`, `token`, optional `deviceId` |
 | [Campbell](/docs/station/adapters/campbell/) | Campbell Scientific loggers (configurable table and field contracts) | `baseUrl`, `source`, `timeZone`, optional `fields` |
 | [Ecowitt](/docs/station/adapters/ecowitt/) | Ecowitt arrays behind a gateway (cloud real-time, cloud history, and gateway push parsing) | `applicationKey`, `apiKey`, `mac`, `elevationM` |
-| `holfuy` | Holfuy telemetry stations (`loadHolfuyStation`, `parseHolfuyLive`) | `stationId`, `password` |
-| `openwindmap` | OpenWindMap / Pioupiou stations (`loadOpenWindMapStation`, `loadOpenWindMapHistory`) | `stationId`, optional `hasPressure` |
-| `metar` | Aviation Weather Center METAR observations (`loadMetarStation`, `loadMetarHistory`) | `icao` (4-character airport code) |
+| [Holfuy](/docs/station/adapters/holfuy/) | Holfuy telemetry stations (`loadHolfuyStation`, `parseHolfuyLive`) | `stationId`, `password` |
+| [OpenWindMap](/docs/station/adapters/openwindmap/) | OpenWindMap / Pioupiou stations (`loadOpenWindMapStation`, `loadOpenWindMapHistory`) | `stationId`, optional `hasPressure` |
+| [METAR](/docs/station/adapters/metar/) | Aviation Weather Center METAR observations (`loadMetarStation`, `loadMetarHistory`) | `icao` (4-character airport code) |
 
 [What your hardware shows](/docs/station/what-your-hardware-shows/) maps each
 vendor's capability flags to the UI components they enable.
@@ -180,7 +180,7 @@ separate cache per tenant.
 ## Polling etiquette
 
 Responses advertise `recommendedPollSeconds` per station based on upstream
-cache TTLs; polling faster simply hits cache. For unofficial upstream APIs
+cache TTLs; polling faster only hits cache. For unofficial upstream APIs
 such as [WindNerd's endpoints](/docs/station/adapters/windnerd/#endpoints),
 validate every field strictly, degrade to `unavailable` on contract changes,
 and send a descriptive `User-Agent`.

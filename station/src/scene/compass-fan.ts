@@ -16,8 +16,9 @@ import { el, keyed, type SceneNode } from "./node.js";
 
 export const COMPASS_FAN_CLASS = "meteo-compass-fan";
 
-/* Where the ghost arrows sit — between the letters and the ring. */
-const FAN_RADIUS = 58;
+/* Where the ghost arrows sit — between the cardinal letters (46) and cardinal ticks (58). */
+const FAN_RADIUS = 53;
+const FAN_GHOST_GEOMETRY = { reach: 4.5, spread: 2.3 } as const;
 const FAN_GHOST_STEPS = 10;
 
 export function compassFanSource(
@@ -81,7 +82,7 @@ export function compassFanScene(input: {
       return [
         keyed(sample.observedAt, "path", {
           class: `meteo-fan-ghost-${decile}`,
-          d: vanePath(cx, cy, sample.windDirectionDeg),
+          d: vanePath(cx, cy, sample.windDirectionDeg, FAN_GHOST_GEOMETRY),
         }),
       ];
     }),

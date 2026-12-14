@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import "@azohra/meteo.briefing/styles.css";
 import BriefingBoard from "../components/briefing/BriefingBoard.astro";
 import BriefingCompare from "../components/briefing/BriefingCompare.astro";
 import BriefingFindings from "../components/briefing/BriefingFindings.astro";
@@ -21,7 +22,7 @@ import BriefingSurfaces from "../components/briefing/BriefingSurfaces.astro";
 
 <Base
   title="Briefing — read, analyze, and compare published forecasts — meteo by Azohra"
-  description="@azohra/meteo.briefing turns published forecast JSON into a briefing: typed findings for one day, agreement and spread across models, convergence across a model's runs, and the Meteogram chart."
+  description="@azohra/meteo.briefing turns published forecast JSON into typed findings, multi-model comparisons, run-to-run history, Meteograms, vertical soundings, and polar hodographs."
   activeNav="briefing"
 >
   <main id="main-content" class="bf-main">
@@ -38,9 +39,9 @@ import BriefingSurfaces from "../components/briefing/BriefingSurfaces.astro";
       <div class="section-inner">
         <h2 id="briefing-boundary-title">Generating forecasts</h2>
         <p>
-          Forecast documents are built and published by
+          Forecast documents are built and published by{" "}
           <a href="/forecast/">@azohra/meteo.forecast</a>; this package reads, analyzes,
-          compares, and renders those published files. See the
+          compares, and renders those published files. See the{" "}
           <a href="/docs/briefing/">briefing documentation</a> for the full API reference.
         </p>
       </div>
@@ -50,11 +51,11 @@ import BriefingSurfaces from "../components/briefing/BriefingSurfaces.astro";
 
 <style>
   .bf-main {
-    padding-block-end: 72px;
+    padding-block-end: 56px;
   }
 
   .bf-boundary {
-    padding-block: clamp(2.5rem, 5vw, 4rem) clamp(1rem, 2vw, 1.5rem);
+    padding-block: clamp(2rem, 4vw, 3rem) clamp(1rem, 2vw, 1.5rem);
   }
 
   .bf-boundary h2 {

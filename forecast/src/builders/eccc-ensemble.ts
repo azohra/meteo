@@ -82,6 +82,7 @@ export type MemberValues = Record<number, Record<string, number>>;
 
 export interface WindMemberSamples {
   values: Record<string, number>;
+  points?: Record<string, { latitude: number; longitude: number }>;
   southPoleLatitude?: number;
   southPoleLongitude?: number;
 }
@@ -341,12 +342,12 @@ function cachedGrid(section3: Uint8Array): { key: string; grid: Grid } {
   return { key, grid };
 }
 
-function cachedSiteIndices(
+function cachedSitePoints(
   gKey: string,
   grid: Grid,
   sites: readonly EnsembleSite[],
   maxNearestKm: number | undefined,
-): Uint32Array {
+): { points: NearestGridpoint[]; indices: Uint32Array } {
   const cacheKey = [
     gKey,
     ...sites.map((site) => `${site.slug},${site.latitude},${site.longitude}`),
@@ -370,7 +371,7 @@ function cachedSiteIndices(
       }
     }
   }
-  return entry.indices;
+  return entry;
 }
 
 async function sampleMembers<T>(
@@ -379,27 +380,34 @@ async function sampleMembers<T>(
   sites: readonly EnsembleSite[],
   field: string,
   validateGrid: (grid: Grid) => void,
-  pack: (values: Record<string, number>, grid: Grid) => T,
+  pack: (values: Record<string, number>, grid: Grid, points: readonly NearestGridpoint[]) => T,
   decodeJ2k?: DecodeJ2kAsync,
   decodeJ2kSampled?: DecodeJ2kSampled,
 ): Promise<Record<number, T>> {
   const members: Record<number, T> = {};
-  const parsed: Array<{ grib: GribField; grid: Grid; indices: Uint32Array; member: number }> = [];
+  const parsed: Array<{
+    grib: GribField;
+    grid: Grid;
+    points: NearestGridpoint[];
+    indices: Uint32Array;
+    member: number;
+  }> = [];
   for (const message of splitMessages(data)) {
     for (const grib of parseFields(message)) {
       const { key, grid } = cachedGrid(grib.section3);
       validateGrid(grid);
-      const indices = cachedSiteIndices(key, grid, sites, model.maxNearestKm);
+      const { points, indices } = cachedSitePoints(key, grid, sites, model.maxNearestKm);
       parsed.push({
         grib,
         grid,
+        points,
         indices,
         member: requiredPerturbationNumber(model, grib.section4, field),
       });
     }
   }
   await Promise.all(
-    parsed.map(async ({ grib, grid, indices, member }) => {
+    parsed.map(async ({ grib, grid, points, indices, member }) => {
       const sampled = await sampleFieldValuesAsync(grib, indices, {
         ...(decodeJ2k !== undefined ? { decodeJ2k } : {}),
         ...(decodeJ2kSampled !== undefined ? { decodeJ2kSampled } : {}),
@@ -415,7 +423,7 @@ async function sampleMembers<T>(
           member,
         );
       }
-      members[member] = pack(values, grid);
+      members[member] = pack(values, grid, points);
     }),
   );
   requireAllMembers(model, members, field);
@@ -475,14 +483,21 @@ export async function sampleWindMembers(
         }
       }
     },
-    (values, grid) =>
-      grid.kind === "rotated"
+    (values, grid, points) => {
+      const bySlug: Record<string, { latitude: number; longitude: number }> = {};
+      for (let i = 0; i < sites.length; i += 1) {
+        const pt = points[i]!;
+        bySlug[sites[i]!.slug] = { latitude: pt.latitude, longitude: pt.longitude };
+      }
+      return grid.kind === "rotated"
         ? {
             values,
+            points: bySlug,
             southPoleLatitude: grid.southPoleLatitude,
             southPoleLongitude: grid.southPoleLongitude,
           }
-        : { values },
+        : { values, points: bySlug };
+    },
     decodeJ2k,
     decodeJ2kSampled,
   );
@@ -772,13 +787,14 @@ async function sampleDocuments(
           const slug = site.slug;
           const u = uMembers[member]!.values[slug]!;
           const v = vMembers[member]!.values[slug]!;
+          const gridPoint = uMembers[member]!.points?.[slug] ?? site;
           const [east, north] =
             model.windComponents === "gridRelative"
               ? earthWind(
                   u,
                   v,
-                  site.latitude,
-                  site.longitude,
+                  gridPoint.latitude,
+                  gridPoint.longitude,
                   uMembers[member]!.southPoleLatitude!,
                   uMembers[member]!.southPoleLongitude!,
                 )

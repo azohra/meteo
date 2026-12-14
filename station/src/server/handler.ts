@@ -38,7 +38,8 @@ const HISTORY_LIVE_CACHE_SECONDS = 60;
  * a wider span belongs at a coarser period. */
 const HISTORY_MAX_POINTS = 4_000;
 
-const ALLOWED_METHODS = "GET, HEAD, OPTIONS";
+const ALLOWED_METHODS_WITH_CORS = "GET, HEAD, OPTIONS";
+const ALLOWED_METHODS_NO_CORS = "GET, HEAD";
 
 export type StationFeedHandlerOptions = {
   stations: StationsInput;
@@ -74,6 +75,7 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
     : options.basePath;
   const corsOrigin =
     options.cors === true ? "*" : typeof options.cors === "string" ? options.cors : null;
+  const allowedMethods = corsOrigin ? ALLOWED_METHODS_WITH_CORS : ALLOWED_METHODS_NO_CORS;
 
   const stationsFor = (request: Request): Promise<AssembledStation[]> =>
     staticAssembled !== null
@@ -110,7 +112,7 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
         status: 204,
         headers: {
           ...baseHeaders(),
-          "Access-Control-Allow-Methods": ALLOWED_METHODS,
+          "Access-Control-Allow-Methods": allowedMethods,
           "Access-Control-Allow-Headers": "Accept, Content-Type",
           "Access-Control-Max-Age": "86400",
         },
@@ -118,7 +120,7 @@ export function createStationFeedHandler(options: StationFeedHandlerOptions): St
     }
     const isHead = request.method === "HEAD";
     if (request.method !== "GET" && !isHead) {
-      return json({ error: "method not allowed" }, 405, { Allow: ALLOWED_METHODS });
+      return json({ error: "method not allowed" }, 405, { Allow: allowedMethods });
     }
     const respond = (
       body: unknown,

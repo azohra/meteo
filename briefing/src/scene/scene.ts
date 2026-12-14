@@ -1,5 +1,5 @@
 import { inDirectionArcs } from "@azohra/meteo.core";
-import { type ObservationDocument, type SiteForecast } from "../contract.js";
+import type { ObservationDocument, SiteForecast } from "../contract.js";
 import {
   extractObservedStationSeries,
   nearestNormalizedPoint,
@@ -10,6 +10,8 @@ import {
   convertTemperature,
   formatAltitude,
   resolveDisplayUnits,
+  speedUnitLabel,
+  temperatureUnitLabel,
   type ResolvedDisplayUnits,
 } from "../units.js";
 import {
@@ -96,11 +98,19 @@ const PROFILE_GAP = 8;
 const MARGIN_LEFT = 60;
 const MARGIN_RIGHT = 60;
 const DEFAULT_COLUMN_WIDTH = 44;
-const DEFAULT_PLOT_HEIGHT = 340;
+const DEFAULT_PLOT_HEIGHT = 290;
 const HOUR_LABEL_DY = 18;
-const BOTTOM_PADDING = 14;
+const BOTTOM_PADDING = 12;
 const SURFACE_TEMP_ROW_PX = 14;
 const WIND_WINDOW_ROW_PX = 10;
+const STATION_LANE_DIVIDER_GAP = 18;
+const STATION_LANE_BOX_OFFSET = 4;
+const STATION_LANE_HEIGHT = 52;
+const STATION_LANE_BARB_DY = 15;
+const STATION_LANE_WIND_DY = 36;
+const STATION_LANE_TEMP_DY = 47;
+const STATION_LANE_TOTAL_HEIGHT =
+  STATION_LANE_DIVIDER_GAP + STATION_LANE_BOX_OFFSET + STATION_LANE_HEIGHT;
 /** Minimum declared omega levels inside the altitude window required to contour vertical velocity. */
 const OMEGA_MIN_DECLARED_LEVELS = 3;
 const BARB_SCALE_MIN = 0.85;
@@ -413,6 +423,7 @@ interface PreparedIsolineSeries {
   strokeWidth: number;
   dash: string | null;
   branches: ReadonlyArray<ReadonlyArray<number | null>>;
+  crossingsByHour: ReadonlyArray<ReadonlyArray<number>>;
   labelIndex: number;
   labelAltitude: number | null;
 }
@@ -515,6 +526,7 @@ function buildPreparedIsolines(
       strokeWidth: stroke.width,
       dash: stroke.dash,
       branches,
+      crossingsByHour,
       labelIndex,
       labelAltitude,
     });
@@ -1175,10 +1187,12 @@ export function layoutMeteogramScene(
   const width = MARGIN_LEFT + plotWidth + MARGIN_RIGHT;
   const surfaceTemperatureRow = overlays.surfaceTemperature && hours.length > 0;
   const windWindowRow = launchWindows.length > 0;
+  const hasStationLane = Boolean(data.stationSeries && data.stationInWindow.length > 0);
   const chromeBelowPlot =
     (windWindowRow ? WIND_WINDOW_ROW_PX : 0) +
     HOUR_LABEL_DY +
     (surfaceTemperatureRow ? SURFACE_TEMP_ROW_PX : 0) +
+    (hasStationLane ? STATION_LANE_TOTAL_HEIGHT : 0) +
     BOTTOM_PADDING;
   const plotHeight =
     options.svgHeightPx !== undefined
@@ -1274,6 +1288,7 @@ export function layoutMeteogramScene(
     );
   }
 
+  const pendingIsolineLabels: PreparedIsolineSeries[] = [];
   for (const iso of data.isolines) {
     const branchPaths = iso.branches
       .map((branch) =>
@@ -1294,13 +1309,7 @@ export function layoutMeteogramScene(
       dash: iso.dash,
     });
     if (iso.labelIndex >= 0 && iso.labelAltitude !== null) {
-      labels.push({
-        x: xCenter(iso.labelIndex) - 4,
-        y: y(iso.labelAltitude) - 5,
-        text: iso.labelText,
-        className: iso.labelClassName,
-        anchor: "end",
-      });
+      pendingIsolineLabels.push(iso);
     }
   }
 
@@ -1312,11 +1321,34 @@ export function layoutMeteogramScene(
       : Math.max(1, Math.floor(options.barbStride));
   const barbMinGap = options.barbMinGapPx ?? BARB_MIN_GAP_PX * barbScale;
   const surfaceWindY = y(floorM) - (BARB_GLYPH_HEIGHT / 2) * barbScale;
+  const topBarbMinY = Math.min(surfaceWindY, plotTop + BARB_GLYPH_RADIUS * barbScale);
+  const gustY = surfaceWindY - BARB_GLYPH_RADIUS * barbScale - 5;
+
+  const gusts: GustMark[] = [];
+  const gustHours = new Set<number>();
+  if (overlays.gusts) {
+    hours.forEach((hour, index) => {
+      if (index % barbStride !== 0) return;
+      const gustMps = hour.surface.windGustMps;
+      if (gustMps == null) return;
+      gustHours.add(index);
+      const speedKmh = msToKmh(gustMps);
+      const displaySpeed = convertSpeed(gustMps, units.speed);
+      gusts.push({
+        x: xCenter(index),
+        y: gustY,
+        speedKmh,
+        label: `G${Math.round(displaySpeed)}`,
+      });
+    });
+  }
+
   const barbs: BarbPlacement[] = [];
   if (overlays.wind) {
     hours.forEach((hour, index) => {
       if (index % barbStride !== 0) return;
       const cx = xCenter(index);
+      const hasGust = gustHours.has(index);
       const place = (
         cy: number,
         speedMps: number,
@@ -1344,34 +1376,24 @@ export function layoutMeteogramScene(
       };
       place(surfaceWindY, hour.surface.windSpeedMps, hour.surface.windDirectionDeg, floorM, true);
       const topIndex = hour.levels.length - 1;
-      const topY = topIndex >= 0 ? y(hour.levels[topIndex].heightM) : null;
+      const topY = topIndex >= 0 ? Math.max(topBarbMinY, y(hour.levels[topIndex].heightM)) : null;
       let lastY = surfaceWindY;
       hour.levels.forEach((level, levelIndex) => {
-        const levelY = y(level.heightM);
-        if (levelIndex !== topIndex) {
+        const isTop = levelIndex === topIndex;
+        const levelY = isTop ? (topY as number) : y(level.heightM);
+        if (!isTop) {
+          if (levelY < topBarbMinY) return;
           if (lastY - levelY < barbMinGap) return;
           if (topY !== null && levelY - topY < barbMinGap) return;
+          if (hasGust) {
+            const downReach =
+              Math.max(5, -Math.cos((level.windDirectionDeg * Math.PI) / 180) * BARB_GLYPH_RADIUS) *
+              barbScale;
+            if (levelY + downReach > gustY - 11) return;
+          }
         }
         place(levelY, level.windSpeedMps, level.windDirectionDeg, level.heightM, false);
         lastY = levelY;
-      });
-    });
-  }
-
-  const gusts: GustMark[] = [];
-  if (overlays.gusts) {
-    const gustY = surfaceWindY - BARB_GLYPH_RADIUS * barbScale - 5;
-    hours.forEach((hour, index) => {
-      if (index % barbStride !== 0) return;
-      const gustMps = hour.surface.windGustMps;
-      if (gustMps == null) return;
-      const speedKmh = msToKmh(gustMps);
-      const displaySpeed = convertSpeed(gustMps, units.speed);
-      gusts.push({
-        x: xCenter(index),
-        y: gustY,
-        speedKmh,
-        label: `G${Math.round(displaySpeed)}`,
       });
     });
   }
@@ -1460,9 +1482,92 @@ export function layoutMeteogramScene(
       ? {
           y: y(launchElevationM),
           altitudeM: launchElevationM,
-          label: `${data.launchName ?? "launch"} ${formatAltitude(launchElevationM, units.altitude)}`,
+          label: `${data.launchName ?? "Launch"} ${formatAltitude(launchElevationM, units.altitude)}`,
         }
       : null;
+
+  // Place isotherm & dewpoint labels cleanly without colliding with gusts, launch label, or each other.
+  {
+    type Box = { x1: number; x2: number; y1: number; y2: number };
+    const overlapsBox = (a: Box, b: Box, pad = 2) =>
+      a.x1 < b.x2 + pad && a.x2 + pad > b.x1 && a.y1 < b.y2 + pad && a.y2 + pad > b.y1;
+    const occupied: Box[] = [];
+    for (const gust of gusts) {
+      const halfW = (gust.label.length * 6.2) / 2;
+      occupied.push({
+        x1: gust.x - halfW,
+        x2: gust.x + halfW,
+        y1: gust.y - 10,
+        y2: gust.y + 3,
+      });
+    }
+    if (launch) {
+      occupied.push({
+        x1: MARGIN_LEFT + 5,
+        x2: MARGIN_LEFT + 9 + launch.label.length * 6.2,
+        y1: launch.y - 16,
+        y2: launch.y + 2,
+      });
+    }
+    const plotMinX = MARGIN_LEFT + 4;
+    const plotMaxX = MARGIN_LEFT + plotWidth - 4;
+    const plotMinY = plotTop + 12;
+    const plotMaxY = plotBottom - 4;
+
+    for (const iso of pendingIsolineLabels) {
+      const w = Math.ceil(iso.labelText.length * 6.4);
+      let placed: SceneLabel | null = null;
+      let placedBox: Box | null = null;
+
+      outer: for (let idx = iso.crossingsByHour.length - 1; idx >= 0; idx -= 1) {
+        const list = iso.crossingsByHour[idx];
+        if (list.length === 0) continue;
+        const alt = list[list.length - 1];
+        const baseY = y(alt);
+        const cx = xCenter(idx);
+        const candidates: Array<{ x: number; y: number; anchor: "start" | "end" }> = [
+          { x: cx - 4, y: baseY - 5, anchor: "end" },
+          { x: cx - 4, y: baseY + 12, anchor: "end" },
+          { x: cx + 4, y: baseY - 5, anchor: "start" },
+        ];
+        for (const cand of candidates) {
+          if (cand.y < plotMinY || cand.y > plotMaxY) continue;
+          const x1 = cand.anchor === "end" ? cand.x - w : cand.x;
+          const x2 = cand.anchor === "end" ? cand.x : cand.x + w;
+          if (x1 < plotMinX || x2 > plotMaxX) continue;
+          const box: Box = { x1, x2, y1: cand.y - 10, y2: cand.y + 3 };
+          if (!occupied.some((other) => overlapsBox(box, other))) {
+            placed = {
+              x: cand.x,
+              y: cand.y,
+              text: iso.labelText,
+              className: iso.labelClassName,
+              anchor: cand.anchor,
+            };
+            placedBox = box;
+            break outer;
+          }
+        }
+      }
+
+      if (placed === null && iso.labelIndex >= 0 && iso.labelAltitude !== null) {
+        const fallbackY = Math.min(plotMaxY, Math.max(plotMinY, y(iso.labelAltitude) - 5));
+        const fallbackX = Math.max(plotMinX + w, Math.min(plotMaxX, xCenter(iso.labelIndex) - 4));
+        placed = {
+          x: fallbackX,
+          y: fallbackY,
+          text: iso.labelText,
+          className: iso.labelClassName,
+          anchor: "end",
+        };
+        placedBox = { x1: fallbackX - w, x2: fallbackX, y1: fallbackY - 10, y2: fallbackY + 3 };
+      }
+      if (placed && placedBox) {
+        labels.push(placed);
+        occupied.push(placedBox);
+      }
+    }
+  }
 
   let stationOverlay: StationOverlay | null = null;
   if (data.stationSeries && data.stationInWindow.length > 0) {
@@ -1476,16 +1581,16 @@ export function layoutMeteogramScene(
         : launch !== null
           ? launch.altitudeM
           : floorM;
-    const stationY =
-      stationSeries.elevationM !== null &&
-      stationSeries.elevationM >= floorM &&
-      stationSeries.elevationM <= topM
-        ? y(stationSeries.elevationM)
-        : launch !== null
-          ? launch.y
-          : surfaceWindY;
 
-    const minSpacingPx = Math.max(18, barbFootprint * 0.8);
+    const belowPlotBaseY = hourLabelY + (surfaceTemperatureRow ? SURFACE_TEMP_ROW_PX : 0);
+    const dividerY = belowPlotBaseY + STATION_LANE_DIVIDER_GAP;
+    const laneTop = dividerY + STATION_LANE_BOX_OFFSET;
+    const stationY = laneTop + STATION_LANE_BARB_DY;
+    const windLabelY = laneTop + STATION_LANE_WIND_DY;
+    const tempLabelY = laneTop + STATION_LANE_TEMP_DY;
+    const stationBarbScale = Math.min(barbScale, 0.58);
+
+    const minSpacingPx = Math.max(30, Math.min(columnWidth - 2, barbFootprint * 0.8));
     const selected: Array<(typeof inWindow)[number]> = [];
     for (let i = 0; i < inWindow.length; i += 1) {
       const entry = inWindow[i];
@@ -1509,6 +1614,7 @@ export function layoutMeteogramScene(
       const speedKmh = point.windSpeedMps === null ? null : msToKmh(point.windSpeedMps);
       const gustKmh = point.windGustMps === null ? null : msToKmh(point.windGustMps);
       let barb: StationObservationMark["barb"] = null;
+      let windLabel: string | null = null;
       if (point.windSpeedMps !== null) {
         const barbSpeed = convertSpeed(point.windSpeedMps, units.speed);
         const parts = windBarbParts(barbSpeed);
@@ -1519,10 +1625,21 @@ export function layoutMeteogramScene(
             directionDeg: point.windDirectionDeg ?? 0,
             shaftPath: paths.shaft,
             pennantPaths: paths.pennants,
-            scale: barbScale,
+            scale: stationBarbScale,
           };
         }
+        const spd = Math.round(barbSpeed);
+        if (point.windGustMps !== null && columnWidth >= 36) {
+          const gst = Math.round(convertSpeed(point.windGustMps, units.speed));
+          windLabel = gst > spd ? `${spd}/${gst}` : String(spd);
+        } else {
+          windLabel = String(spd);
+        }
       }
+      const tempLabel =
+        point.temperatureC !== null
+          ? `${Math.round(convertTemperature(point.temperatureC, units.temperature))}°`
+          : null;
       return {
         observedAt: point.observedAt,
         x: markX,
@@ -1534,6 +1651,8 @@ export function layoutMeteogramScene(
         windGustKmh: gustKmh,
         windDirectionDeg: point.windDirectionDeg,
         temperatureC: point.temperatureC,
+        windLabel,
+        tempLabel,
         barb,
       };
     });
@@ -1545,6 +1664,14 @@ export function layoutMeteogramScene(
       elevationM: stationSeries.elevationM,
       lastObservedAt,
       provenanceLabel: `Observed · ${stationSeries.stationName} to ${shortInstant(lastObservedAt)}`,
+      lane: {
+        top: laneTop,
+        height: STATION_LANE_HEIGHT,
+        dividerY,
+        unitLabel: `${speedUnitLabel(units.speed)} · ${temperatureUnitLabel(units.temperature)}`,
+        windLabelY,
+        tempLabelY,
+      },
       marks,
     };
   }

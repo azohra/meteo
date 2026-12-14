@@ -407,4 +407,67 @@ describe("HTTP byte-range HDF5 chunk reader", () => {
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it("finds the rightmost chunk in a multi-level v1 HDF5 chunk B-tree (inclusive upper key)", async () => {
+    await h5wasm.ready;
+    const tempDir = mkdtempSync(join(tmpdir(), "goes-btree-rightmost-"));
+    try {
+      const path = join(tempDir, "multi-level.nc");
+      const file = new h5wasm.File(path, "w");
+      // 32 x 32 chunks (1024 chunks total) forces HDF5 v1 chunk B-tree
+      // (default K=32 -> max 64 entries/node) to split into nodeLevel >= 1.
+      const rows = 64;
+      const cols = 64;
+      const aod = new Uint16Array(rows * cols);
+      const dqf = new Uint8Array(rows * cols);
+      for (let i = 0; i < rows * cols; i += 1) {
+        aod[i] = (i % 500) + 1;
+        dqf[i] = 0;
+      }
+      const aodDs = file.create_dataset({
+        name: "AOD",
+        data: aod,
+        shape: [rows, cols],
+        chunks: [2, 2],
+        compression: "gzip",
+        compression_opts: 1,
+      });
+      aodDs.create_attribute("_FillValue", 65535, [], "<H");
+      aodDs.create_attribute("scale_factor", 0.01, [], "<f");
+      aodDs.create_attribute("add_offset", 0, [], "<f");
+      const dqfDs = file.create_dataset({
+        name: "DQF",
+        data: dqf,
+        shape: [rows, cols],
+        chunks: [2, 2],
+        compression: "gzip",
+        compression_opts: 1,
+      });
+      dqfDs.create_attribute("_FillValue", 255, [], "<B");
+      file.close();
+      const bytes = new Uint8Array(readFileSync(path));
+
+      const opened = await openRangedGranule(bytesRangeReader(bytes));
+      expect(opened.granule).not.toBeNull();
+      // Target the very last chunk [62, 62] (pixel [63, 63]), which sits on
+      // the rightmost child's inclusive upper boundary key.
+      const coords: Array<readonly [number, number]> = [
+        [0, 0],
+        [31, 31],
+        [63, 63],
+      ];
+      expect(await opened.granule!.preparePixels(["AOD", "DQF"], coords)).toBe(true);
+      const h5 = await openGranule(bytes);
+      try {
+        for (const [r, c] of coords) {
+          expect(opened.granule!.variable("AOD").pixel(r, c)).toBe(h5.variable("AOD").pixel(r, c));
+          expect(opened.granule!.variable("DQF").pixel(r, c)).toBe(h5.variable("DQF").pixel(r, c));
+        }
+      } finally {
+        h5.close();
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -73,7 +73,7 @@ export function speedGridLines(
   return [0, 0.5, 1].map((fraction) => {
     const gridY = frame.plotBottom - fraction * (frame.plotBottom - frame.plotTop);
     return keyed(
-      String(fraction),
+      `grid-${fraction}`,
       "g",
       undefined,
       plotLine({ class: "meteo-grid-line" }, frame.left, frame.right, gridY, gridY),
@@ -88,6 +88,103 @@ export function speedGridLines(
   });
 }
 
+type PlacedThreshold = {
+  band: number;
+  boundMps: number;
+  label: string;
+  lineY: number;
+  labelY: number;
+};
+
+const THRESHOLD_LABEL_MIN_SEP = 12;
+
+function placeThresholdGuides(
+  thresholds: SpeedThresholds | undefined,
+  boundsMps: number[] | null,
+  unit: SpeedUnit,
+  frame: ChartFrame,
+  scales: ChartScales,
+  shown: (speedMps: number) => number,
+): PlacedThreshold[] {
+  if (thresholds == null || boundsMps == null) return [];
+  const visible = boundsMps
+    .map((boundMps, index) => ({
+      band: speedBand(boundMps, boundsMps),
+      boundMps,
+      label: unit === thresholds.unit ? String(thresholds.values[index]) : String(shown(boundMps)),
+      lineY: scales.yAt(boundMps),
+    }))
+    .filter(({ boundMps }) => boundMps > 0 && boundMps <= scales.scaleMax)
+    .sort((a, b) => a.lineY - b.lineY);
+
+  let lastLabelY = -Infinity;
+  const minBaseline = frame.plotTop + 10;
+  const maxBaseline = frame.plotBottom - 2;
+  return visible.map((entry) => {
+    const preferred = entry.lineY - 3 < minBaseline ? entry.lineY + 11 : entry.lineY - 3;
+    const labelY = Math.min(maxBaseline, Math.max(preferred, lastLabelY + THRESHOLD_LABEL_MIN_SEP));
+    lastLabelY = labelY;
+    return { ...entry, labelY };
+  });
+}
+
+export function windThresholdLines(
+  thresholds: SpeedThresholds | undefined,
+  boundsMps: number[] | null,
+  unit: SpeedUnit,
+  frame: ChartFrame,
+  scales: ChartScales,
+  shown: (speedMps: number) => number,
+): SceneChild[] {
+  return placeThresholdGuides(thresholds, boundsMps, unit, frame, scales, shown).map(
+    ({ band, boundMps, lineY }) =>
+      keyed(`thresh-line-${boundMps}`, "line", {
+        class: `meteo-wind-threshold meteo-band-${band}`,
+        x1: frame.left,
+        x2: frame.right,
+        y1: lineY,
+        y2: lineY,
+      }),
+  );
+}
+
+export function windThresholdLabels(
+  thresholds: SpeedThresholds | undefined,
+  boundsMps: number[] | null,
+  unit: SpeedUnit,
+  frame: ChartFrame,
+  scales: ChartScales,
+  shown: (speedMps: number) => number,
+): SceneChild[] {
+  return placeThresholdGuides(thresholds, boundsMps, unit, frame, scales, shown).map(
+    ({ band, boundMps, label, labelY }) => {
+      const pillWidth = Math.max(16, Math.ceil(label.length * 6.2 + 6));
+      const pillHeight = 12;
+      return keyed(
+        `thresh-label-${boundMps}`,
+        "g",
+        undefined,
+        el("rect", {
+          class: "meteo-wind-threshold-pill",
+          height: pillHeight,
+          rx: 3,
+          ry: 3,
+          width: pillWidth,
+          x: frame.right - pillWidth - 1,
+          y: labelY - 9.5,
+        }),
+        plotText(
+          { class: `meteo-wind-threshold-label meteo-band-${band}` },
+          "end",
+          frame.right - 3,
+          labelY,
+          label,
+        ),
+      );
+    },
+  );
+}
+
 export function windThresholdGuides(
   thresholds: SpeedThresholds | undefined,
   boundsMps: number[] | null,
@@ -96,34 +193,10 @@ export function windThresholdGuides(
   scales: ChartScales,
   shown: (speedMps: number) => number,
 ): SceneChild[] {
-  if (thresholds == null || boundsMps == null) return [];
-  return boundsMps
-    .map((boundMps, index) => ({
-      boundMps,
-      label: unit === thresholds.unit ? String(thresholds.values[index]) : String(shown(boundMps)),
-    }))
-    .filter(({ boundMps }) => boundMps > 0 && boundMps <= scales.scaleMax)
-    .map(({ boundMps, label }) =>
-      keyed(
-        String(boundMps),
-        "g",
-        undefined,
-        plotLine(
-          { class: `meteo-wind-threshold meteo-band-${speedBand(boundMps, boundsMps)}` },
-          frame.left,
-          frame.right,
-          scales.yAt(boundMps),
-          scales.yAt(boundMps),
-        ),
-        plotText(
-          { class: `meteo-wind-threshold-label meteo-band-${speedBand(boundMps, boundsMps)}` },
-          "end",
-          frame.right - 3,
-          scales.yAt(boundMps) - 3,
-          label,
-        ),
-      ),
-    );
+  return [
+    ...windThresholdLines(thresholds, boundsMps, unit, frame, scales, shown),
+    ...windThresholdLabels(thresholds, boundsMps, unit, frame, scales, shown),
+  ];
 }
 
 export function windZoneRects(
@@ -139,7 +212,7 @@ export function windZoneRects(
   ];
   return cuts.slice(0, -1).map((lower, index) => {
     const upper = cuts[index + 1] as number;
-    return keyed(String(lower), "rect", {
+    return keyed(`zone-${lower}`, "rect", {
       class: `meteo-wind-zone meteo-band-${speedBand((lower + upper) / 2, boundsMps)}`,
       height: scales.yAt(lower) - scales.yAt(upper),
       width: frame.right - frame.left,
@@ -160,9 +233,9 @@ export function vaneGuideLines(
       scales.xAtMs(vane.midMs),
       scales.xAtMs(vane.midMs),
       frame.plotTop,
-      frame.vaneRow - 9,
+      frame.plotBottom,
     ),
-    key: String(vane.midMs),
+    key: `guide-${vane.midMs}`,
   }));
 }
 
@@ -187,7 +260,7 @@ export function gapHatchRect(
   x: number,
   width: number,
 ): SceneNode {
-  return keyed(String(key), "rect", {
+  return keyed(`gap-${key}`, "rect", {
     class: "meteo-wind-gap",
     fill: `url(#${hatchId})`,
     height: frame.plotBottom - frame.plotTop,
@@ -294,7 +367,7 @@ export function nightRects(
     if (darkFrom >= darkTo) continue;
     const x = scales.xAtMs(darkFrom);
     rects.push(
-      keyed(String(dayStart), "rect", {
+      keyed(`night-${dayStart}`, "rect", {
         class: "meteo-night",
         height: frame.plotBottom - frame.plotTop,
         width: scales.xAtMs(darkTo) - x,
@@ -314,10 +387,28 @@ export type VaneCell = {
   value: SceneNode | null;
 };
 
-/* Px one label needs beside its neighbours (TRIAL, measured at shipped sizes). */
+/* Px one label or arrow needs beside its neighbours (measured at shipped sizes). */
+const VANE_MARK_MIN_PX = 18;
 const COMPASS_LABEL_PX = 30;
 const VALUE_LABEL_PX = 24;
-const TIME_LABEL_PX = 76;
+const TIME_LABEL_PX = 75;
+
+/** Drops any interior vane whose mark would crowd the newest retained vane,
+ * keeping the rightmost (newest) bin intact. */
+export function placeableVanes(vanes: ReadonlyArray<Vane>, scales: ChartScales): Vane[] {
+  if (vanes.length < 2) return [...vanes];
+  const kept: Vane[] = [];
+  let nextX = Infinity;
+  for (let index = vanes.length - 1; index >= 0; index -= 1) {
+    const vane = vanes[index] as Vane;
+    const x = scales.xAtMs(vane.midMs);
+    if (nextX - x >= VANE_MARK_MIN_PX) {
+      kept.push(vane);
+      nextX = x;
+    }
+  }
+  return kept.reverse();
+}
 
 export function vaneCells(
   vanes: ReadonlyArray<Vane>,
@@ -334,48 +425,63 @@ export function vaneCells(
       : inDirectionArcs(directionDeg, favorableDirections)
         ? " meteo-wind-vane-favorable"
         : " meteo-wind-vane-unfavorable";
-  /* Below label pitch only every Nth vane is labeled; the newest always is. */
-  const pitch = vanes.length === 0 ? Infinity : (frame.right - frame.left) / vanes.length;
-  const step = (needPx: number) => Math.max(1, Math.ceil(needPx / pitch));
-  const labelStep = step(COMPASS_LABEL_PX);
-  const valueStep = step(VALUE_LABEL_PX);
-  const speaks = (index: number, every: number) => (vanes.length - 1 - index) % every === 0;
-  return vanes.map((vane, index) => ({
-    key: vane.midMs,
-    mark:
-      vane.windDirectionDeg == null
+  /* Walk backwards from the newest vane using actual pixel positions so
+   * uneven or partial trailing bins never crowd neighbouring labels. */
+  const xs = vanes.map((vane) => scales.xAtMs(vane.midMs));
+  const showLabel = Array.from({ length: vanes.length }, () => false);
+  const showValue = Array.from({ length: vanes.length }, () => false);
+  let lastLabelX = Infinity;
+  let lastValueX = Infinity;
+  for (let index = vanes.length - 1; index >= 0; index -= 1) {
+    const x = xs[index] as number;
+    if (lastLabelX - x >= COMPASS_LABEL_PX) {
+      showLabel[index] = true;
+      lastLabelX = x;
+    }
+    if (lastValueX - x >= VALUE_LABEL_PX) {
+      showValue[index] = true;
+      lastValueX = x;
+    }
+  }
+  return vanes.map((vane, index) => {
+    const x = xs[index] as number;
+    return {
+      key: vane.midMs,
+      mark:
+        vane.windDirectionDeg == null
+          ? plotText(
+              {
+                class: isCalm(vane.windAvgMps) ? "meteo-wind-vane-calm" : "meteo-wind-vane-unknown",
+              },
+              "middle",
+              x,
+              frame.vaneRow + 4,
+              EM_DASH,
+            )
+          : el("path", {
+              class: `meteo-wind-vane${verdict(vane.windDirectionDeg)}`,
+              d: vanePath(x, frame.vaneRow, vane.windDirectionDeg),
+            }),
+      label: showLabel[index]
         ? plotText(
-            {
-              class: isCalm(vane.windAvgMps) ? "meteo-wind-vane-calm" : "meteo-wind-vane-unknown",
-            },
+            { class: "meteo-wind-vane-label" },
             "middle",
-            scales.xAtMs(vane.midMs),
-            frame.vaneRow + 4,
-            EM_DASH,
+            x,
+            frame.vaneLabelRow + 4,
+            vane.windDirectionDeg == null ? EM_DASH : compassDirection(vane.windDirectionDeg),
           )
-        : el("path", {
-            class: `meteo-wind-vane${verdict(vane.windDirectionDeg)}`,
-            d: vanePath(scales.xAtMs(vane.midMs), frame.vaneRow, vane.windDirectionDeg),
-          }),
-    label: speaks(index, labelStep)
-      ? plotText(
-          { class: "meteo-wind-vane-label" },
-          "middle",
-          scales.xAtMs(vane.midMs),
-          frame.vaneLabelRow + 4,
-          vane.windDirectionDeg == null ? EM_DASH : compassDirection(vane.windDirectionDeg),
-        )
-      : null,
-    value: speaks(index, valueStep)
-      ? plotText(
-          { class: "meteo-wind-vane-value" },
-          "middle",
-          scales.xAtMs(vane.midMs),
-          frame.valueRow + 4,
-          valueText(vane),
-        )
-      : null,
-  }));
+        : null,
+      value: showValue[index]
+        ? plotText(
+            { class: "meteo-wind-vane-value" },
+            "middle",
+            x,
+            frame.valueRow + 4,
+            valueText(vane),
+          )
+        : null,
+    };
+  });
 }
 
 export function vaneTickTexts(
@@ -393,6 +499,6 @@ export function vaneTickTexts(
       frame.labelRow,
       labelText(timeMs),
     ),
-    key: String(index),
+    key: `tick-${index}`,
   }));
 }

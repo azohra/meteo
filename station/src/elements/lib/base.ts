@@ -1,19 +1,10 @@
-import {
-  freshness,
-  requireResolved,
-  resolveDisplay,
-  resolveStation,
-  stationFreshnessThresholds,
-} from "../../index.js";
-import type {
-  FavorableDirection,
-  FormatTime,
-  FreshnessStatus,
-  ResolvedDisplay,
-  SpeedThresholds,
-  Station,
-  StationStringOverrides,
-} from "../../index.js";
+import { freshness, stationFreshnessThresholds } from "../../derive.js";
+import { requireResolved, resolveDisplay, resolveStation } from "../../display.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
+import type { FreshnessStatus, SpeedThresholds } from "../../derive.js";
+import type { ResolvedDisplay } from "../../display.js";
+import type { Station } from "../../contract.js";
 import { ELEMENTS_AMBIENT_HINT, STATION_FEED_CONTEXT_KEY } from "./ambient.js";
 import type { AmbientStationFeed } from "./ambient.js";
 import {
@@ -24,7 +15,7 @@ import {
 } from "./attributes.js";
 import { requestContext } from "./context.js";
 import type { ContextProvision } from "./context.js";
-import { subscribeTicker } from "../../client/index.js";
+import { subscribeTicker } from "../../client/ticker.js";
 
 export abstract class MeteoElement extends HTMLElement {
   #cleanups: Array<() => void> = [];

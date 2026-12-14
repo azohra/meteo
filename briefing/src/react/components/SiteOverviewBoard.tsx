@@ -8,6 +8,7 @@ import {
   type SiteOverviewInput,
 } from "../../compare.js";
 import { localDateKey } from "../../derive/day-window.js";
+import { BRIEFING_STRINGS, briefingEmptyMessage, briefingEmptyRole } from "../../strings.js";
 import {
   convertSpeed,
   formatAltitude,
@@ -15,7 +16,7 @@ import {
   resolveDisplayUnits,
   type DisplayUnits,
 } from "../../units.js";
-import { useBriefingContext } from "../BriefingProvider.js";
+import { useBriefingDataContext } from "../BriefingContext.js";
 import { formatDayLabel } from "../lib/format.js";
 
 export type SiteOverviewSortKey =
@@ -53,45 +54,64 @@ function clockRange(start: { local: string }, end: { local: string }): string {
 }
 
 export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
-  const ctx = useBriefingContext();
+  const dataCtx = useBriefingDataContext();
+
+  const unitSpeed = props.units?.speed ?? dataCtx?.units.speed;
+  const unitAltitude = props.units?.altitude ?? dataCtx?.units.altitude;
+  const unitTemperature = props.units?.temperature ?? dataCtx?.units.temperature;
+  const unitPressure = props.units?.pressure ?? dataCtx?.units.pressure;
+
   const units = useMemo(
-    () => resolveDisplayUnits(props.units ?? ctx?.units),
-    [props.units, ctx?.units],
+    () =>
+      resolveDisplayUnits({
+        speed: unitSpeed,
+        altitude: unitAltitude,
+        temperature: unitTemperature,
+        pressure: unitPressure,
+      }),
+    [unitSpeed, unitAltitude, unitTemperature, unitPressure],
   );
+
   const selectedSite =
-    props.selectedSite !== undefined ? props.selectedSite : (ctx?.selectedSite ?? null);
+    props.selectedSite !== undefined ? props.selectedSite : (dataCtx?.selectedSite ?? null);
+
+  const ctxForecasts = dataCtx?.forecasts;
+  const ctxSelectedModel = dataCtx?.selectedModel;
+  const ctxSelectedDay = dataCtx?.selectedDay;
+  const ctxTimeZone = dataCtx?.timeZone ?? "UTC";
+  const ctxSiteContext = dataCtx?.siteContext ?? null;
 
   const overview = useMemo<SiteOverview | null>(() => {
     if (props.overview) return props.overview;
     if (props.inputs && props.inputs.length > 0) {
-      const dateKey = props.dateKey ?? ctx?.selectedDay ?? props.inputs[0].analysis.coveredDays[0];
+      const dateKey = props.dateKey ?? ctxSelectedDay ?? props.inputs[0].analysis.coveredDays[0];
       if (!dateKey) return null;
       return compareSites(props.inputs, dateKey);
     }
-    if (!ctx) return null;
-    const allDocs = Object.values(ctx.forecasts);
+    if (!ctxForecasts) return null;
+    const allDocs = Object.values(ctxForecasts);
     if (allDocs.length === 0) return null;
 
     // Pick one forecast per site (preferring selectedModel, else first available).
     const bySite = new Map<string, (typeof allDocs)[number]>();
     for (const doc of allDocs) {
       const existing = bySite.get(doc.site.id);
-      if (!existing || doc.model === ctx.selectedModel) {
+      if (!existing || doc.model === ctxSelectedModel) {
         bySite.set(doc.site.id, doc);
       }
     }
     const entries = [...bySite.values()];
     const targetDay =
       props.dateKey ??
-      ctx.selectedDay ??
+      ctxSelectedDay ??
       (entries[0]?.hours[0]
-        ? localDateKey(entries[0].hours[0].validAt, entries[0].site.timeZone ?? ctx.timeZone)
+        ? localDateKey(entries[0].hours[0].validAt, entries[0].site.timeZone ?? ctxTimeZone)
         : null);
     if (!targetDay) return null;
 
     const inputs: SiteOverviewInput[] = entries.map((profile) => {
-      const tz = profile.site.timeZone ?? ctx.timeZone;
-      const contextEntry = ctx.siteContext?.sites[profile.site.id] ?? null;
+      const tz = profile.site.timeZone ?? ctxTimeZone;
+      const contextEntry = ctxSiteContext?.sites[profile.site.id] ?? null;
       const launch = contextEntry ? { elevationM: contextEntry.elevation.elevationM } : null;
       return {
         siteName: profile.site.name,
@@ -101,10 +121,19 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
       };
     });
     return compareSites(inputs, targetDay);
-  }, [props.overview, props.inputs, props.dateKey, ctx]);
+  }, [
+    props.overview,
+    props.inputs,
+    props.dateKey,
+    ctxForecasts,
+    ctxSelectedModel,
+    ctxSelectedDay,
+    ctxTimeZone,
+    ctxSiteContext,
+  ]);
 
   const mode: SiteOverviewMode = props.mode ?? "factual";
-  const title = props.title ?? "Site overview";
+  const title = props.title ?? BRIEFING_STRINGS.siteOverviewTitle;
   const primarySortKey: SiteOverviewSortKey = mode === "ranked" ? "flyable" : "mode";
   const [explicitSortKey, setExplicitSortKey] = useState<SiteOverviewSortKey | null>(null);
   const sortKey: SiteOverviewSortKey = explicitSortKey ?? primarySortKey;
@@ -176,8 +205,11 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
 
   if (!overview || overview.sites.length === 0) {
     return (
-      <div className={`meteo-briefing-empty ${props.className ?? ""}`.trim()} role="note">
-        No sites loaded for overview.
+      <div
+        className={`meteo-briefing-empty ${props.className ?? ""}`.trim()}
+        role={briefingEmptyRole(dataCtx)}
+      >
+        {briefingEmptyMessage(dataCtx, BRIEFING_STRINGS.emptySites)}
       </div>
     );
   }
@@ -192,12 +224,15 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
       : `${formatDayLabel(overview.day)} · ${windowCount} of ${overview.sites.length} with thermal/ridge window`;
 
   const handleSelect = (site: SiteDaySummary) => {
-    ctx?.selectSite(site.siteId);
+    dataCtx?.selectSite(site.siteId);
     props.onSelectSite?.(site.siteId, site);
   };
 
   const sortIndicator = (key: SiteOverviewSortKey) =>
     sortKey === key ? (ascending ? " ↑" : " ↓") : "";
+
+  const ariaSort = (key: SiteOverviewSortKey): "ascending" | "descending" | "none" =>
+    sortKey === key ? (ascending ? "ascending" : "descending") : "none";
 
   return (
     <div className={`meteo-briefing-overview meteo-briefing-card ${props.className ?? ""}`.trim()}>
@@ -209,7 +244,7 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
         <table className="meteo-briefing-table" aria-label={title}>
           <thead>
             <tr>
-              <th>
+              <th aria-sort={ariaSort("site")}>
                 <button
                   type="button"
                   className="meteo-briefing-sort-btn"
@@ -218,7 +253,7 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                   {`Site${sortIndicator("site")}`}
                 </button>
               </th>
-              <th>
+              <th aria-sort={ariaSort(primarySortKey)}>
                 <button
                   type="button"
                   className="meteo-briefing-sort-btn"
@@ -227,7 +262,7 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                   {`${mode === "ranked" ? "Status" : "Lift"}${sortIndicator(primarySortKey)}`}
                 </button>
               </th>
-              <th>
+              <th aria-sort={ariaSort("duration")}>
                 <button
                   type="button"
                   className="meteo-briefing-sort-btn"
@@ -236,7 +271,7 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                   {`Window${sortIndicator("duration")}`}
                 </button>
               </th>
-              <th>
+              <th aria-sort={ariaSort("liftTop")}>
                 <button
                   type="button"
                   className="meteo-briefing-sort-btn"
@@ -245,7 +280,7 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                   {`Lift top${sortIndicator("liftTop")}`}
                 </button>
               </th>
-              <th>
+              <th aria-sort={ariaSort("thermal")}>
                 <button
                   type="button"
                   className="meteo-briefing-sort-btn"
@@ -254,7 +289,7 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                   {`w*${sortIndicator("thermal")}`}
                 </button>
               </th>
-              <th>
+              <th aria-sort={ariaSort("gust")}>
                 <button
                   type="button"
                   className="meteo-briefing-sort-btn"
@@ -270,15 +305,16 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
             {sortedSites.map((site) => {
               const isFlyable = flyableSet.has(site.siteId);
               const isSelected = selectedSite === site.siteId;
-              const notes: string[] = [];
-              if (site.launchAlignment?.leeRotorFlag) notes.push("lee rotor");
-              if (site.wind.exceededLimits.length > 0) notes.push("wind limit");
-              if (site.storms.capVerdict === "capBreaks") notes.push("cap breaks");
-              if (site.storms.precipStartsAt) notes.push("rain");
+              const hazards: string[] = [];
+              if (site.launchAlignment?.leeRotorFlag) hazards.push("lee rotor");
+              if (site.wind.exceededLimits.length > 0) hazards.push("wind limit");
+              if (site.storms.capVerdict === "capBreaks") hazards.push("cap breaks");
+              if (site.storms.precipStartsAt) hazards.push("rain");
               if (site.smoke && site.smoke.peakSurfaceUgm3 >= 35) {
-                notes.push(`smoke ${Math.round(site.smoke.peakSurfaceUgm3)} µg/m³`);
+                hazards.push(`smoke ${Math.round(site.smoke.peakSurfaceUgm3)} µg/m³`);
               }
-              if (site.wave?.hasTrappedLeeWave) notes.push("lee wave");
+              const infoNotes: string[] = [];
+              if (site.wave?.hasTrappedLeeWave) infoNotes.push("lee wave");
 
               return (
                 <tr
@@ -347,12 +383,21 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                       : "—"}
                   </td>
                   <td>
-                    {notes.length > 0 ? (
-                      <span className="meteo-briefing-badge" data-tone="alert">
-                        {notes.join(" · ")}
+                    {hazards.length > 0 || infoNotes.length > 0 ? (
+                      <span className="meteo-briefing-group">
+                        {hazards.length > 0 && (
+                          <span className="meteo-briefing-badge" data-tone="alert">
+                            {hazards.join(" · ")}
+                          </span>
+                        )}
+                        {infoNotes.length > 0 && (
+                          <span className="meteo-briefing-badge" data-tone="accent">
+                            {infoNotes.join(" · ")}
+                          </span>
+                        )}
                       </span>
                     ) : (
-                      "—"
+                      <span className="meteo-briefing-subtitle">{BRIEFING_STRINGS.noAlerts}</span>
                     )}
                   </td>
                 </tr>

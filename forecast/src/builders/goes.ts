@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   fetchPublished as fetchPublishedDataset,
@@ -10,12 +10,13 @@ import {
   OBSERVATION_SCHEMA_VERSION,
 } from "@azohra/meteo.briefing/contract";
 import { documentPaths } from "@azohra/meteo.briefing/transport";
-import { appendHistoryLines } from "../history.js";
+import { ARCHIVE_SUFFIX, appendHistoryLines, indexPath } from "../history.js";
 import { manifestStats, roundDocument, writeJson, type PublishedManifest } from "../publish.js";
 import { parseSites } from "../sites.js";
 import {
   DownloadCounters,
   USER_AGENT,
+  cancelResponseBody,
   transportBackoff,
   type TransportFetch,
 } from "../providers/transport.js";
@@ -130,6 +131,11 @@ export type GoesBuildOptions = GoesSiteSource & {
   publishedManifest?: (slug: string) => Promise<PublishedManifest | null>;
   fetchPublished?: (path: string) => Promise<Uint8Array | null>;
   publishedHistory?: (model: string, siteId: string, month: string) => Promise<Uint8Array>;
+  publishedHistoryIndex?: (
+    model: string,
+    siteId: string,
+    month: string,
+  ) => Promise<Uint8Array | null>;
   granuleSamples?: GranuleSampler;
   log?: (line: string) => void;
 };
@@ -241,11 +247,16 @@ export async function buildGoesProduct(product: Product, options: GoesBuildOptio
   const publishedHistory =
     options.publishedHistory ??
     ((model, siteId, month) => publishedHistoryDataset(model, siteId, month));
+  const publishedHistoryIndex =
+    options.publishedHistoryIndex ??
+    ((model: string, siteId: string, month: string) =>
+      fetchPublishedBytes(documentPaths.historyIndex(model, siteId, month)));
   const generatedAt = dateToInstant((options.now ?? (() => new Date()))());
   const outDir = join(options.outputRoot ?? "data", product.slug);
   const sitesDir = join(outDir, "sites");
   mkdirSync(sitesDir, { recursive: true });
   const historyDir = join(outDir, "history");
+  const writtenSites: GoesSite[] = [];
   let firstObservedAt: string | null = null;
   let lastObservedAt: string | null = null;
   let observationCount = 0;
@@ -260,10 +271,18 @@ export async function buildGoesProduct(product: Product, options: GoesBuildOptio
       continue;
     }
     if (options.history ?? true) {
-      await appendGoesHistory(product, site.slug, newlyAdded, historyDir, publishedHistory);
+      await appendGoesHistory(
+        product,
+        site.slug,
+        newlyAdded,
+        historyDir,
+        publishedHistory,
+        publishedHistoryIndex,
+      );
     }
     const document = siteDocument(product, site, window, generatedAt);
     writeJson(join(sitesDir, `${site.slug}.json`), document, { compact: true });
+    writtenSites.push(site);
     observationCount += window.length;
     if (firstObservedAt === null || window[0].observedAt < firstObservedAt) {
       firstObservedAt = window[0].observedAt;
@@ -272,10 +291,14 @@ export async function buildGoesProduct(product: Product, options: GoesBuildOptio
       lastObservedAt = window[window.length - 1].observedAt;
     }
   }
+  if (writtenSites.length === 0) {
+    log(`No ${product.label} sites produced a non-empty observation window.`);
+    return;
+  }
 
   const manifestDocument = observationManifest(
     product.slug,
-    sites,
+    writtenSites,
     firstObservedAt!,
     lastObservedAt!,
     observationCount,
@@ -549,6 +572,11 @@ export async function appendGoesHistory(
   newlyAdded: readonly ObservationEntry[],
   historyDir: string,
   publishedHistory: (model: string, siteId: string, month: string) => Promise<Uint8Array>,
+  publishedHistoryIndex?: (
+    model: string,
+    siteId: string,
+    month: string,
+  ) => Promise<Uint8Array | null>,
 ): Promise<void> {
   const byMonth = new Map<string, unknown[]>();
   for (const entry of newlyAdded) {
@@ -557,8 +585,21 @@ export async function appendGoesHistory(
     lines.push(roundDocument(entry));
     byMonth.set(month, lines);
   }
+  const siteDir = join(historyDir, siteSlug);
   for (const month of [...byMonth.keys()].sort()) {
+    const archiveFile = join(siteDir, `${month}${ARCHIVE_SUFFIX}`);
     const published = await publishedHistory(product.slug, siteSlug, month);
+    if (
+      !existsSync(archiveFile) &&
+      published.byteLength > 0 &&
+      publishedHistoryIndex !== undefined
+    ) {
+      const publishedIndex = await publishedHistoryIndex(product.slug, siteSlug, month);
+      if (publishedIndex !== null) {
+        mkdirSync(siteDir, { recursive: true });
+        writeFileSync(indexPath(archiveFile), publishedIndex);
+      }
+    }
     appendHistoryLines(
       product.slug,
       siteSlug,
@@ -599,6 +640,8 @@ async function fetchGoesRange(
       if (status === 200 || status === 206) {
         payload = new Uint8Array(await response.arrayBuffer());
         contentRange = response.headers.get("content-range");
+      } else {
+        await cancelResponseBody(response);
       }
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
@@ -657,6 +700,8 @@ async function fetchGoes(
       status = response.status;
       if (status === 200) {
         payload = new Uint8Array(await response.arrayBuffer());
+      } else {
+        await cancelResponseBody(response);
       }
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));

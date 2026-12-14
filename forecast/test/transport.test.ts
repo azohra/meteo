@@ -212,4 +212,50 @@ describe("keepAliveFetch", () => {
       await server.close();
     }
   });
+
+  it("follows 301/302/307/308 redirects (including relative paths) and rejects loops over 5 hops", async () => {
+    const { createServer } = await import("node:http");
+    const seenPaths: string[] = [];
+    const server = createServer((req, res) => {
+      const url = req.url ?? "/";
+      seenPaths.push(url);
+      if (url === "/start") {
+        res.writeHead(301, { location: "/step-2" });
+        res.end("moved");
+      } else if (url === "/step-2") {
+        res.writeHead(302, { location: "/step-3" });
+        res.end("found");
+      } else if (url === "/step-3") {
+        res.writeHead(307, { location: "/step-4" });
+        res.end("temp");
+      } else if (url === "/step-4") {
+        res.writeHead(308, { location: "/final" });
+        res.end("perm");
+      } else if (url === "/final") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("arrived");
+      } else if (url === "/loop") {
+        res.writeHead(302, { location: "/loop" });
+        res.end("looping");
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const res = await keepAliveFetch(`http://127.0.0.1:${port}/start`);
+      expect(res.status).toBe(200);
+      expect(Buffer.from(await res.arrayBuffer()).toString()).toBe("arrived");
+      expect(seenPaths).toEqual(["/start", "/step-2", "/step-3", "/step-4", "/final"]);
+
+      await expect(keepAliveFetch(`http://127.0.0.1:${port}/loop`)).rejects.toThrow(
+        /too many redirects/,
+      );
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });

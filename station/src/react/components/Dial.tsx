@@ -1,9 +1,12 @@
 "use client";
 import { useId } from "react";
-import { DIAL_SIZE, resolveDisplay } from "../../index.js";
+import { DIAL_SIZE } from "../../instruments.js";
+import { resolveDisplay } from "../../display.js";
 import { dialScene } from "../../scene/index.js";
-import type { FavorableDirection, SpeedThresholds, SpeedUnit, Station } from "../../index.js";
-import type { StationStringOverrides } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedThresholds, SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
+import type { StationStringOverrides } from "../../strings.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 import { renderScene } from "./SceneTree.js";
 

@@ -118,6 +118,7 @@ export async function loadWindnerdClimatology(
         }),
         config.locationId,
         config.hasPressure,
+        config.hasTemperature,
       );
       return { year, from, to, points: windnerdHistoryPoints(records, config) };
     },

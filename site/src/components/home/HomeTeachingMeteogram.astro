@@ -45,7 +45,7 @@ const layers: Array<{
   {
     overlay: "stability",
     label: "Stability",
-    detail: "How stable each model column is",
+    detail: "Temperature lapse rate (°C/300 m) through each column",
     checked: true,
   },
   {
@@ -98,7 +98,7 @@ for (const overlay of ["temperature", "cape", "gusts", "pblHeight", "cloudLayers
       eyebrow="@azohra/meteo.briefing"
       title="Read what kind of day it is"
       titleId="home-meteogram-title"
-      intro="Read published forecasts into typed findings, multi-model comparisons, and run-to-run history, or render them as an SVG Meteogram. Toggle layers below to inspect each overlay."
+      intro="Turn published forecasts into typed findings, multi-model comparisons, run-to-run history, or SVG Meteograms. Toggle the layers below to inspect each overlay."
     />
 
     <dl class="home-briefing-tiers">
@@ -125,7 +125,7 @@ for (const overlay of ["temperature", "cape", "gusts", "pblHeight", "cloudLayers
       title="A fair-weather convective day"
       description={scenario.accessibilityDescription}
       caption="The boundary-layer top, cloud base, and usable-lift top follow different paths because each measures a different limit."
-      units="Altitude m MSL and ft MSL; wind barbs in km/h; surface strips as labelled"
+      units="Altitude m MSL and ft MSL · wind barbs km/h · lapse rate °C/300 m · surface strips as labelled"
       {scenario}
       headingLevel="h3"
       size="content"
@@ -188,7 +188,7 @@ for (const overlay of ["temperature", "cape", "gusts", "pblHeight", "cloudLayers
 
 <style>
   .home-meteogram-section {
-    padding-block: clamp(4.5rem, 9vw, 8rem);
+    padding-block: clamp(2.25rem, 4vw, 3.5rem);
     background: color-mix(in srgb, var(--surface) 48%, transparent);
     border-block: 1px solid var(--rule);
   }

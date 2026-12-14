@@ -49,10 +49,9 @@ const codeHtml = [
       hours, and thresholds so your application controls presentation. Wind ceilings
       ({DAY_WIND_CEILINGS.surfaceMps} and {DAY_WIND_CEILINGS.bandMps} m/s here) are supplied
       per call; no default wind limits are built in, so wind-exceedance findings appear only
-      when you pass ceilings. Thermal-window thresholds
-      ({analysis.thresholds.thermalWindow.wstarMinMps} m/s minimum climb across
-      {analysis.thresholds.thermalWindow.depthMinM} m minimum depth) default as shown and can
-      be overridden per call.
+      when you pass ceilings. Thermal-window thresholds ({analysis.thresholds.thermalWindow.wstarMinMps} m/s
+      minimum climb across{" "}{analysis.thresholds.thermalWindow.depthMinM} m minimum depth)
+      default as shown and can be overridden per call.
     </p>
   </div>
 </section>
@@ -64,7 +63,7 @@ const codeHtml = [
   }
 
   .bf-findings-inner {
-    padding-block: clamp(2.5rem, 5vw, 4rem);
+    padding-block: clamp(2rem, 4vw, 3rem);
   }
 
   .bf-findings h2 {

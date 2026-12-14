@@ -119,7 +119,9 @@ export function defineMeteoElements(registry: CustomElementRegistry = customElem
     const existing = registry.get(tag);
     if (existing === constructor) continue;
     if (existing != null) {
-      console.warn(`meteo: <${tag}> is already defined by a different constructor; skipping.`);
+      console.warn(
+        `meteo.station: <${tag}> is already defined by a different constructor; skipping.`,
+      );
       continue;
     }
     registry.define(tag, constructor);

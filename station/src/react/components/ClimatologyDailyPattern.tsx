@@ -1,16 +1,17 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
-import { resolveDisplay } from "../../index.js";
-import { CHART_FALLBACK_WIDTH } from "../../geometry.js";
+import { useId, useRef } from "react";
+import { resolveDisplay } from "../../display.js";
 import {
   CLIMATOLOGY_PATTERN_CLASS,
   hasClimatology,
   climatologyPatternScene,
-  measuredChartWidth,
 } from "../../scene/index.js";
 import { renderChildren } from "./SceneTree.js";
-import type { FavorableDirection, SpeedThresholds, StationClimatology } from "../../index.js";
-import type { StationStringOverrides } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedThresholds, SpeedUnit } from "../../derive.js";
+import type { StationClimatology } from "../../contract-climatology.js";
+import type { StationStringOverrides } from "../../strings.js";
+import { useMeasuredChartWidth } from "../hooks/useMeasuredChartWidth.js";
 import { useStationFeedContext } from "./StationFeedProvider.js";
 
 /** The cube's typical day through the daily-pattern drawing, month-filtered
@@ -29,7 +30,7 @@ export function ClimatologyDailyPattern({
   months?: ReadonlyArray<number>;
   favorableDirections?: FavorableDirection[] | null;
   thresholds?: SpeedThresholds | null;
-  unit?: "kmh" | "knots" | "mph" | "mps";
+  unit?: SpeedUnit;
   plotHeight?: number;
   stationName?: string;
   strings?: StationStringOverrides;
@@ -42,24 +43,9 @@ export function ClimatologyDailyPattern({
     unit: unitProp,
   });
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
   const hatchId = `meteo-climatology-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-
   const drawable = hasClimatology(document);
-
-  useEffect(() => {
-    const element = wrapRef.current;
-    if (!element) return;
-    if (typeof ResizeObserver === "undefined") {
-      setWidth(CHART_FALLBACK_WIDTH);
-      return;
-    }
-    const observer = new ResizeObserver((entries) => {
-      setWidth(measuredChartWidth(entries[0]?.contentRect.width ?? 0));
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [drawable]);
+  const width = useMeasuredChartWidth(wrapRef, { enabled: drawable });
 
   if (!drawable) {
     return renderChildren(

@@ -1,8 +1,13 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANIFEST_SCHEMA_VERSION } from "@azohra/meteo.briefing/contract";
-import { publishedHistory, publishedReferenceTime, type DatasetOptions } from "../dataset.js";
-import { appendHistory, type ArchivableProfile } from "../history.js";
+import {
+  publishedHistory,
+  publishedHistoryIndex,
+  publishedReferenceTime,
+  type DatasetOptions,
+} from "../dataset.js";
+import { ARCHIVE_SUFFIX, appendHistory, indexPath, type ArchivableProfile } from "../history.js";
 import { manifestStats, roundDocument, writeJson } from "../publish.js";
 import { parseSites, type Site } from "../sites.js";
 import { DownloadCounters } from "../providers/transport.js";
@@ -87,18 +92,33 @@ export async function publishRun(
   const outDir = join(outputRoot, publication.slug);
   const sitesDir = join(outDir, "sites");
   mkdirSync(sitesDir, { recursive: true });
+  const historyDir = join(outDir, "history");
   const month = referenceTime.slice(0, 7);
   for (const raw of result.documents) {
     const document = roundDocument(raw) as ArchivableProfile;
     writeJson(join(sitesDir, `${document.site.id}.json`), document, { compact: true });
     if (options.history ?? true) {
+      const siteHistoryDir = join(historyDir, document.site.id);
+      const archiveFile = join(siteHistoryDir, `${month}${ARCHIVE_SUFFIX}`);
       const published = await publishedHistory(
         publication.slug,
         document.site.id,
         month,
         options.dataset,
       );
-      appendHistory(document, join(outDir, "history"), () => published);
+      if (!existsSync(archiveFile) && published.byteLength > 0) {
+        const publishedIndex = await publishedHistoryIndex(
+          publication.slug,
+          document.site.id,
+          month,
+          options.dataset,
+        );
+        if (publishedIndex !== null) {
+          mkdirSync(siteHistoryDir, { recursive: true });
+          writeFileSync(indexPath(archiveFile), publishedIndex);
+        }
+      }
+      appendHistory(document, historyDir, () => published);
     }
   }
   const manifest = {

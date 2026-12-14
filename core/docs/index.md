@@ -1,14 +1,13 @@
 ---
 title: "meteo: the shared foundation"
-description: "The @azohra/meteo.core package: units, angle, direction-arc, solar-event, and wind-vector math, zod primitives, the upstream-failure vocabulary, and schema-artifact tooling shared by the station and briefing packages."
+description: "The @azohra/meteo.core package: units, angle, direction-arc, solar-event, and wind-vector math, zod primitives, the upstream-failure vocabulary, and schema-artifact tooling shared by briefing, station, and forecast."
 ---
 
-**`@azohra/meteo.core`** provides the types and helpers shared by the station
-and briefing packages: unit conversions, angle and direction-arc math,
+**`@azohra/meteo.core`** provides the types and helpers shared by the station,
+briefing, and forecast packages: unit conversions, angle and direction-arc math,
 sunrise and sunset calculations, wind-vector conversions under one sign
 convention, zod schema primitives, the upstream-failure vocabulary, and the
-JSON Schema artifact emitter. The grib, j2k, and forecast packages do not
-depend on it.
+JSON Schema artifact emitter. The `grib` and `j2k` packages do not depend on it.
 
 Most readers want one of the other packages. The
 [responsibility table](/docs/#the-responsibility-boundary) on the project

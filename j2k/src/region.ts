@@ -36,7 +36,12 @@ import { finishTile, sampleRange } from "./image.js";
 import type { BandPatchFilter, CodeblockTask, ResolutionInfo } from "./packets.js";
 import { parsePackets, parsePacketsFiltered, resolutionLadder } from "./packets.js";
 import type { DecodePlan } from "./parallel.js";
-import { copyScratchRect, decodeCodeblockInto, decodeCodeblockScratch } from "./t1.js";
+import {
+  copyScratchRect,
+  decodeCodeblockInto,
+  decodeCodeblockScratch,
+  releaseScratch,
+} from "./t1.js";
 
 /** Half the 5/3 synthesis filter support, rounded up: the per-side,
  * per-level window margin that keeps every dependency in-window. */
@@ -474,33 +479,37 @@ function decodeTaskIntoPatches(
   patches: readonly Patch[],
   exactSingle: boolean,
 ): void {
-  const stripeStride = decodeCodeblockScratch(
-    codestream,
-    task.byteOffset,
-    task.byteLength,
-    task.width,
-    task.height,
-    task.band,
-    task.numbps,
-    task.passes,
-  );
-  if (stripeStride === 0) return;
-  if (exactSingle) {
-    scatterScratchIntoPatch(stripeStride, task, patches[0]!);
-    return;
-  }
-  const tx1 = task.tileX + task.width - 1;
-  const ty1 = task.tileY + task.height - 1;
-  for (let i = 0; i < patches.length; i++) {
-    const p = patches[i]!;
-    if (
-      task.tileX <= p.x0 + p.w - 1 &&
-      tx1 >= p.x0 &&
-      task.tileY <= p.y0 + p.h - 1 &&
-      ty1 >= p.y0
-    ) {
-      scatterScratchIntoPatch(stripeStride, task, p);
+  try {
+    const stripeStride = decodeCodeblockScratch(
+      codestream,
+      task.byteOffset,
+      task.byteLength,
+      task.width,
+      task.height,
+      task.band,
+      task.numbps,
+      task.passes,
+    );
+    if (stripeStride === 0) return;
+    if (exactSingle) {
+      scatterScratchIntoPatch(stripeStride, task, patches[0]!);
+      return;
     }
+    const tx1 = task.tileX + task.width - 1;
+    const ty1 = task.tileY + task.height - 1;
+    for (let i = 0; i < patches.length; i++) {
+      const p = patches[i]!;
+      if (
+        task.tileX <= p.x0 + p.w - 1 &&
+        tx1 >= p.x0 &&
+        task.tileY <= p.y0 + p.h - 1 &&
+        ty1 >= p.y0
+      ) {
+        scatterScratchIntoPatch(stripeStride, task, p);
+      }
+    }
+  } finally {
+    releaseScratch();
   }
 }
 
@@ -596,18 +605,22 @@ function fillPatchesFromPlan(
   }
   for (const [taskId, list] of targets) {
     const task = tasks[taskId]!;
-    const stripeStride = decodeCodeblockScratch(
-      codestream,
-      task.byteOffset,
-      task.byteLength,
-      task.width,
-      task.height,
-      task.band,
-      task.numbps,
-      task.passes,
-    );
-    if (stripeStride === 0) continue;
-    for (let i = 0; i < list.length; i++) scatterScratchIntoPatch(stripeStride, task, list[i]!);
+    try {
+      const stripeStride = decodeCodeblockScratch(
+        codestream,
+        task.byteOffset,
+        task.byteLength,
+        task.width,
+        task.height,
+        task.band,
+        task.numbps,
+        task.passes,
+      );
+      if (stripeStride === 0) continue;
+      for (let i = 0; i < list.length; i++) scatterScratchIntoPatch(stripeStride, task, list[i]!);
+    } finally {
+      releaseScratch();
+    }
   }
   return targets.size;
 }

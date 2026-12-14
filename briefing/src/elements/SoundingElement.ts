@@ -10,15 +10,30 @@ import {
   type SoundingScene,
 } from "../sounding/scene/index.js";
 import {
+  BRIEFING_STRINGS,
+  briefingEmptyMessage,
+  briefingEmptyRole,
+  soundingStageAriaLabel,
+  triggerHint,
+} from "../strings.js";
+import {
+  compassDirection,
+  convertTemperatureDelta,
   formatAltitude,
   formatSpeed,
   formatTemperature,
   resolveDisplayUnits,
+  temperatureUnitLabel,
   type DisplayUnits,
   type ResolvedDisplayUnits,
 } from "../units.js";
-import { MeteoBriefingElement, parseUnitsFromAttributes } from "./lib/base.js";
-import { compass16, formatElementLocalTime, h } from "./lib/dom.js";
+import {
+  MeteoBriefingElement,
+  parseNumericAttr,
+  parseUnitsFromAttributes,
+  resolveBooleanAttr,
+} from "./lib/base.js";
+import { formatElementLocalTime, h } from "./lib/dom.js";
 import { buildSoundingSvgDom, updateSoundingSelectionDom } from "./lib/svg-dom.js";
 import { BriefingWidthObserver } from "./lib/width-observer.js";
 
@@ -32,6 +47,11 @@ export class SoundingElement extends MeteoBriefingElement {
     "time-zone",
     "width-px",
     "height-px",
+    "floor-m",
+    "top-m",
+    "show-readout",
+    "hide-readout",
+    "include-stylesheet",
     "units",
     "speed-unit",
     "altitude-unit",
@@ -45,6 +65,7 @@ export class SoundingElement extends MeteoBriefingElement {
   #units: DisplayUnits | undefined;
 
   #scene: SoundingScene | null = null;
+  #lastProfile: SiteForecast | null = null;
   #lastUnits: ResolvedDisplayUnits = resolveDisplayUnits(undefined, { pressure: "hPa" });
   #hoverAltM: number | null = null;
   #pinAltM: number | null = null;
@@ -107,6 +128,7 @@ export class SoundingElement extends MeteoBriefingElement {
     this.#svg = null;
     this.#selectionLayer = null;
     this.#renderSig = null;
+    this.#lastProfile = null;
   }
 
   protected override render(): void {
@@ -123,11 +145,20 @@ export class SoundingElement extends MeteoBriefingElement {
     if (!profile || !validAt) {
       this.#widthObserver.disconnect();
       this.#card = null;
+      this.#subtitle = null;
+      this.#readout = null;
+      this.#stage = null;
       this.#svg = null;
+      this.#selectionLayer = null;
       this.#scene = null;
       this.#renderSig = null;
+      this.#lastProfile = null;
       this.replaceChildren(
-        h("div", { class: "meteo-briefing-empty", role: "note" }, "No sounding hour available."),
+        h(
+          "div",
+          { class: "meteo-briefing-empty", role: briefingEmptyRole(ambient) },
+          briefingEmptyMessage(ambient, BRIEFING_STRINGS.emptySounding),
+        ),
       );
       return;
     }
@@ -139,14 +170,20 @@ export class SoundingElement extends MeteoBriefingElement {
         "aria-label": "Sounding cursor readout",
         "aria-live": "polite",
       });
-      this.#stage = h("div", { class: "meteo-briefing-stage" });
+      this.#stage = h("div", {
+        class: "meteo-briefing-stage",
+        tabindex: 0,
+        role: "application",
+        "aria-label": soundingStageAriaLabel(profile.site.name),
+      });
+      this.#stage.addEventListener("keydown", (event) => this.#onKeyDown(event));
       this.#card = h(
         "div",
         { class: "meteo-briefing-sounding meteo-briefing-card" },
         h(
           "div",
           { class: "meteo-briefing-header" },
-          h("span", { class: "meteo-briefing-microlabel" }, "Sounding"),
+          h("span", { class: "meteo-briefing-microlabel" }, BRIEFING_STRINGS.soundingTitle),
           this.#subtitle,
         ),
         this.#readout,
@@ -155,20 +192,31 @@ export class SoundingElement extends MeteoBriefingElement {
       this.replaceChildren(this.#card);
     }
 
-    const fixedW = this.getAttribute("width-px")
-      ? Number(this.getAttribute("width-px"))
-      : undefined;
-    const widthPx =
-      fixedW !== undefined && Number.isFinite(fixedW) && fixedW > 0
-        ? fixedW
-        : this.#widthObserver.observe(this.#stage!);
-    const fixedH = this.getAttribute("height-px")
-      ? Number(this.getAttribute("height-px"))
-      : undefined;
+    this.#stage!.setAttribute("aria-label", soundingStageAriaLabel(profile.site.name));
+
+    const fixedW = parseNumericAttr(this, "width-px");
+    let widthPx: number;
+    if (fixedW !== undefined && fixedW > 0) {
+      this.#widthObserver.disconnect();
+      widthPx = fixedW;
+    } else {
+      widthPx = this.#widthObserver.observe(this.#stage!);
+    }
+
+    const fixedH = parseNumericAttr(this, "height-px");
     const heightPx =
-      fixedH !== undefined && Number.isFinite(fixedH) && fixedH > 0
+      fixedH !== undefined && fixedH > 0
         ? fixedH
-        : Math.round(Math.min(560, Math.max(380, widthPx * 1.15)));
+        : Math.round(Math.min(400, Math.max(300, widthPx * 0.78)));
+
+    const floorM = parseNumericAttr(this, "floor-m");
+    const topM = parseNumericAttr(this, "top-m");
+    const showReadout = resolveBooleanAttr(this, "show-readout", true, "hide-readout");
+    const includeStylesheet = resolveBooleanAttr(this, "include-stylesheet", true);
+
+    if (this.#readout) {
+      this.#readout.style.display = showReadout ? "" : "none";
+    }
 
     const launch = this.#launch !== undefined ? this.#launch : (ambient?.launch ?? null);
     const attrUnits = parseUnitsFromAttributes(this);
@@ -193,17 +241,24 @@ export class SoundingElement extends MeteoBriefingElement {
       validAt,
       widthPx,
       heightPx,
+      floorM ?? null,
+      topM ?? null,
       launch?.elevationM ?? null,
       overlays,
       units,
       timeZone,
+      includeStylesheet,
     ]);
-    if (sig !== this.#renderSig || this.#svg === null) {
+    if (sig !== this.#renderSig || this.#lastProfile !== profile || this.#svg === null) {
+      this.#lastProfile = profile;
+      this.#renderSig = sig;
       const scene = buildSoundingScene(profile, {
         validAt,
         launch,
         widthPx,
         heightPx,
+        floorM,
+        topM,
         overlays,
         units,
         timeZone,
@@ -211,18 +266,20 @@ export class SoundingElement extends MeteoBriefingElement {
       if (!scene) {
         this.#scene = null;
         this.#svg = null;
+        this.#selectionLayer = null;
+        this.#subtitle!.textContent = "";
+        this.#readout!.replaceChildren();
         this.#stage!.replaceChildren(
           h("div", { class: "meteo-briefing-empty", role: "note" }, "Hour not in profile."),
         );
         return;
       }
       this.#scene = scene;
-      this.#renderSig = sig;
       this.#subtitle!.textContent =
         formatElementLocalTime(scene.validAt, timeZone) +
         (scene.triggerTemperature ? ` · ${scene.triggerTemperature.label}` : "");
 
-      const built = buildSoundingSvgDom(scene, this.#idPrefix);
+      const built = buildSoundingSvgDom(scene, this.#idPrefix, { includeStylesheet });
       this.#svg = built.svg;
       this.#selectionLayer = built.selectionLayer;
       this.#svg.addEventListener("pointermove", (event) => this.#onPointerMove(event));
@@ -235,6 +292,20 @@ export class SoundingElement extends MeteoBriefingElement {
     }
 
     this.#updateSelection();
+  }
+
+  #levelAltitudes(): number[] {
+    if (!this.#scene) return [];
+    const seen = new Set<number>();
+    const alts: number[] = [];
+    for (const node of this.#scene.sampling.temperatureC) {
+      if (!seen.has(node.altitudeM)) {
+        seen.add(node.altitudeM);
+        alts.push(node.altitudeM);
+      }
+    }
+    alts.sort((a, b) => a - b);
+    return alts;
   }
 
   #onPointerMove(event: PointerEvent): void {
@@ -278,6 +349,40 @@ export class SoundingElement extends MeteoBriefingElement {
     this.#updateSelection();
   }
 
+  #onKeyDown(event: KeyboardEvent): void {
+    if (!this.#scene) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.#pinAltM = null;
+      this.#hoverAltM = null;
+      this.#updateSelection();
+      return;
+    }
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const alts = this.#levelAltitudes();
+    if (alts.length === 0) return;
+    event.preventDefault();
+    const delta = event.key === "ArrowUp" ? 1 : -1;
+    const current = this.#pinAltM ?? this.#hoverAltM;
+    this.#hoverAltM = null;
+    if (current === null) {
+      this.#pinAltM = delta > 0 ? alts[0] : alts[alts.length - 1];
+    } else {
+      let closest = 0;
+      let bestDiff = Math.abs(alts[0] - current);
+      for (let i = 1; i < alts.length; i += 1) {
+        const diff = Math.abs(alts[i] - current);
+        if (diff < bestDiff) {
+          closest = i;
+          bestDiff = diff;
+        }
+      }
+      const nextIdx = Math.min(alts.length - 1, Math.max(0, closest + delta));
+      this.#pinAltM = alts[nextIdx];
+    }
+    this.#updateSelection();
+  }
+
   #updateSelection(): void {
     if (!this.#scene || !this.#selectionLayer || !this.#readout) return;
     const activeAlt = this.#hoverAltM ?? this.#pinAltM;
@@ -293,14 +398,18 @@ export class SoundingElement extends MeteoBriefingElement {
           "span",
           null,
           this.#scene.triggerTemperature
-            ? `Trigger ${this.#scene.triggerTemperature.label} — hover column to inspect.`
-            : "Hover column to inspect temperature, buoyancy, and winds.",
+            ? triggerHint(this.#scene.triggerTemperature.label)
+            : BRIEFING_STRINGS.soundingHint,
         ),
       );
       return;
     }
 
-    const nodes: Node[] = [
+    const nodes: Node[] = [];
+    if (this.#pinAltM !== null && this.#hoverAltM === null) {
+      nodes.push(h("span", { class: "meteo-briefing-readout-pin" }, BRIEFING_STRINGS.pinned));
+    }
+    nodes.push(
       h(
         "span",
         { class: "meteo-briefing-readout-item" },
@@ -311,7 +420,7 @@ export class SoundingElement extends MeteoBriefingElement {
           formatAltitude(reading.altitudeM, this.#lastUnits.altitude),
         ),
       ),
-    ];
+    );
     if (reading.temperatureC !== null) {
       nodes.push(
         h(
@@ -326,7 +435,22 @@ export class SoundingElement extends MeteoBriefingElement {
         ),
       );
     }
+    if (reading.dewPointC !== null) {
+      nodes.push(
+        h(
+          "span",
+          { class: "meteo-briefing-readout-item" },
+          h("span", { class: "meteo-briefing-readout-label" }, "Td"),
+          h(
+            "span",
+            { class: "meteo-briefing-readout-value" },
+            formatTemperature(reading.dewPointC, this.#lastUnits.temperature),
+          ),
+        ),
+      );
+    }
     if (reading.buoyancyC !== null) {
+      const delta = convertTemperatureDelta(reading.buoyancyC, this.#lastUnits.temperature);
       nodes.push(
         h(
           "span",
@@ -335,7 +459,7 @@ export class SoundingElement extends MeteoBriefingElement {
           h(
             "span",
             { class: "meteo-briefing-readout-value" },
-            `${reading.buoyancyC >= 0 ? "+" : ""}${reading.buoyancyC.toFixed(1)}°`,
+            `${delta >= 0 ? "+" : ""}${delta.toFixed(1)}${temperatureUnitLabel(this.#lastUnits.temperature)}`,
           ),
         ),
       );
@@ -349,7 +473,7 @@ export class SoundingElement extends MeteoBriefingElement {
           h(
             "span",
             { class: "meteo-briefing-readout-value" },
-            `${compass16(reading.windDirectionDeg)} ${formatSpeed(reading.windSpeedMps, this.#lastUnits.speed)}`,
+            `${compassDirection(reading.windDirectionDeg)} ${formatSpeed(reading.windSpeedMps, this.#lastUnits.speed)}`,
           ),
         ),
       );

@@ -101,9 +101,9 @@ function drawing(
   width: number,
   height: number,
   hourStep: number,
-  liftAnchor: "start" | "middle",
+  variant: "wide" | "narrow",
 ) {
-  const pad = { top: 28, right: 20, bottom: 34, left: 20 };
+  const pad = { top: variant === "narrow" ? 44 : 28, right: 20, bottom: 34, left: 20 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const x = (i: number) => pad.left + (plotW * i) / (hours.length - 1);
@@ -127,7 +127,14 @@ function drawing(
 
   const launchY = round(y(launch.elevationM));
   const liftRuns = runs((i) => num(hours[i].derived.usableLiftTopM));
+  const cloudPeakX = round(x(cloudPeakIndex));
+  const cloudPeakY = round(y(num(hours[cloudPeakIndex].derived.cloudBaseM) ?? ceilingM));
+  const boundaryPeakX = round(x(boundaryPeakIndex));
+  const boundaryPeakY = round(y(num(hours[boundaryPeakIndex].derived.boundaryLayerTopM) ?? floorM));
+  const peak = typeof peakM === "number" ? { x: round(x(peakIndex)), y: round(y(peakM)) } : null;
+
   return {
+    variant,
     width,
     height,
     ticks: hours.map((_, i) => ({ x: round(x(i)), label: i % hourStep === 0 ? hourLabel(i) : "" })),
@@ -147,23 +154,27 @@ function drawing(
         (run) =>
           `${monotonePath(run)} L${round(run[run.length - 1][0])} ${launchY} L${round(run[0][0])} ${launchY} Z`,
       ),
-    cloudLabel: {
-      x: round(x(cloudPeakIndex)),
-      y: round(y(num(hours[cloudPeakIndex].derived.cloudBaseM) ?? ceilingM)) - 12,
-    },
+    cloudLabel:
+      variant === "narrow"
+        ? { x: cloudPeakX + 12, y: cloudPeakY + 4, anchor: "start" as const }
+        : { x: cloudPeakX, y: cloudPeakY - 12, anchor: "middle" as const },
     boundaryLabel: {
-      x: round(x(boundaryPeakIndex)),
-      y: round(y(num(hours[boundaryPeakIndex].derived.boundaryLayerTopM) ?? floorM)) + 26,
+      x: boundaryPeakX,
+      y: boundaryPeakY + (variant === "narrow" ? 42 : 26),
     },
-    peak:
-      typeof peakM === "number" ? { x: round(x(peakIndex)), y: round(y(peakM)) } : null,
-    liftAnchor,
+    peak,
+    peakLabel:
+      peak === null
+        ? null
+        : variant === "narrow"
+          ? { x: round(width / 2), y: 20, anchor: "middle" as const, leader: true }
+          : { x: peak.x + 12, y: peak.y - 12, anchor: "start" as const, leader: false },
   };
 }
 
 const drawings = [
-  { variant: "wide", ...drawing(1120, 300, 1, "start") },
-  { variant: "narrow", ...drawing(380, 320, 3, "middle") },
+  drawing(1120, 300, 1, "wide"),
+  drawing(380, 336, 3, "narrow"),
 ];
 
 const description =
@@ -211,20 +222,29 @@ const description =
         {d.lift.map((path) => (
           <path class="day-arc__lift" d={path} />
         ))}
-        <text class="day-arc__label" x={d.cloudLabel.x} y={d.cloudLabel.y} text-anchor="middle">
+        <text class="day-arc__label" x={d.cloudLabel.x} y={d.cloudLabel.y} text-anchor={d.cloudLabel.anchor}>
           Cloud base
         </text>
         <text class="day-arc__label day-arc__label--inside" x={d.boundaryLabel.x} y={d.boundaryLabel.y} text-anchor="middle">
           Boundary layer
         </text>
-        {d.peak && typeof peakM === "number" && (
+        {d.peak && d.peakLabel && typeof peakM === "number" && (
           <>
+            {d.peakLabel.leader && (
+              <line
+                class="day-arc__leader"
+                x1={d.peak.x}
+                y1={d.peakLabel.y + 6}
+                x2={d.peak.x}
+                y2={d.peak.y - 7}
+              />
+            )}
             <circle class="day-arc__peak" cx={d.peak.x} cy={d.peak.y} r="5" />
             <text
               class="day-arc__label day-arc__label--lift"
-              x={d.liftAnchor === "start" ? d.peak.x + 12 : d.peak.x}
-              y={d.liftAnchor === "start" ? d.peak.y - 12 : d.peak.y - 16}
-              text-anchor={d.liftAnchor}
+              x={d.peakLabel.x}
+              y={d.peakLabel.y}
+              text-anchor={d.peakLabel.anchor}
             >
               Usable lift {metres(peakM)} at {hourLabel(peakIndex)}
             </text>
@@ -315,6 +335,21 @@ const description =
     fill: var(--page);
     stroke: var(--accent);
     stroke-width: 2.5;
+  }
+
+  .day-arc__leader {
+    stroke: var(--accent);
+    stroke-width: 1.25;
+    stroke-dasharray: 2 3;
+    opacity: 0.7;
+  }
+
+  .day-arc__svg--narrow .day-arc__label {
+    font-size: 12.5px;
+  }
+
+  .day-arc__svg--narrow .day-arc__label--lift {
+    font-size: 13.5px;
   }
 
   .day-arc__label {

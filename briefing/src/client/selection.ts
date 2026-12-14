@@ -176,12 +176,22 @@ export function pointerMove(
   };
 }
 
-/** Clears hover while retaining any active pin. */
-export function pointerLeave(state: MeteogramSelectionState): MeteogramSelectionState {
+/** Clears hover while retaining any active pin (and restoring pinned/null `validAt`). */
+export function pointerLeave(
+  state: MeteogramSelectionState,
+  scene?: Pick<SelectionSceneGeometry, "hourValidAts">,
+): MeteogramSelectionState {
   if (state.hover === null) return state;
+  const nextValidAt =
+    state.pin === null
+      ? null
+      : scene
+        ? (scene.hourValidAts[state.pin.hourIndex] ?? state.validAt)
+        : state.validAt;
   return {
-    ...state,
     hover: null,
+    pin: state.pin,
+    validAt: nextValidAt,
   };
 }
 

@@ -131,7 +131,7 @@ export const defaultStrings: StationStrings = {
   minLabel: "Min",
   noHistory: "No history available",
   noSamples: "No live samples",
-  notMeasured: "Not measured here",
+  notMeasured: "Not measured",
   notReporting: "Not reporting",
   peakLabel: "Peak",
   tempRangeLabel: "Temp",
@@ -193,7 +193,7 @@ export const defaultStrings: StationStrings = {
   },
   speedUnits: {
     kmh: speedUnitLabel("kmh"),
-    knots: speedUnitLabel("knots"),
+    kt: speedUnitLabel("kt"),
     mph: speedUnitLabel("mph"),
     mps: speedUnitLabel("mps"),
   },
@@ -338,13 +338,20 @@ export type FormatTime = (date: Date) => string;
 /* An undefined locale means "this runtime's default", which can differ between
  * an SSR pass and hydration; pin an explicit locale when markup must match. */
 const timeFormats = new Map<string, Intl.DateTimeFormat>();
+const timeFormatsWithSeconds = new Map<string, Intl.DateTimeFormat>();
+const secondsTwins = new WeakMap<FormatTime, FormatTime>();
 
-function timeFormat(locale: string | undefined): Intl.DateTimeFormat {
+function timeFormat(locale: string | undefined, seconds = false): Intl.DateTimeFormat {
   const key = locale ?? "";
-  let format = timeFormats.get(key);
+  const cache = seconds ? timeFormatsWithSeconds : timeFormats;
+  let format = cache.get(key);
   if (format == null) {
-    format = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
-    timeFormats.set(key, format);
+    format = new Intl.DateTimeFormat(locale, {
+      hour: "numeric",
+      minute: "2-digit",
+      ...(seconds ? { second: "2-digit" } : {}),
+    });
+    cache.set(key, format);
   }
   return format;
 }
@@ -353,13 +360,32 @@ export function defaultFormatTime(date: Date): string {
   return timeFormat(undefined).format(date);
 }
 
+const defaultFormatTimeWithSeconds: FormatTime = (date) => timeFormat(undefined, true).format(date);
+secondsTwins.set(defaultFormatTime, defaultFormatTimeWithSeconds);
+
 const localeFormatTimes = new Map<string, FormatTime>();
 
 export function localeFormatTime(locale: string): FormatTime {
   let format = localeFormatTimes.get(locale);
   if (format == null) {
     format = (date) => timeFormat(locale).format(date);
+    secondsTwins.set(format, (date) => timeFormat(locale, true).format(date));
     localeFormatTimes.set(locale, format);
   }
   return format;
+}
+
+/** Upgrades a minute-resolution time formatter to include seconds for sub-10-minute spans.
+ * Custom formatters that already distinguish seconds are returned unchanged. */
+export function withSecondsFormatTime(formatTime: FormatTime): FormatTime {
+  const twin = secondsTwins.get(formatTime);
+  if (twin != null) return twin;
+  const sampleA = formatTime(new Date(0));
+  const sampleB = formatTime(new Date(30_000));
+  if (sampleA !== sampleB) return formatTime;
+  return (date) => {
+    const base = formatTime(date);
+    const sec = String(date.getSeconds()).padStart(2, "0");
+    return /:\d{2}/.test(base) ? base.replace(/(:\d{2})/, `$1:${sec}`) : `${base}:${sec}`;
+  };
 }

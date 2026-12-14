@@ -44,10 +44,11 @@ import SectionHeader from "./SectionHeader.astro";
 
         <!-- forecast lane -->
         <rect x="20" y="44" width="188" height="96" class="hp-card"/>
-        <text x="34" y="68" class="hp-name">ECCC · NOAA</text>
-        <text x="34" y="86" class="hp-note">HRDPS · RDPS · GDPS</text>
-        <text x="34" y="100" class="hp-note">HRRR · RRFS · GFS</text>
-        <text x="34" y="122" class="hp-sub hp-mono">provider model fields</text>
+        <text x="34" y="65" class="hp-name">ECCC · NOAA</text>
+        <text x="34" y="82" class="hp-note">HRDPS · RDPS · GDPS</text>
+        <text x="34" y="96" class="hp-note">REPS · GEPS</text>
+        <text x="34" y="110" class="hp-note">HRRR · RRFS · GFS</text>
+        <text x="34" y="128" class="hp-sub hp-mono">provider model fields</text>
 
         <path d="M208 92 H236" class="hp-flow" marker-end="url(#hp-head)"/>
 
@@ -66,7 +67,7 @@ import SectionHeader from "./SectionHeader.astro";
         <text x="524" y="106" class="hp-note">public JSON at stable paths</text>
         <text x="524" y="122" class="hp-note">versioned schema · append-only history</text>
 
-        <path d="M736 92 H770 V148" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M736 92 H850 V116" class="hp-flow" marker-end="url(#hp-head)"/>
 
         <!-- station lane -->
         <rect x="20" y="214" width="188" height="96" class="hp-card"/>
@@ -93,7 +94,7 @@ import SectionHeader from "./SectionHeader.astro";
         <text x="524" y="278" class="hp-note hp-mono">GET /api/wind/feed</text>
         <text x="524" y="292" class="hp-note">the whole fleet, one document</text>
 
-        <path d="M736 262 H770 V206" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M736 262 H850 V238" class="hp-flow" marker-end="url(#hp-head)"/>
 
         <!-- the page both lanes land on -->
         <rect x="740" y="118" width="220" height="118" class="hp-card hp-card-page"/>
@@ -121,7 +122,7 @@ import SectionHeader from "./SectionHeader.astro";
   /* The platform path sits on the bare page ground between the hero and the briefing band;
      a notch tighter than the instrument sections — the diagram is one card. */
   .home-path {
-    padding-block: clamp(4rem, 7vw, 6.5rem);
+    padding-block: clamp(2.25rem, 4vw, 3.5rem);
   }
 
   .home-path__scroll {

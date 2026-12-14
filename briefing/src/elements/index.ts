@@ -3,6 +3,7 @@ import { CompareBoardElement } from "./CompareBoardElement.js";
 import { ForecastDeckElement } from "./ForecastDeckElement.js";
 import { HodographElement } from "./HodographElement.js";
 import { MeteogramElement } from "./MeteogramElement.js";
+import { MeteogramKeyElement } from "./MeteogramKeyElement.js";
 import { SiteOverviewElement } from "./SiteOverviewElement.js";
 import { SoundingElement } from "./SoundingElement.js";
 
@@ -11,6 +12,7 @@ export { CompareBoardElement } from "./CompareBoardElement.js";
 export { ForecastDeckElement } from "./ForecastDeckElement.js";
 export { HodographElement } from "./HodographElement.js";
 export { MeteogramElement } from "./MeteogramElement.js";
+export { MeteogramKeyElement } from "./MeteogramKeyElement.js";
 export { SiteOverviewElement } from "./SiteOverviewElement.js";
 export { SoundingElement } from "./SoundingElement.js";
 export type { AmbientBriefingContext } from "./lib/context.js";
@@ -20,6 +22,7 @@ export type { AmbientBriefingContext } from "./lib/context.js";
 export const meteoBriefingElementTags = {
   "meteo-briefing": BriefingElement,
   "meteo-meteogram": MeteogramElement,
+  "meteo-meteogram-key": MeteogramKeyElement,
   "meteo-sounding": SoundingElement,
   "meteo-hodograph": HodographElement,
   "meteo-compare-board": CompareBoardElement,

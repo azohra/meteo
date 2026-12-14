@@ -23,55 +23,55 @@ import Figure from "../figure/Figure.astro";
         </marker>
       </defs>
 
-      <text x="34" y="30" class="column-label">Model input</text>
-      <text x="345" y="30" class="column-label">Intermediate</text>
-      <text x="680" y="30" class="column-label">Profile or scene field</text>
+      <text x="20" y="30" class="column-label">Model input</text>
+      <text x="342" y="30" class="column-label">Intermediate</text>
+      <text x="658" y="30" class="column-label">Profile or scene field</text>
 
       <g class="dependencies" aria-hidden="true">
-        <path d="M205 72 C282 72 298 91 370 91" />
-        <path d="M205 72 C278 72 302 213 370 213" />
-        <path d="M205 144 C282 144 306 213 370 213" />
-        <path d="M205 144 C284 144 304 329 370 329" />
-        <path d="M205 216 C282 216 303 329 370 329" />
-        <path d="M205 288 C282 288 300 91 370 91" />
-        <path d="M205 360 C286 360 304 91 370 91" />
+        <path d="M258 72 C304 72 316 91 362 91" />
+        <path d="M258 72 C300 72 320 213 362 213" />
+        <path d="M258 144 C304 144 322 213 362 213" />
+        <path d="M258 144 C306 144 320 329 362 329" />
+        <path d="M258 216 C304 216 320 329 362 329" />
+        <path d="M258 288 C304 288 318 91 362 91" />
+        <path d="M258 360 C308 360 320 91 362 91" />
 
-        <path d="M520 91 C590 91 606 68 675 68" />
-        <path d="M520 91 C590 91 606 132 675 132" />
-        <path d="M520 213 C590 213 606 199 675 199" />
-        <path d="M520 91 C585 91 610 266 675 266" />
-        <path d="M520 213 C590 213 607 266 675 266" />
-        <path d="M520 329 C590 329 607 333 675 333" />
-        <path d="M520 91 C580 91 615 326 675 326" />
-        <path d="M675 259 C648 259 648 326 675 326" class="downstream" marker-end="url(#derive-arrow)" />
-        <path d="M520 91 C548 91 542 407 570 407" class="downstream" />
-        <path d="M675 192 C610 192 603 407 610 407" class="downstream" />
-        <path d="M675 259 C630 259 630 407 635 407" class="downstream" />
-        <path d="M675 326 C655 326 655 407 660 407" class="downstream" />
-        <path d="M570 407 H757" class="downstream" marker-end="url(#derive-arrow)" />
+        <path d="M512 91 C578 91 594 68 658 68" />
+        <path d="M512 91 C578 91 594 132 658 132" />
+        <path d="M512 213 C578 213 594 199 658 199" />
+        <path d="M512 91 C573 91 598 266 658 266" />
+        <path d="M512 213 C578 213 595 266 658 266" />
+        <path d="M512 329 C578 329 595 333 658 333" />
+        <path d="M512 91 C568 91 603 326 658 326" />
+        <path d="M658 259 C631 259 631 326 658 326" class="downstream" marker-end="url(#derive-arrow)" />
+        <path d="M512 91 C540 91 534 407 562 407" class="downstream" />
+        <path d="M658 192 C595 192 590 407 598 407" class="downstream" />
+        <path d="M658 259 C615 259 615 407 622 407" class="downstream" />
+        <path d="M658 326 C638 326 638 407 645 407" class="downstream" />
+        <path d="M562 407 H700" class="downstream" marker-end="url(#derive-arrow)" />
       </g>
 
       <g class="inputs">
-        <g transform="translate(34 58)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Model terrain</text><text x="25" y="22" class="detail">filter + elevation datum</text></g>
-        <g transform="translate(34 130)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Surface temperature</text><text x="25" y="22" class="detail">+ dew-point depression</text></g>
-        <g transform="translate(34 202)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Surface heat fluxes</text><text x="25" y="22" class="detail">sensible + latent</text></g>
-        <g transform="translate(34 274)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Level height + temperature</text><text x="25" y="22" class="detail">pressure-level profile</text></g>
-        <g transform="translate(34 346)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Level moisture</text><text x="25" y="22" class="detail">dew-point depression</text></g>
+        <g transform="translate(20 58)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Model terrain</text><text x="25" y="22" class="detail">filter + elevation datum</text></g>
+        <g transform="translate(20 130)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Surface temperature</text><text x="25" y="22" class="detail">+ dew-point depression</text></g>
+        <g transform="translate(20 202)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Surface heat fluxes</text><text x="25" y="22" class="detail">sensible + latent</text></g>
+        <g transform="translate(20 274)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Level height + temperature</text><text x="25" y="22" class="detail">pressure-level profile</text></g>
+        <g transform="translate(20 346)"><circle cx="8" cy="8" r="7" /><text x="25" y="4">Level moisture</text><text x="25" y="22" class="detail">dew-point depression</text></g>
       </g>
 
       <g class="intermediates">
-        <g transform="translate(370 75)"><circle cx="9" cy="9" r="9" /><text x="28" y="5">Retained column</text><text x="28" y="24" class="detail">finite levels ≥ terrain + 20 m</text></g>
-        <g transform="translate(370 197)"><circle cx="9" cy="9" r="9" /><text x="28" y="5">Surface parcel</text><text x="28" y="24" class="detail">dry-adiabatic ascent</text></g>
-        <g transform="translate(370 313)"><circle cx="9" cy="9" r="9" /><text x="28" y="5">Virtual heat flux</text><text x="28" y="24" class="detail">sensible + latent buoyancy</text></g>
+        <g transform="translate(362 75)"><circle cx="9" cy="9" r="9" /><text x="28" y="5">Retained column</text><text x="28" y="24" class="detail">finite levels ≥ terrain + 20 m</text></g>
+        <g transform="translate(362 197)"><circle cx="9" cy="9" r="9" /><text x="28" y="5">Surface parcel</text><text x="28" y="24" class="detail">dry-adiabatic ascent</text></g>
+        <g transform="translate(362 313)"><circle cx="9" cy="9" r="9" /><text x="28" y="5">Virtual heat flux</text><text x="28" y="24" class="detail">sensible + latent buoyancy</text></g>
       </g>
 
       <g class="outputs">
-        <g transform="translate(675 52)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Stability field</text><text x="29" y="24" class="detail">adjacent-level lapse rate</text></g>
-        <g transform="translate(675 116)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Cloud shading</text><text x="29" y="24" class="detail">cloud fraction or moisture</text></g>
-        <g transform="translate(675 183)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Cloud base</text><text x="29" y="24" class="detail">Bolton LCL · saturated-layer floor</text></g>
-        <g transform="translate(675 250)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Boundary-layer top</text><text x="29" y="24" class="detail">parcel/environment crossing</text></g>
-        <g transform="translate(675 317)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Thermal velocity, w*</text><text x="29" y="24" class="detail">virtual heat flux × layer depth</text></g>
-        <g transform="translate(766 398)" class="usable"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Usable-lift top</text><text x="29" y="24" class="detail">core ≥ 1 m/s; cloud cap</text></g>
+        <g transform="translate(658 52)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Stability field</text><text x="29" y="24" class="detail">adjacent-level lapse rate</text></g>
+        <g transform="translate(658 116)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Cloud shading</text><text x="29" y="24" class="detail">cloud fraction or moisture</text></g>
+        <g transform="translate(658 183)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Cloud base</text><text x="29" y="24" class="detail">Bolton LCL · saturated-layer floor</text></g>
+        <g transform="translate(658 250)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Boundary-layer top</text><text x="29" y="24" class="detail">parcel/environment crossing</text></g>
+        <g transform="translate(658 317)"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Thermal velocity, w*</text><text x="29" y="24" class="detail">virtual heat flux × layer depth</text></g>
+        <g transform="translate(710 398)" class="usable"><circle cx="9" cy="9" r="9" /><text x="29" y="5">Usable-lift top</text><text x="29" y="24" class="detail">core ≥ 1 m/s; cloud cap</text></g>
       </g>
     </svg>
   </div>

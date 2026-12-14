@@ -44,41 +44,44 @@ overlays appear depends on what the model declares in `models.json`; see
 
 All strips share the time axis while using separate numeric scales. Every model
 includes the first four; optional strips appear when the model publishes those
-fields or when external smoke or satellite observations are passed in.
+fields or when external smoke or satellite observations are passed in. Units
+shown below are defaults; renderers accept configurable `DisplayUnits` for
+speed, altitude, temperature, and pressure.
 
 | Strip | Quantity | Reading limit |
 | --- | --- | --- |
-| **Pressure · kPa** | Mean sea-level pressure at the grid cell. | Shows local tendency only; wind responds to horizontal pressure gradients across space. |
+| **Pressure · kPa** | Mean sea-level pressure at the grid cell (kPa by default; configurable to hPa). | Shows local tendency only; wind responds to horizontal pressure gradients across space. |
 | **Precip · mm/h** | Liquid-equivalent precipitation rate (`instantRate` diagnostic or `windowMeanRate` step average per `semantics.precipitation`). | Does not distinguish rain, snow, or freezing precipitation. |
 | **Cloud · %** | Total column cloud fraction. | Gives no altitude; read body shading and cloud base for vertical placement. |
-| **w\* · m/s** | Deardorff convective velocity scale derived from surface heat flux and boundary-layer depth. | Measures thermal energy scale rather than expected glider climb rate. |
-| **CAPE · J/kg** | Surface-based CAPE at the grid cell. | Indicates convective energy rather than guaranteed storms; dimmed cells mark a CIN cap of −50 J/kg or stronger. |
-| **Layers · %** | Low, middle, and high cloud fractions (NOAA models). | Terrain-following sigma layers rather than fixed altitudes. |
+| **w\* · m/s** | Deardorff convective velocity scale derived from surface heat flux and boundary-layer depth (m/s by default; kt when speed unit is `"kt"`). | Measures thermal energy scale, not expected glider climb rate. |
+| **CAPE · J/kg** | Surface-based CAPE at the grid cell. | Indicates convective energy, not guaranteed storms; dimmed cells mark a CIN cap of -50 J/kg or stronger. |
+| **Layers · %** | Low, middle, and high cloud fractions (NOAA models). | Terrain-following sigma layers, not fixed altitudes. |
 | **Smoke · µg/m³** | Near-surface wildfire smoke, tinted by model optical depth when published. Joined RAQDPS smoke displays its model and run without haze tint because its column is quarantined. | Surface air can stay clean beneath an elevated plume (low line, deep tint) or hazy under a shallow plume; see [Smoke and thermals](/logbook/smoke-and-thermals/). |
 | **Sun · W/m²** | Satellite-measured surface sunlight (GOES-18), shaded where irradiance falls below clear-sky expectations. | Direct measurement below the provenance divider; cannot separate smoke from cloud alone. |
-| **AOT · 550 nm** | Satellite-measured aerosol optical thickness (GOES-18), sharing the smoke strip's haze scale for direct comparison. | Daytime measurement below the divider; missing hours mean no accepted retrieval rather than clear air. |
+| **AOT · 550 nm** | Satellite-measured aerosol optical thickness (GOES-18), sharing the smoke strip's haze scale for direct comparison. | Daytime measurement below the divider; missing hours mean no accepted retrieval, not clear air. |
 
 Strips below the dashed provenance divider (*other sources · outside this
 model's physics*) come from another model or satellite feed and label their own
 run or observation instant inline.
 
-In the main panel, the left axis shows metres MSL and the right axis shows feet
-MSL, placing launch height, winds, isotherms, cloud shading, and derived
-heights on one vertical coordinate. The shaded background interpolates
-environmental lapse rate between published pressure levels.
+In the main panel, the left axis shows metres MSL (or feet when `units.altitude`
+is `"ft"`) and the right axis shows the companion unit, placing launch height,
+winds, isotherms, cloud shading, and derived heights on one vertical
+coordinate. The shaded background interpolates environmental lapse rate between
+published pressure levels.
 
 The launch marker is supplied at render time (usually the measured `elevation`
-pick from [`site-context.json`](/docs/briefing/site-context-document/)) rather
-than baked into the profile. Surface fields refer to the model's smoothed
+pick from [`site-context.json`](/docs/briefing/site-context-document/)); it is
+not baked into the profile. Surface fields refer to the model's smoothed
 terrain (`site.modelElevationM`); see
 [The mountain the model sees](/docs/forecast/the-mountain-the-model-sees/) for
 reading across terrain gaps.
 
 The CAPE strip classes hours as **calm** (< 300 J/kg), **watch** (>= 300 J/kg),
 **risk** (>= 800 J/kg), and **severe** (>= 1,500 J/kg) — renderer display
-classes rather than operational flight advice. A dimmed cell indicates CIN at
-or below −50 J/kg suppressing convection. An empty cell means CAPE was not
-published for that hour, which differs from zero.
+classes, not operational flight advice. A dimmed cell indicates CIN at or below
+-50 J/kg suppressing convection. An empty cell means CAPE was not published for
+that hour, which differs from zero.
 
 ## Pressure tendency
 
@@ -103,12 +106,12 @@ mark inversions where temperature rises with height and caps mixing.
 
 An unsaturated rising parcel cools at about 3 °C per 1,000 ft:
 
-- **≤ −2.5 °C / 1,000 ft (red/orange)**: least resistance to dry convection.
-- **−2.5 to −1.5 °C / 1,000 ft**: dry parcels lose buoyancy faster, while
+- **≤ -2.5 °C / 1,000 ft (red/orange)**: least resistance to dry convection.
+- **-2.5 to -1.5 °C / 1,000 ft**: dry parcels lose buoyancy faster, while
   saturated parcels can keep climbing because condensation slows cooling. Fixed
-  conditional bands are a visual aid rather than an exact parcel calculation.
-- **−1.5 to −1.2 °C / 1,000 ft**: near moist-adiabatic, condition-dependent.
-- **−1.2 to 0 °C / 1,000 ft**: stable.
+  conditional bands are a visual aid, not an exact parcel calculation.
+- **-1.5 to -1.2 °C / 1,000 ft**: near moist-adiabatic, condition-dependent.
+- **-1.2 to 0 °C / 1,000 ft**: stable.
 - **> 0 °C / 1,000 ft (grey)**: inversion.
 
 Read vertical structure before colour names. A deep unstable column paired with
@@ -158,17 +161,17 @@ temperature and wet-bulb profile to diagnose refreezing.
   when it pins the solid blue line, moisture limits the climb.
 - **Model boundary-layer top (tighter dash)**: model-published PBL depth placed
   on the MSL axis (`site.modelElevationM + surface.pblHeightM`). Differences
-  from the parcel line reflect different boundary-layer physics rather than an
-  error.
+  from the parcel line reflect different boundary-layer physics, not an error.
 
-Read exact peaks from the figure readout panel rather than line vertices:
-default 1-2-1 display smoothing rounds sharp one-hour spikes while keeping
-published numbers exact. Usable-lift top can legitimately rise above the parcel
-boundary-layer top depending on updraft scaling and sink threshold; see
+Read exact peaks from the readout panel instead of line vertices: default 1-2-1
+display smoothing rounds sharp one-hour spikes while keeping published numbers
+exact. Usable-lift top can legitimately rise above the parcel boundary-layer
+top depending on updraft scaling and sink threshold; see
 [Why usable lift can sit above the boundary layer](/logbook/usable-lift-and-boundary-layer/).
-Thin isotherms mark fixed temperatures, with 0 °C emphasized. On ensemble
-models, each line adds a p25–p75 band showing member spread rather than a
-confidence interval ([Ensemble values](/docs/briefing/ensemble-values/)).
+Thin isotherms mark fixed temperatures (°C by default, or °F when configured),
+with 0 °C (32 °F) emphasized. On ensemble models, each line adds a p25-p75 band
+showing member spread, not a confidence interval
+([Ensemble values](/docs/briefing/ensemble-values/)).
 
 <HeightLinesFigure />
 
@@ -176,9 +179,10 @@ confidence interval ([Ensemble values](/docs/briefing/ensemble-values/)).
 
 A barb shaft points **into** the direction the wind blows **from**. A half
 feather represents 5 units, a full feather 10, a pennant 50, and a circle
-marks calm. Unlike aviation charts in knots, canadarasp and meteo plot km/h —
-always check the printed unit. Models publishing gusts add a `"G"` label above
-the surface barb in the same unit, with hour-maximum vs instantaneous semantics
+marks calm. Unlike aviation charts in knots, canadarasp and meteo plot km/h by
+default (configurable via `DisplayUnits` to `kt`, `mph`, or `mps`) — always
+check the printed unit. Models publishing gusts add a `"G"` label above the
+surface barb in the same unit, with hour-maximum vs instantaneous semantics
 declared in [Model capabilities](/docs/forecast/model-capabilities/).
 
 Scan vertically from launch through the usable-lift band and just above its

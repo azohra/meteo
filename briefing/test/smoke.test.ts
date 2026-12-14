@@ -24,10 +24,12 @@ describe("smokeTransmittance", () => {
     expect(smokeTransmittance(1, 0.5)).toBeLessThan(smokeTransmittance(1, 0.95));
   });
 
-  it("caps the path near the horizon and is 1 with the sun down", () => {
+  it("caps the path near the horizon and is 1 with the sun down or non-finite inputs", () => {
     expect(smokeTransmittance(1, 0.01)).toBeCloseTo(Math.exp(-0.13 / 0.15), 10);
     expect(smokeTransmittance(1, 0)).toBe(1);
     expect(smokeTransmittance(1, -0.4)).toBe(1);
+    expect(smokeTransmittance(1, Number.NaN)).toBe(1);
+    expect(smokeTransmittance(Number.NaN, 0.5)).toBe(1);
   });
 
   it("matches the observed severe-smoke range: gentle, not exp(−τ)", () => {

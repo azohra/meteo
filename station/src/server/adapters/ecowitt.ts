@@ -5,7 +5,7 @@ import { UpstreamError, plausibleWindMps } from "@azohra/meteo.core";
 import type { EcowittStationConfig } from "../config.js";
 import { defineStationAdapter, type StationAdapterOptions } from "../adapter.js";
 import { aggregateArchivePoints, readingToArchiveSample, type StationSample } from "../archive.js";
-import { fetchUpstreamText, resolveEnvironment } from "../environment.js";
+import { fetchUpstreamText, logUpstreamFailure, resolveEnvironment } from "../environment.js";
 
 const ECOWITT_REAL_TIME_URL = "https://api.ecowitt.net/api/v3/device/real_time";
 const ECOWITT_HISTORY_URL = "https://api.ecowitt.net/api/v3/device/history";
@@ -80,13 +80,13 @@ export const loadEcowittStation = defineStationAdapter<EcowittStationConfig, Eco
         gustLull: true,
         temperature: true,
         conditions: true,
-        history: config.archive != null,
+        history: true,
         battery: config.hasBattery,
       },
       samplingWindowSeconds: null,
       recommendedPollSeconds: 60,
     }),
-    load: async (config, { environment, options }) => {
+    load: async (config, { environment, historyHours, mode, options }) => {
       const url = new URL(options.realTimeUrl ?? ECOWITT_REAL_TIME_URL);
       url.searchParams.set("application_key", config.applicationKey);
       url.searchParams.set("api_key", config.apiKey);
@@ -96,21 +96,55 @@ export const loadEcowittStation = defineStationAdapter<EcowittStationConfig, Eco
         url.searchParams.set(name, value);
       }
 
-      const observation = parseEcowittRealTime(
-        await fetchUpstreamText(environment, {
+      const nowMs = environment.now().getTime();
+      const shouldFetchHistory = mode === "full";
+
+      const [realTimeText, historySettled] = await Promise.all([
+        fetchUpstreamText(environment, {
           url,
           /* Keyed on the device alone: credentials must never leak into a shared cache. */
           cacheKey: `ecowitt/${config.mac}`,
           cacheTtlSeconds: CACHE_TTL_SECONDS,
           subject: `Ecowitt device ${config.mac}`,
         }),
-        config,
-      );
+        shouldFetchHistory
+          ? loadEcowittHistory(
+              config,
+              {
+                fromMs: nowMs - historyHours * 3_600_000,
+                toMs: nowMs + 1,
+                periodMinutes: 5,
+              },
+              { environment, historyUrl: options.historyUrl },
+            ).then(
+              (history) => ({ ok: true as const, history }),
+              (error: unknown) => ({ ok: false as const, error }),
+            )
+          : Promise.resolve(null),
+      ]);
+
+      const observation = parseEcowittRealTime(realTimeText, config);
       if (observation == null) return { unavailable: "not_reporting" };
+
+      let history: History | null = null;
+      if (historySettled != null) {
+        if (historySettled.ok) {
+          if (historySettled.history.points.length > 0) {
+            history = historySettled.history;
+          }
+        } else {
+          logUpstreamFailure(
+            environment,
+            `${config.name} device history unavailable`,
+            historySettled.error,
+            { station: config.id },
+          );
+        }
+      }
 
       return {
         reading: observation.reading,
-        history: null,
+        history,
         telemetry: config.hasBattery ? observation.telemetry : null,
       };
     },
@@ -120,10 +154,10 @@ export const loadEcowittStation = defineStationAdapter<EcowittStationConfig, Eco
 type EcowittCycleSpec = { cycleType: "5min" | "30min" | "4hour" | "1day"; periodMinutes: number };
 
 function ecowittCycleFor(periodMinutes: number): EcowittCycleSpec {
-  if (periodMinutes <= 5) return { cycleType: "5min", periodMinutes: 5 };
-  if (periodMinutes <= 30) return { cycleType: "30min", periodMinutes: 30 };
-  if (periodMinutes <= 240) return { cycleType: "4hour", periodMinutes: 240 };
-  return { cycleType: "1day", periodMinutes: 1440 };
+  if (periodMinutes >= 1440) return { cycleType: "1day", periodMinutes: 1440 };
+  if (periodMinutes >= 240) return { cycleType: "4hour", periodMinutes: 240 };
+  if (periodMinutes >= 30) return { cycleType: "30min", periodMinutes: 30 };
+  return { cycleType: "5min", periodMinutes: 5 };
 }
 
 function formatEcowittUtcDateTime(ms: number): string {
@@ -284,12 +318,14 @@ export function parseEcowittPush(
 
   const dateUtc = lookup("dateutc");
   if (!dateUtc) throw new Error("Ecowitt push is missing dateutc");
-  const normalizedDate = dateUtc.includes("T")
-    ? dateUtc.endsWith("Z")
-      ? dateUtc
-      : `${dateUtc}Z`
-    : `${dateUtc.replace(" ", "T")}Z`;
-  const observedMs = Date.parse(normalizedDate);
+  const normalizedDate = dateUtc
+    .trim()
+    .replace(/^(\d{4}-\d{2}-\d{2})\s+/, "$1T")
+    .replace(/\s+(?=(?:Z|[+-]\d{2}:?\d{2})$)/i, "");
+  const isoDate = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalizedDate)
+    ? normalizedDate
+    : `${normalizedDate}Z`;
+  const observedMs = Date.parse(isoDate);
   if (!Number.isFinite(observedMs)) {
     throw new Error(`Ecowitt push sent an invalid dateutc: ${dateUtc}`);
   }

@@ -1,6 +1,6 @@
-import { resolveStation } from "../../index.js";
+import { resolveStation } from "../../display.js";
 import { compassFanScene, compassFanSource } from "../../scene/index.js";
-import type { LiveSamples } from "../../index.js";
+import type { LiveSamples } from "../../contract.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { renderOptional } from "../lib/render.js";
 

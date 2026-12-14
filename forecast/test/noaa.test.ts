@@ -8,7 +8,6 @@ import {
   fetchRecordBatch,
   resetGridPointsCache,
   sampleSites,
-  sampleSitesUv,
   windFromUv,
   type NearestLookup,
   type SampleSite,
@@ -280,42 +279,6 @@ describe("sampleSites (synthetic)", () => {
   });
 });
 
-describe("sampleSitesUv (synthetic)", () => {
-  it("splits an NCEP paired-wind message into U and V by parameterNumber, not field order", () => {
-    const paired = message(
-      section1(),
-      section3(),
-      section4(2, 3),
-      section5Constant(4.0, NI * NJ),
-      section6(),
-      section(7, []),
-      section4(2, 2),
-      section5Constant(3.0, NI * NJ),
-      section6(),
-      section(7, []),
-    );
-
-    const [u, v] = sampleSitesUv(paired, SITES, 1000);
-
-    expect(u["a"]!.value).toBe(3.0);
-    expect(v["a"]!.value).toBe(4.0);
-    expect(windFromUv(u["a"]!.value!, v["a"]!.value!)[0]).toBe(5.0);
-  });
-
-  it("a message missing a component fails loudly", () => {
-    const uOnly = message(
-      section1(),
-      section3(),
-      section4(2, 2),
-      section5Constant(3.0, NI * NJ),
-      section6(),
-      section(7, []),
-    );
-
-    expect(() => sampleSitesUv(uOnly, SITES, 1000)).toThrow(/missing a U or V component/);
-  });
-});
-
 describe("sampleSites (golden GFS fixture)", () => {
   it("agrees with ecCodes' gridpoint choice and value for every catalogued site", () => {
     const bytes = fixture("gfs-tmp-850mb.grib2");
@@ -342,39 +305,6 @@ describe("sampleSites (golden GFS fixture)", () => {
   });
 });
 
-describe("sampleSitesUv (golden NAM fixture)", () => {
-  it("splits the real paired-wind message against ecCodes' expectations", () => {
-    const bytes = fixture("nam-uv-10m.grib2");
-    const expected = expectation("nam-uv-10m") as unknown as {
-      fields: Array<{
-        gridMeta: { parameterNumber: number };
-        sites: Array<{ slug: string; index: number; distanceKm: number }>;
-      }>;
-    };
-    const fields = parseFields(bytes);
-    const byComponent = new Map(
-      expected.fields.map((field, index) => [field.gridMeta.parameterNumber, index]),
-    );
-
-    const [u, v] = sampleSitesUv(bytes, catalogueSites, 15);
-
-    for (const [component, samples] of [
-      [2, u],
-      [3, v],
-    ] as const) {
-      const fieldIndex = byComponent.get(component)!;
-      const decoded = decodeFieldValues(fields[fieldIndex]!);
-      for (const site of expected.fields[fieldIndex]!.sites) {
-        const sample = samples[site.slug]!;
-        expect(sample.value, `${site.slug} component ${component}`).toBe(
-          decoded.values[site.index]!,
-        );
-        expect(Math.abs(sample.distanceKm - site.distanceKm)).toBeLessThanOrEqual(0.1);
-      }
-    }
-  });
-});
-
 const IDX_TEXT = [
   "1:0:d=2026080712:TMP:850 mb:24 hour fcst:",
   "2:100:d=2026080712:UGRD:850 mb:24 hour fcst:",
@@ -395,17 +325,41 @@ describe("fetchIndex retry manners", () => {
     expect(stats.responseBytes).toBe(IDX_TEXT.length);
   });
 
-  it("retries throttling and 5xx, then succeeds", async () => {
-    const wire = stubFetch([{ status: 503 }, { status: 429 }, { status: 200, body: IDX_TEXT }]);
+  it("retries throttling and 5xx, cancelling unconsumed retry bodies, then succeeds", async () => {
+    let cancelled = 0;
+    let calls = 0;
+    const fetchWithBodies = async () => {
+      calls += 1;
+      if (calls <= 2) {
+        return {
+          status: calls === 1 ? 503 : 429,
+          headers: new Headers(),
+          body: {
+            cancel: async () => {
+              cancelled += 1;
+            },
+          },
+          arrayBuffer: async () => new ArrayBuffer(0),
+        };
+      }
+      const bytes = new TextEncoder().encode(IDX_TEXT);
+      return {
+        status: 200,
+        headers: new Headers(),
+        arrayBuffer: async () =>
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      };
+    };
     const stats = new DownloadCounters();
 
     const records = await fetchIndex("https://bucket/file.idx", {
-      fetch: wire.fetch,
+      fetch: fetchWithBodies,
       stats,
       sleep: noSleep,
     });
 
     expect(records).toHaveLength(3);
+    expect(cancelled).toBe(2);
     expect(stats.requests).toBe(3);
     expect(stats.retries).toBe(2);
     expect(stats.responseBytes).toBe(IDX_TEXT.length);

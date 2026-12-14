@@ -14,6 +14,7 @@ import {
   evaluateAssertions,
   generateScenario,
   generateScenarioRepository,
+  loadBaseline,
   loadScenarioJson,
   prepareSource,
   validateDefinition,
@@ -382,9 +383,9 @@ describe("scenario generation", () => {
     const profile = generateScenario(definition, { repositoryRoot: ROOT }) as Doc;
 
     expect(profile.hours.map((hour: Doc) => hour.surface.temperatureC)).toEqual([10, 12]);
-    // Local surface-elevation air density (~900 m MSL) gives 1.5 m/s vs the old
-    // sea-level constant's 1.44 m/s bias.
-    expect(profile.hours[1].derived.thermalVelocityMps).toBe(1.5);
+    // Local surface-elevation air density (~900 m MSL) and Exner-free local T
+    // in Deardorff w* give 1.51 m/s.
+    expect(profile.hours[1].derived.thermalVelocityMps).toBe(1.51);
     expect(profile.hours[1].surface.windDirectionDeg).toBe(240);
     expect(profile.semantics).toEqual(definition.semantics);
     expect(profile.site.timeZone).toBe(definition.timeZone);
@@ -594,9 +595,9 @@ describe("teaching lessons are visible in the committed artifacts", () => {
     expect(cycle.hours[5].derived.cloudBaseM).toBeGreaterThan(
       cycle.hours[5].derived.usableLiftTopM,
     );
-    expect(cycle.hours[5].derived.usableLiftTopM).toBeGreaterThan(
-      cycle.hours[5].derived.boundaryLayerTopM,
-    );
+    // Analytical Deardorff usableLiftTopM stays bounded by min(cloudBaseM, boundaryLayerTopM);
+    // at peak heating (w* = 2.75 m/s) lift reaches the dry boundary-layer top without overshooting it.
+    expect(cycle.hours[5].derived.usableLiftTopM).toBe(cycle.hours[5].derived.boundaryLayerTopM);
 
     for (const index of [0, 9]) {
       const hour = cycle.hours[index];
@@ -744,5 +745,23 @@ describe("loadScenarioJson", () => {
     const path = join(repository, "scenarios", "baselines", "broken.source.json");
     writeFileSync(path, "{not json");
     expect(() => loadScenarioJson(path)).toThrow(/invalid JSON in/);
+  });
+
+  it("rejects calibrated baseline provenancePath escaping scenarios/ and rejects H/M/S rollover", () => {
+    const repository = scenarioRepository();
+    const escaping = minimalDefinition() as Doc;
+    escaping.baseline = {
+      type: "calibrated",
+      path: "baselines/minimal-hourly-core.source.json",
+      provenancePath: "../package.json",
+    };
+    expect(() => loadBaseline(escaping, repository)).toThrow(/escapes scenarios\//);
+
+    const rollover = minimalDefinition() as Doc;
+    rollover.clock.startAt = "2000-01-01T00:65:00Z";
+    expect(() => prepareSource(rollover, minimalBaseline())).toThrow(/invalid UTC instant/);
+
+    rollover.clock.startAt = "2000-01-01T00:00:65Z";
+    expect(() => prepareSource(rollover, minimalBaseline())).toThrow(/invalid UTC instant/);
   });
 });

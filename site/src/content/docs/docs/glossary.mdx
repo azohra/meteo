@@ -11,7 +11,8 @@ project, and their entries list each one.
 
 A versioned JSON file the engine publishes at a stable path. Readers accept
 one only through a [contract guard](/docs/briefing/contract/). The kinds are
-profiles, manifests, catalogues, smoke, observation, and site context.
+profiles, manifests, run indexes (`runs.json`), catalogues, smoke, observation,
+and site context.
 
 ### Profile
 
@@ -104,7 +105,7 @@ mark.
 
 ### Strip
 
-One of the narrow rows under the Meteogram's main panel, such as pressure,
+One of the narrow rows above the Meteogram's main panel, such as pressure,
 precipitation, cloud, or w\*. Every strip shares the time axis and has its
 own scale. [Reading a Meteogram](/docs/briefing/reading-a-meteogram/).
 
@@ -157,9 +158,10 @@ hours it refers to, and the thresholds used to compute it.
 
 ### Stored and pure derivations
 
-**Stored derivations** need raw model inputs, so the engine computes them
-and writes them into the document. **Pure derivations** depend only on the
-published document. [Who owns each value](/docs/#who-owns-each-value)
+**Stored derivations** are computed by the forecast engine at build time and
+written into each profile, including ensemble percentiles across members.
+**Pure derivations** live in `@azohra/meteo.briefing/derive` and run directly
+over any deterministic document. [Who owns each value](/docs/#who-owns-each-value)
 explains the split.
 
 ### History archive

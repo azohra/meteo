@@ -1,9 +1,11 @@
 "use client";
-import type { SpeedUnit, Station } from "../../index.js";
-import { resolveDisplay, stationFreshnessThresholds } from "../../index.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
+import { resolveDisplay } from "../../display.js";
+import { stationFreshnessThresholds } from "../../derive.js";
 import { stationStripScene } from "../../scene/index.js";
 import { useFreshness } from "../hooks/useFreshness.js";
-import type { FormatTime, StationStringOverrides } from "../../index.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
 import { renderScene } from "./SceneTree.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 

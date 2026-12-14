@@ -3,7 +3,7 @@ import SiteFooter from "../components/SiteFooter.astro";
 import BrandLockup from "../components/BrandLockup.astro";
 import GitHubMark from "../components/GitHubMark.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
-import { DOCS_LINK, GITHUB_URL, PRODUCT_LINKS, QUIET_LINKS, type NavKey } from "../lib/nav";
+import { DOCS_LINK, GITHUB_URL, NAV_LINKS, PRODUCT_LINKS, QUIET_LINKS, type NavKey } from "../lib/nav";
 import { plateTokensStyle } from "../lib/plate-tokens";
 import { SOCIAL_CARD } from "../lib/social-card.mjs";
 import { THEME_PIN_SCRIPT } from "../lib/theme-pin";
@@ -101,13 +101,45 @@ const stabilityStyle = plateTokensStyle();
           <a class="site-nav__github" href={GITHUB_URL} aria-label="GitHub repository">
             <GitHubMark />
           </a>
-          <ThemeToggle />
         </nav>
+        <div class="site-header-actions">
+          <ThemeToggle />
+          <details class="site-mobile-menu">
+            <summary class="site-mobile-menu__trigger" aria-label="Navigation menu">
+              <span class="site-mobile-menu__bars" aria-hidden="true"></span>
+              <span>Menu</span>
+            </summary>
+            <nav class="site-mobile-menu__panel" aria-label="Project navigation">
+              {
+                NAV_LINKS.map(({ label, href, key }) => (
+                  <a href={href} aria-current={activeNav === key ? "page" : undefined}>
+                    {label}
+                  </a>
+                ))
+              }
+              <a href={GITHUB_URL}>GitHub</a>
+            </nav>
+          </details>
+        </div>
       </div>
     </header>
 
     <slot />
 
     {!hideFooter && <SiteFooter />}
+    <script is:inline>
+      (() => {
+        const menu = document.querySelector(".site-mobile-menu");
+        if (!(menu instanceof HTMLDetailsElement)) return;
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && menu.open) menu.open = false;
+        });
+        document.addEventListener("click", (e) => {
+          if (menu.open && e.target instanceof Node && !menu.contains(e.target)) {
+            menu.open = false;
+          }
+        });
+      })();
+    </script>
   </body>
 </html>

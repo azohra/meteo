@@ -1,4 +1,9 @@
-import { activeChartIndex, chartIndexAtClient, togglePinnedAt } from "../../scene/index.js";
+import {
+  activeChartIndex,
+  chartIndexAtClient,
+  stepPinnedIndex,
+  togglePinnedAt,
+} from "../../scene/index.js";
 import type { ChartFrame, ChartScales } from "../../geometry.js";
 
 type CursorScene = {
@@ -57,6 +62,17 @@ export class PinnedCursor {
     const observedAt = this.#scene()?.points[index]?.observedAt;
     if (observedAt == null) return;
     this.#pinnedAt = togglePinnedAt(this.#pinnedAt, observedAt);
+    this.#previewIndex = null;
+    this.#onChange();
+  }
+
+  handleKeyDown(event: KeyboardEvent): void {
+    const scene = this.#scene();
+    if (scene == null) return;
+    const step = stepPinnedIndex(scene.points, this.activeIndex(), event.key);
+    if (!step.handled) return;
+    event.preventDefault();
+    this.#pinnedAt = step.pinnedAt;
     this.#previewIndex = null;
     this.#onChange();
   }

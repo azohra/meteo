@@ -81,7 +81,7 @@ const statements: StatementRow[] = [
       size="content"
       class="bf-compare-figure"
     >
-      <div class="bf-compare-pair">
+      <div class="bf-compare-pair meteo-root">
         {panels.map(({ scenario, vote }) => (
           <section class="bf-compare-panel" aria-label={scenario.label}>
             <header class="bf-compare-panel__head">
@@ -120,7 +120,7 @@ const statements: StatementRow[] = [
   }
 
   .bf-compare-inner {
-    padding-block: clamp(2.5rem, 5vw, 4rem);
+    padding-block: clamp(2rem, 4vw, 3rem);
   }
 
   .bf-compare h2 {

@@ -41,7 +41,7 @@ site and output paths are validated consistently.
 
 5. Run the build without `--dry-run` (and without `--max-steps` for the full
    horizon). If the latest complete provider run is already published, the
-   builder exits cleanly without rewriting output.
+   builder exits 0 without rewriting output.
 6. Verify that the manifest and every site profile share the same
    `referenceTime` (one unique line of output):
 
@@ -60,6 +60,7 @@ site and output paths are validated consistently.
 meteo forecast build (--model SLUG | --all) --sites PATH|dataset
                [--output PATH]
                [--max-steps N]
+               [--reference-time ISO]
                [--history | --no-history]
                [--dry-run]
 
@@ -75,7 +76,7 @@ meteo forecast catalogue [--output PATH]
 
 | Subcommand | Purpose |
 | --- | --- |
-| `build` | Fetch the latest complete provider run for one `--model` or `--all` models, write current profiles and `manifest.json`, and append to [monthly history archives](/docs/briefing/history-archives/) (disable history with `--no-history`). Output defaults to `./data`. |
+| `build` | Fetch the latest complete provider run (or a pinned cycle via `--reference-time ISO`) for one `--model` or `--all` models, write current profiles and `manifest.json`, and append to [monthly history archives](/docs/briefing/history-archives/) (disable history with `--no-history`). Output defaults to `./data`. |
 | `publish` | Upload one model's tree to S3 in commit order (refusing to overwrite a newer manifest), validate the uploaded manifest, and advance `runs.json`. Pass `--models` to upload `models.json`, or `--dry-run` to preview the plan. |
 | `terrain` | Generate [`site-context.json`](/docs/briefing/site-context-document/) from `--sites`. Use `--check` to print `fresh` or `stale` against the published dataset, or `--sync` to regenerate and publish when stale. |
 | `runs-index` | Regenerate `runs.json` from all published manifests. |
@@ -84,7 +85,11 @@ meteo forecast catalogue [--output PATH]
 A site catalogue is always required (`--sites` or `METEO_SITES`). Passing
 `--sites dataset` reads `sites.json` directly from the published dataset root.
 `--model` and `--all` are mutually exclusive; invalid slugs, bad site files,
-or unusable output paths fail immediately.
+or unusable output paths fail immediately. Pass `--reference-time ISO` (such as
+`2026-08-07T12:00:00Z`) to backfill a specific UTC forecast cycle instead of
+probing the latest run; GOES observation datasets (`goes18-dsr` and
+`goes18-aod`) have no forecast cycles and reject `--reference-time` with
+`PublisherConfigurationError`.
 
 <Aside type="caution" title="A full build is a data job">
   Builds download live provider data. Whole-domain ECCC deterministic runs
@@ -112,8 +117,8 @@ Builds fail rather than writing partial or invalid documents:
   (step 4).
 
 A non-zero exit stops any downstream deploy step gated on it
-([Schedule builds](/docs/forecast/schedule-builds/)), leaving the previous
-publication intact until the next tick.
+([Schedule builds](/docs/forecast/schedule-builds/)). The previous
+publication stays intact until the next tick.
 
 ## Render what you built
 

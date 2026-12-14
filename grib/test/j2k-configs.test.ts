@@ -124,6 +124,116 @@ describeMatrix("every selectable pool configuration decodes the corpus bit-for-b
     }
   });
 
+  it("decodes signed <= 8-bit and 12-bit codestreams identically across j2k and wasm (full and sampled)", async () => {
+    const buildSignedCodestream = (ssiz: number, exp: number): Uint8Array => {
+      const cblkData = [0x01, 0x23, 0x45, 0x67, 0x89, 0xab];
+      const pkt = [0xc3, 0xa3, 0x00, ...cblkData];
+      const siz = [
+        0xff,
+        0x51,
+        0x00,
+        41,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        ssiz,
+        1,
+        1,
+      ];
+      const cod = [0xff, 0x52, 0x00, 12, 0, 0, 0, 1, 0, 0, 4, 4, 0, 1];
+      const qcd = [0xff, 0x5c, 0x00, 4, 2 << 5, exp << 3];
+      const psot = 12 + 2 + pkt.length;
+      const sot = [0xff, 0x90, 0x00, 10, 0, 0, 0, 0, 0, psot, 0, 1];
+      return new Uint8Array([
+        0xff,
+        0x4f,
+        ...siz,
+        ...cod,
+        ...qcd,
+        ...sot,
+        0xff,
+        0x93,
+        ...pkt,
+        0xff,
+        0xd9,
+      ]);
+    };
+
+    const j2kSync = await createNodeJ2kDecoder({ codec: "j2k" });
+    const wasmSync = await createNodeJ2kDecoder({ codec: "wasm" });
+    const wasmPool = await createNodeJ2kDecoderPool({ codec: "wasm", size: 1 });
+    try {
+      for (const [ssiz, exp, bits] of [
+        [0x87, 8, 8],
+        [0x8b, 12, 12],
+      ] as const) {
+        const codestream = buildSignedCodestream(ssiz, exp);
+        const ref = j2kSync(codestream);
+        const wasmFull = wasmSync(codestream);
+
+        expect(wasmFull.isSigned).toBe(true);
+        expect(wasmFull.bitsPerSample).toBe(bits);
+        const negIndices: number[] = [];
+        for (let i = 0; i < ref.values.length; i++) {
+          expect(wasmFull.values[i]).toBe(ref.values[i]);
+          if (ref.values[i]! < 0) negIndices.push(i);
+        }
+        expect(negIndices.length).toBeGreaterThan(0);
+
+        const indices = Uint32Array.from(negIndices);
+        const sampled = await wasmPool.decodeSampled(
+          codestream,
+          {
+            referenceValue: 0,
+            binaryScale: 1,
+            decimalScale: 1,
+            expectedCount: ref.values.length,
+          },
+          indices,
+        );
+        for (let i = 0; i < indices.length; i++) {
+          expect(sampled[i]).toBe(ref.values[indices[i]!]);
+          expect(sampled[i]).toBeLessThan(0);
+        }
+      }
+    } finally {
+      await wasmPool.close();
+    }
+  });
+
   it('refuses codec "wasm" with codeblock fan-out, loudly', async () => {
     await expect(
       createNodeJ2kDecoderPool({ codec: "wasm", strategy: "codeblock" }),

@@ -2,6 +2,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  useFreshness,
   useMeasuredChartWidth,
   useStation,
   useStationFeed,
@@ -522,9 +523,27 @@ describe("useStationLive", () => {
     const liveCalls = () =>
       fetchMock.mock.calls.filter(([url]) => (url as string).includes("/live")).length;
     expect(liveCalls()).toBe(1);
+    const firstRefresh = result.current.refresh;
     act(() => result.current.refresh());
     await waitFor(() => expect(liveCalls()).toBe(2));
     expect(liveSignals[0]?.aborted).toBe(true);
+    expect(result.current.refresh).toBe(firstRefresh);
+    unmount();
+  });
+
+  it("useFreshness skips subscribing to the 30 s ticker when inputs are null", () => {
+    vi.useFakeTimers();
+    let renders = 0;
+    const { result, unmount } = renderHook(() => {
+      renders += 1;
+      return useFreshness(null, null, null);
+    });
+    expect(result.current).toBeNull();
+    const initialRenders = renders;
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(renders).toBe(initialRenders);
     unmount();
   });
 });

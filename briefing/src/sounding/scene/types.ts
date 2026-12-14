@@ -56,6 +56,8 @@ export interface SoundingSceneOptions {
   dayHours?: ReadonlyArray<{ validAt: string; temperatureC: number }>;
   /** Optional altitude selection (metres MSL) resolved to a horizontal crosshair and nearest wind barb. */
   selection?: { altitudeM: number } | null;
+  /** Minimum vertical clearance in px between wind barbs on the right ladder; surface and topmost barbs always draw. Default 20. */
+  barbMinGapPx?: number;
 }
 
 export interface SoundingScales {
@@ -71,6 +73,8 @@ export interface SoundingScales {
   temperatureMaxC: number;
   /** Centre x of the wind-barb ladder in the right margin. */
   barbX: number;
+  /** The y the surface wind barb sits at — half a glyph height clear of the plot floor. */
+  surfaceWindY: number;
 }
 
 export interface SoundingAltitudeTick {
@@ -139,7 +143,7 @@ export interface SoundingMark {
   band: { yLow: number; yHigh: number } | null;
 }
 
-/** One rung of the wind ladder; every published level draws — no thinning. */
+/** One rung of the wind ladder (thinned to preserve vertical barb clearance; surface and topmost barbs always draw). */
 export interface SoundingBarb {
   y: number;
   altitudeM: number;

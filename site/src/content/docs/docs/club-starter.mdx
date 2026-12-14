@@ -97,16 +97,19 @@ const archive = memoryStationArchive();
 const handler = createStationFeedHandler({
   stations: [
     {
-      vendor: "openwindmap",
+      vendor: "tempest",
       id: "south-ridge",
       name: "South Ridge",
-      stationId: 123,
+      stationId: 12345,
+      deviceId: 67890,
+      token: process.env.TEMPEST_TOKEN!,
     },
     {
-      vendor: "metar",
-      id: "valley-airport",
-      name: "Valley Airport",
-      icao: "CYCG",
+      vendor: "holfuy",
+      id: "ridge-top",
+      name: "Ridge Top",
+      stationId: 123,
+      password: process.env.HOLFUY_PASSWORD!,
       archive,
     },
   ],
@@ -117,8 +120,11 @@ const handler = createStationFeedHandler({
 export default { fetch: handler };
 ```
 
-Swap in `windnerd`, `tempest`, `ecowitt`, `campbell`, `holfuy`, or a custom
-loader from [Adapters](/docs/station/adapters/).
+Supplying `deviceId` on Tempest enables both cloud history and 3-second Rapid
+Wind live streaming (`live` on `<meteo-station-feed>`). Holfuy is polling-only,
+so attaching `archive` accumulates rolling history for `/history` and
+`/climatology`. Swap in `windnerd`, `ecowitt`, `campbell`, `openwindmap`,
+`metar`, or a custom loader from [Adapters](/docs/station/adapters/).
 
 ## 4. Render forecasts and live wind on one page
 

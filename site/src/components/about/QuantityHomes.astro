@@ -3,30 +3,33 @@ import { SITE_FORECAST_SCHEMA_VERSION } from "@azohra/meteo.briefing/contract";
 
 import Figure from "../figure/Figure.astro";
 
-// The authority boundary as one picture: the forecast engine card owns the stored
-// derived core, the document is the interface, and the package owns pure
-// functions and typed statements over published state. The schema version is
-// imported from the contract so this figure can never show a retired number.
+// The authority boundary as one picture: @azohra/meteo.forecast runs the four
+// core soaring derivations (imported from @azohra/meteo.briefing/derive) at
+// build time and stores or aggregates them; the document is the interface;
+// @azohra/meteo.briefing owns those pure formulas plus client-side views,
+// analysis, and rendering. The schema version is imported from the contract
+// so this figure can never show a retired number.
 ---
 
 <Figure
   id="quantity-homes"
   title="Where each derived value is computed"
-  lesson="The forecast engine publishes the stored values. The package derives views and projections from the published document."
-  description="The forecast engine derives stored quantities that need provider inputs or cross-run authority. The npm package derives pure functions, typed statements, and a parameterized usable-lift projection from the published document."
-  caption="Each derived quantity is computed in one place. Either the engine stores it, or the package recomputes it from the published document. usableLiftTopM is the one exception."
+  lesson="The forecast engine runs the core soaring derivations at build time and stores them; @azohra/meteo.briefing owns those pure formulas plus client-side views and analysis."
+  description="The forecast engine imports all four core soaring derivations from @azohra/meteo.briefing/derive, runs them at build time (per member for ensembles), and writes the versioned document. @azohra/meteo.briefing exposes those same pure derivations alongside humidity, lapse, shear, day windowing, single-profile analysis, and SVG rendering."
+  caption="All four core soaring derivations live once in @azohra/meteo.briefing/derive. The forecast engine runs them at build time to store deterministic values and aggregate ensemble percentiles, and readers can call the same functions directly on any deterministic profile (including usableLiftTopM at another sink rate)."
   units="Ownership map; no numeric scale"
 >
-  <div class="meteo-gram-scroll meteo-gram-scroll--plate" role="region" tabindex="0" aria-label="Scrollable diagram of the forecast engine, the published document, and the package">
+  <div class="meteo-gram-scroll meteo-gram-scroll--plate" role="region" tabindex="0" aria-label="Scrollable diagram of the forecast engine, the published document, and @azohra/meteo.briefing">
     <svg viewBox="0 0 960 502" role="img" aria-labelledby="quantity-homes-svg-title quantity-homes-svg-desc">
       <title id="quantity-homes-svg-title">Where each derived value is computed</title>
       <desc id="quantity-homes-svg-desc">
-        The forecast engine's derivation module derives boundary-layer top, thermal velocity, cloud
-        base, and the default usable-lift top, and writes the published schema-version-{SITE_FORECAST_SCHEMA_VERSION} document once per run.
-        The @azohra/meteo.briefing package reads only that document and provides humidity conversions, lapse and
-        stability, thermal index and shear, day windowing with the timezone as a parameter, typed
-        single-profile analysis, a sink-rate projection from the published inputs, the 1-2-1 smoothing
-        option, and the scene-to-SVG renderer.
+        The forecast engine imports boundary-layer top, thermal velocity, cloud base, and default
+        usable-lift top from @azohra/meteo.briefing/derive, runs them per run (and per member for
+        ensembles), and writes the published schema-version-{SITE_FORECAST_SCHEMA_VERSION} document.
+        @azohra/meteo.briefing reads that document and provides those same pure soaring derivations
+        (including parameterized sink-rate projections), humidity conversions, lapse and stability,
+        shear, day windowing with the timezone as a parameter, typed single-profile analysis, the
+        1-2-1 smoothing option, and the scene-to-SVG renderer.
       </desc>
 
       <!-- ================= left: the forecast engine ================= -->
@@ -35,7 +38,7 @@ import Figure from "../figure/Figure.astro";
       <text x="48" y="47" class="qh-home">The forecast engine</text>
       <text x="48" y="64" class="qh-home-sub qh-mono">@azohra/meteo.forecast · derive, builders</text>
 
-      <text x="48" y="102" class="qh-list-head">Stores the derived core</text>
+      <text x="48" y="102" class="qh-list-head">Runs and stores the derived core</text>
 
       <path d="M48 122 l5 -5 5 5 -5 5 Z" class="qh-bullet-pipe"/>
       <text x="64" y="126" class="qh-item qh-mono">boundaryLayerTopM</text>
@@ -54,8 +57,8 @@ import Figure from "../figure/Figure.astro";
       <text x="64" y="285" class="qh-item-note">published 1.0 m/s sink crossing · cloud cap</text>
 
       <line x1="48" y1="308" x2="288" y2="308" class="qh-foot-rule"/>
-      <text x="48" y="328" class="qh-foot">Uses provider context beyond the hour blocks:</text>
-      <text x="48" y="342" class="qh-foot">GRIB fields · cross-run history; terrain is echoed in site.</text>
+      <text x="48" y="328" class="qh-foot">Imports core formulas from @azohra/meteo.briefing;</text>
+      <text x="48" y="342" class="qh-foot">aggregates ensemble members and writes history.</text>
 
       <!-- ================= centre: the document ================= -->
       <path d="M380 74 h176 l24 24 v236 h-200 Z" class="qh-doc"/>
@@ -82,18 +85,18 @@ import Figure from "../figure/Figure.astro";
 
       <text x="480" y="320" text-anchor="middle" class="qh-doc-tag" font-size="10.5">The only interface between the two</text>
 
-      <!-- ================= right: the package ================= -->
+      <!-- ================= right: @azohra/meteo.briefing ================= -->
       <rect x="656" y="24" width="272" height="332" class="qh-card"/>
       <rect x="656" y="24" width="272" height="52" class="qh-card-head"/>
-      <text x="672" y="47" class="qh-home">The package</text>
-      <text x="672" y="64" class="qh-home-sub qh-mono">@azohra/meteo.briefing/derive</text>
+      <text x="672" y="47" class="qh-home">@azohra/meteo.briefing</text>
+      <text x="672" y="64" class="qh-home-sub qh-mono">derive · analyze · meteogram</text>
 
-      <text x="672" y="102" class="qh-list-head">Pure functions and typed statements</text>
+      <text x="672" y="102" class="qh-list-head">Pure formulas, analysis, and rendering</text>
 
       <circle cx="677" cy="120" r="4" class="qh-bullet-pkg"/>
-      <text x="690" y="124" class="qh-item" font-size="12">humidity conversions</text>
+      <text x="690" y="124" class="qh-item" font-size="12">soaring core <tspan class="qh-item-note">· shared with forecast engine</tspan></text>
       <circle cx="677" cy="148" r="4" class="qh-bullet-pkg"/>
-      <text x="690" y="152" class="qh-item" font-size="12">lapse · shear · sink-rate projection</text>
+      <text x="690" y="152" class="qh-item" font-size="12">humidity · lapse · shear · sink rates</text>
       <circle cx="677" cy="176" r="4" class="qh-bullet-pkg"/>
       <text x="690" y="180" class="qh-item" font-size="12">analyze <tspan class="qh-item-note">· cited findings over one profile</tspan></text>
       <circle cx="677" cy="204" r="4" class="qh-bullet-pkg"/>
@@ -118,9 +121,9 @@ import Figure from "../figure/Figure.astro";
       <!-- ================= the rule ================= -->
       <rect x="32" y="390" width="896" height="88" class="qh-rule-band"/>
       <text x="56" y="440" class="qh-rule-word">The rule</text>
-      <text x="196" y="415" class="qh-rule-text">Needs inputs beyond the published JSON, or cross-run authority <tspan class="qh-em">→ the forecast engine.</tspan></text>
-      <text x="196" y="437" class="qh-rule-text">A pure function of the published document <tspan class="qh-em">→ the package.</tspan></text>
-      <text x="196" y="460" class="qh-rule-note">One exception: <tspan class="qh-mono">usableLiftTopM</tspan> is stored at 1.0 m/s and recomputed for other sink rates.</text>
+      <text x="196" y="415" class="qh-rule-text">Provider fetch, ensemble aggregation, and storage <tspan class="qh-em">→ @azohra/meteo.forecast.</tspan></text>
+      <text x="196" y="437" class="qh-rule-text">Pure derivations, analysis, and rendering <tspan class="qh-em">→ @azohra/meteo.briefing.</tspan></text>
+      <text x="196" y="460" class="qh-rule-note">Shared core: all four derivations live in <tspan class="qh-mono">@azohra/meteo.briefing/derive</tspan> and run in both places.</text>
 
       <defs>
         <marker id="qh-head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">

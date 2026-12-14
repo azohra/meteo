@@ -1,12 +1,9 @@
-import { DIAL_SIZE } from "../../index.js";
+import { DIAL_SIZE } from "../../instruments.js";
 import { dialScene } from "../../scene/index.js";
-import type {
-  FavorableDirection,
-  SpeedThresholds,
-  SpeedUnit,
-  Station,
-  StationStrings,
-} from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedThresholds, SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
+import type { StationStrings } from "../../strings.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { renderScene } from "../lib/render.js";

@@ -7,7 +7,11 @@ description: Turn one validated profile into serializable chart geometry and poi
 serializable geometry: scales, axes, metric strips, iso-band fields, series
 paths, wind barbs, labels, markers, and hit-testing data. Because the scene
 contains no DOM references or functions, it crosses worker boundaries and
-serializes cleanly. Full option and output types live in
+serializes to JSON without loss. For interactive containers that resize or
+re-layout frequently, split the work with `prepareMeteogramData(profile, dataOptions)`
+(derivations, smoke/observation joins, and field grids) and
+`layoutMeteogramScene(dataModel, layoutOptions)` (width, height, barb density,
+and labels). Full option and output types live in
 [`briefing/src/scene/types.ts`](https://github.com/azohra/meteo/blob/main/briefing/src/scene/types.ts).
 
 ![A rendered Meteogram with outlined regions naming the MeteogramScene collections that draw each part, from the time-height plot and axes to the strips, launch line, and selected-hour column.](figures/scene-anatomy.svg)
@@ -55,16 +59,26 @@ export function sceneAndFirstReading(profile: SiteForecast, olderProfileTimeZone
   launch line; omit it and `scene.launch` is `null`. Turning off the `launch`
   overlay hides the line even when a launch is supplied.
 - **Hour window and timezone**: select hours with `hourIndices` (takes
-  precedence), `hours` (matched by `validAt`), or `hours: { timeZone, dateKey
-  }` for one local day; omitting all three renders every hour. `timeZone` is
-  always required — pass `profile.site.timeZone` or a caller fallback for older
-  profiles.
+  precedence), `hours` (matched by `validAt`), or `hours: { timeZone, dateKey,
+  includeNightHours? }` for one local day; omitting all three renders every
+  hour. By default, `dateKey` windows the day to daylight hours (07:00-21:00
+  local); set `includeNightHours: true` to include overnight hours. `timeZone`
+  is always required — pass `profile.site.timeZone` or a caller fallback for
+  older profiles.
+- **Units (`options.units`)**: accepts `DisplayUnits` (`speed`: `"kmh" | "kt" | "mph" | "mps"`,
+  `altitude`: `"m" | "ft"`, `temperature`: `"C" | "F"`, `pressure`: `"kPa" | "hPa"`).
+  Defaults preserve metric output (`kmh`, `m`, `C`, `kPa`). Scene numeric
+  quantities remain SI while axis ticks, strips, gusts, isotherms, and wind
+  barbs format in the chosen units.
 - **Overlays and options**: every data layer except axes and frame has a toggle
-  in `overlays` (`DEFAULT_OVERLAYS`). Missing document fields render nothing
-  rather than zero. `capeClasses` defaults to `DEFAULT_CAPE_CLASSES`, `smooth`
-  applies 1-2-1 smoothing to cloud base and usable lift, and `sinkRateMps`
-  recomputes usable-lift top on deterministic profiles (no-op on ensembles).
-  Colours are applied at render time via `--meteo-gram-*` CSS tokens.
+  in `overlays` (`DEFAULT_OVERLAYS`), including `surfaceTemperature` (on by
+  default, plotting surface temperatures along the plot floor) and
+  `stationObservations` (on by default when station data is supplied). Missing
+  document fields render nothing instead of zero. `capeClasses` defaults to
+  `DEFAULT_CAPE_CLASSES`, `smooth` applies 1-2-1 smoothing to cloud base and
+  usable lift, and `sinkRateMps` recomputes usable-lift top on deterministic
+  profiles (no-op on ensembles). Colours are applied at render time via
+  `--meteo-gram-*` CSS tokens.
 
 ## Smoke, observations, and strip provenance
 
@@ -80,6 +94,7 @@ cross-model smoke and satellite measurement strips render below `scene.stripDivi
 | `options.smokeAdjusted` | Alternate scene view | Derates w* by slant-path smoke transmittance and re-derives usable lift, setting `scene.smokeAdjustment` (`KeySpec.smokeAdjusted`). No-ops when no smoke exists or `semantics.smoke === "radiativelyCoupled"`. |
 | `options.observations` (**Sun**) | `measurement` (below divider) | Plots GOES-18 DSR at native cadence (`scene.observationSource`). Shading deepens as `1 - observedTransmittance` (`KeySpec.measuredDimming`). DSR `quality: 1` entries render as dimmed `degradedDots` off the line and never shade dimming cells. Pointer readings expose `observedIrradianceWm2`, `observedIrradianceQuality`, and `observedTransmittance`. |
 | `options.aotObservations` (**AOT**) | `measurement` (below divider) | Plots GOES-18 550 nm AOD at native cadence (`scene.aotObservationSource`), sharing the smoke haze encoding (`KeySpec.smokeHaze`, full tint at AOT 3). Medium-quality `quality: 1` entries join the line per operational smoke validation; `observedAotQuality` stays in pointer readings for high-only filters. Non-AOT documents contribute nothing. |
+| `options.stationObservations` (**Observed**) | Surface station lane | Overlays live or historical `ObservedStationSeries` wind barbs, gust labels, and temperature on a dedicated **Observed** lane above the hour axis when points overlap the rendered window (`dataModel.hasStationObservationsInWindow`). Toggle with `overlays.stationObservations`. Pointer readings expose `observedWindSpeedMps`, `observedWindDirectionDeg`, `observedWindGustMps`, and `observedTemperatureC`. |
 
 Shared rules for measurement strips (**Sun** and **AOT**):
 
@@ -103,12 +118,13 @@ exported. In the optional `buoyancyShear` strip, hours with buoyancy and zero
 shear receive class `meteo-gram-bs-unopposed`, reserving blank cells for
 undefined ratios.
 
-Passing the catalogue entry's `options.capabilities` enables the omega honesty
-gate: if fewer than three declared `verticalVelocityLevels` fall inside the
-altitude window (common on high sites under RDPS), the `verticalVelocity` layer
-is omitted and recorded in `scene.suppressed` with a plain-text `reason`.
-`buildKeySpec` inspects rendered `fields` only, so suppressed layers stay out
-of the key. Without `capabilities`, no suppression gate runs.
+Passing the catalogue entry's `options.capabilities` enables the minimum-level
+guard for vertical velocity: if fewer than three declared
+`verticalVelocityLevels` fall inside the altitude window (common on high sites
+under RDPS), the `verticalVelocity` layer is omitted and recorded in
+`scene.suppressed` with a plain-text `reason`. `buildKeySpec` inspects rendered
+`fields` only, so suppressed layers stay out of the key. Without
+`capabilities`, no suppression guard runs.
 
 ## Geometry, barbs, markers, and wind windows
 

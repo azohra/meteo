@@ -51,8 +51,8 @@ describe("Speed / Gust / Lull", () => {
   });
 
   it("converts to knots for display", () => {
-    const { container } = render(<Speed station={okStation()} unit="knots" />);
-    expect(container.querySelector("data")?.textContent).toBe("10 kn");
+    const { container } = render(<Speed station={okStation()} unit="kt" />);
+    expect(container.querySelector("data")?.textContent).toBe("10 kt");
   });
 
   it("resolves the station from the provider: primary by default, stationId when given", () => {
@@ -305,14 +305,14 @@ describe("BandChip", () => {
         feed={feedFixture([okStation()])}
         receivedAtMs={RECEIVED_MS}
         thresholds={{ unit: "kmh", values: [12, 20, 28] }}
-        unit="knots"
+        unit="kt"
       >
         <BandChip />
       </StationFeedProvider>,
     );
     const chip = container.querySelector(".meteo-band-chip");
     expect(chip?.getAttribute("data-band")).toBe("1");
-    expect(chip?.textContent).toBe("10 kn");
+    expect(chip?.textContent).toBe("10 kt");
   });
 
   it("says calm in a word, ungraded — a band would judge air that is not moving", () => {

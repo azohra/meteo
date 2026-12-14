@@ -4,7 +4,8 @@
  * - `--meteo-*` is the SHARED platform skin — surfaces, ink, muted text,
  *   borders, grid lines, accent, cursor, typography, radius, shadow, and
  *   semantic status/band colours. Overriding `--meteo-*` on `.meteo-root`
- *   restyles both `station` and `briefing` in one place.
+ *   restyles both `station` and `briefing` in one place, while standalone
+ *   briefing cards/decks inherit the full token set without needing a wrapper.
  * - `--meteo-gram-*`, `--meteo-sounding-*`, `--meteo-hodo-*`, and
  *   `--meteo-board-*` fall through to `--meteo-*` for chrome while keeping
  *   per-chart override hooks for fine-grained customization.
@@ -14,7 +15,18 @@
 
 @layer meteo-briefing {
 
-:where(.meteo-root) {
+:where(
+  .meteo-root,
+  :is(
+    .meteo-briefing-deck,
+    .meteo-briefing-card,
+    .meteo-briefing-meteogram,
+    .meteo-briefing-sounding,
+    .meteo-briefing-hodograph,
+    .meteo-briefing-compare-board,
+    .meteo-briefing-overview
+  ):not(.meteo-root *, .meteo-briefing-deck *)
+) {
   color-scheme: light dark;
   --meteo-surface: light-dark(#ffffff, #10161d);
   --meteo-surface-raised: light-dark(#f4f6f9, #212d3a);
@@ -23,10 +35,12 @@
   --meteo-border: light-dark(#dbe2e9, #2b3844);
   --meteo-grid: light-dark(#e5eaef, #28333e);
   --meteo-accent: light-dark(#0f7490, #45c3e0);
+  --meteo-accent-ink: light-dark(#ffffff, #0d1319);
   --meteo-cursor: light-dark(#d97706, #f5a623);
-  --meteo-freshness-live: light-dark(#12813d, #34d399);
-  --meteo-freshness-aging: light-dark(#b45309, #fbbf24);
-  --meteo-freshness-stale: light-dark(#bb1d1d, #f87171);
+  --meteo-cursor-ink: light-dark(#9a5200, #f5a623);
+  --meteo-freshness-live: light-dark(#116e35, #34d399);
+  --meteo-freshness-aging: light-dark(#9a4706, #fbbf24);
+  --meteo-freshness-stale: light-dark(#b41c1c, #fb8a8a);
   --meteo-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --meteo-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --meteo-radius: 12px;
@@ -34,15 +48,57 @@
     0 1px 2px light-dark(rgb(23 35 46 / 0.06), rgb(0 0 0 / 0.35)),
     0 8px 24px light-dark(rgb(23 35 46 / 0.05), rgb(0 0 0 / 0.3));
 
-  /* Chart chrome bridges: follow the shared skin in both light and dark modes. */
+  /* Chart dark/light bridges: all series, halos, and labels clear WCAG AA in both modes. */
   --meteo-gram-halo-barb: light-dark(#355963, #0d1114);
+  --meteo-gram-station: light-dark(#0f766e, #4ee2d4);
+  --meteo-gram-station-halo: light-dark(#ffffff, #0d1114);
+  --meteo-gram-temp: light-dark(#913b0c, #ff9b6a);
+  --meteo-gram-pressure: light-dark(#963f36, #f28f85);
+  --meteo-gram-cloud-base: light-dark(#355963, #8ec5d4);
+  --meteo-gram-cap: light-dark(#8a4a08, #f0a654);
+  --meteo-gram-cape: light-dark(#8a4a08, #f0a654);
+  --meteo-gram-limit: light-dark(#b3402e, #ff7b6b);
+  --meteo-gram-usable: light-dark(#1d6f9e, #66c2f5);
+  --meteo-gram-boundary: light-dark(#945f0c, #e8b349);
+  --meteo-gram-dewpoint: light-dark(#3a7d4f, #6bd48c);
+  --meteo-gram-freezing: light-dark(#21657d, #6dc8e8);
+  --meteo-gram-pbl: light-dark(#4b558c, #aeb8f5);
+  --meteo-gram-rain: light-dark(#207a83, #5fd0dc);
+  --meteo-gram-lift: light-dark(#856400, #e8c44a);
+  --meteo-gram-sun: light-dark(#8f600f, #f0c259);
+  --meteo-gram-smoke: light-dark(#7c4e32, #d9a07b);
+  --meteo-gram-gust: light-dark(#355963, #8ec5d4);
+  --meteo-sounding-temp: light-dark(#913b0c, #ff9b6a);
+  --meteo-sounding-dewpoint: light-dark(#3a7d4f, #6bd48c);
+  --meteo-sounding-parcel: light-dark(#6c4f96, #c0a3ef);
+  --meteo-sounding-lcl: light-dark(#6c4f96, #c0a3ef);
+  --meteo-sounding-boundary: light-dark(#945f0c, #e8b349);
+  --meteo-sounding-cloud-base: light-dark(#355963, #8ec5d4);
+  --meteo-sounding-usable: light-dark(#1d6f9e, #66c2f5);
+  --meteo-sounding-wind: light-dark(#355963, #8ec5d4);
+  --meteo-sounding-trigger: light-dark(#b3402e, #ff7b6b);
+  --meteo-hodo-curve: light-dark(#355963, #8ec5d4);
+  --meteo-hodo-climb: light-dark(#1d6f9e, #66c2f5);
+  --meteo-hodo-shear: light-dark(#913b0c, #ff9b6a);
+  --meteo-board-window: light-dark(#1d6f9e, #66c2f5);
+  --meteo-board-limit: light-dark(#b3402e, #ff7b6b);
+  --meteo-board-cap: light-dark(#8a4a08, #f0a654);
+  --meteo-board-rain: light-dark(#207a83, #5fd0dc);
 }
 
-:where(.meteo-root[data-theme="light"]) {
+:where(
+  .meteo-root[data-theme="light"],
+  .meteo-briefing-deck[data-theme="light"],
+  .meteo-briefing-card[data-theme="light"]
+) {
   color-scheme: light;
 }
 
-:where(.meteo-root[data-theme="dark"]) {
+:where(
+  .meteo-root[data-theme="dark"],
+  .meteo-briefing-deck[data-theme="dark"],
+  .meteo-briefing-card[data-theme="dark"]
+) {
   color-scheme: dark;
 }
 
@@ -56,7 +112,7 @@
 .meteo-briefing-compare-board,
 .meteo-briefing-overview {
   font-family: var(--meteo-font, ui-sans-serif, system-ui, sans-serif);
-  color: var(--meteo-ink, #17232e);
+  color: var(--meteo-ink, light-dark(#17232e, #e7edf3));
   box-sizing: border-box;
 }
 
@@ -73,22 +129,22 @@
 .meteo-briefing-card {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
-  padding: 0.9rem 1rem;
-  background: var(--meteo-surface, #ffffff);
-  border: 1px solid var(--meteo-border, #dbe2e9);
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--meteo-surface, light-dark(#ffffff, #10161d));
+  border: 1px solid var(--meteo-border, light-dark(#dbe2e9, #2b3844));
   border-radius: var(--meteo-radius, 12px);
   box-shadow: var(
     --meteo-shadow,
-    0 1px 2px rgb(23 35 46 / 0.06),
-    0 8px 24px rgb(23 35 46 / 0.05)
+    0 1px 2px light-dark(rgb(23 35 46 / 0.06), rgb(0 0 0 / 0.35)),
+    0 8px 24px light-dark(rgb(23 35 46 / 0.05), rgb(0 0 0 / 0.3))
   );
 }
 
 .meteo-briefing-deck {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.7rem;
   width: 100%;
 }
 
@@ -105,13 +161,13 @@
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.01em;
-  color: var(--meteo-ink, #17232e);
+  color: var(--meteo-ink, light-dark(#17232e, #e7edf3));
 }
 
 .meteo-briefing-subtitle {
   margin: 0;
   font-size: 0.78rem;
-  color: var(--meteo-muted, #62717f);
+  color: var(--meteo-muted, light-dark(#4a5865, #a4b5c4));
   font-variant-numeric: tabular-nums;
 }
 
@@ -120,7 +176,7 @@
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--meteo-muted, #62717f);
+  color: var(--meteo-muted, light-dark(#4a5865, #a4b5c4));
 }
 
 /* ---------- toolbars & controls ---------- */
@@ -149,9 +205,9 @@
   min-height: 30px;
   padding: 0.25rem 0.65rem;
   border-radius: 999px;
-  border: 1px solid var(--meteo-border, #dbe2e9);
-  background: var(--meteo-surface-raised, #f4f6f9);
-  color: var(--meteo-ink, #17232e);
+  border: 1px solid var(--meteo-border, light-dark(#dbe2e9, #2b3844));
+  background: var(--meteo-surface-raised, light-dark(#f4f6f9, #212d3a));
+  color: var(--meteo-ink, light-dark(#17232e, #e7edf3));
   font-family: inherit;
   font-size: 0.78rem;
   font-weight: 600;
@@ -161,32 +217,33 @@
 }
 
 .meteo-briefing-pill:hover {
-  border-color: var(--meteo-accent, #0f7490);
+  border-color: var(--meteo-accent, light-dark(#0c6178, #45c3e0));
 }
 
 .meteo-briefing-pill:focus-visible,
 .meteo-briefing-stage:focus-visible,
 .meteo-briefing-select:focus-visible,
 .meteo-briefing-sort-btn:focus-visible,
-.meteo-briefing-row-btn:focus-visible {
-  outline: 2px solid var(--meteo-accent, #0f7490);
+.meteo-briefing-row-btn:focus-visible,
+.meteo-briefing-compare-row:focus-visible {
+  outline: 2px solid var(--meteo-accent, light-dark(#0c6178, #45c3e0));
   outline-offset: 2px;
 }
 
 .meteo-briefing-pill[aria-pressed="true"],
 .meteo-briefing-pill[aria-selected="true"] {
-  background: var(--meteo-accent, #0f7490);
-  border-color: var(--meteo-accent, #0f7490);
-  color: light-dark(#ffffff, #0d1319);
+  background: var(--meteo-accent, light-dark(#0c6178, #45c3e0));
+  border-color: var(--meteo-accent, light-dark(#0c6178, #45c3e0));
+  color: var(--meteo-accent-ink, light-dark(#ffffff, #0d1319));
 }
 
 .meteo-briefing-select {
   min-height: 30px;
   padding: 0.2rem 0.55rem;
   border-radius: 8px;
-  border: 1px solid var(--meteo-border, #dbe2e9);
-  background: var(--meteo-surface-raised, #f4f6f9);
-  color: var(--meteo-ink, #17232e);
+  border: 1px solid var(--meteo-border, light-dark(#dbe2e9, #2b3844));
+  background: var(--meteo-surface-raised, light-dark(#f4f6f9, #212d3a));
+  color: var(--meteo-ink, light-dark(#17232e, #e7edf3));
   font-family: inherit;
   font-size: 0.8rem;
   font-weight: 600;
@@ -201,8 +258,8 @@
   gap: 0.4rem 0.75rem;
   padding: 0.5rem 0.75rem;
   border-radius: 8px;
-  background: var(--meteo-surface-raised, #f4f6f9);
-  border: 1px solid var(--meteo-border, #dbe2e9);
+  background: var(--meteo-surface-raised, light-dark(#f4f6f9, #212d3a));
+  border: 1px solid var(--meteo-border, light-dark(#dbe2e9, #2b3844));
   font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
 }
@@ -215,24 +272,24 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.03em;
-  background: color-mix(in srgb, currentColor 13%, transparent);
-  color: var(--meteo-muted, #62717f);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--meteo-muted, light-dark(#4a5865, #b2c2d1));
 }
 
 .meteo-briefing-badge[data-tone="good"] {
-  color: var(--meteo-freshness-live, #12813d);
+  color: var(--meteo-freshness-live, light-dark(#0e6b31, #4ade80));
 }
 
 .meteo-briefing-badge[data-tone="warn"] {
-  color: var(--meteo-freshness-aging, #b45309);
+  color: var(--meteo-freshness-aging, light-dark(#8c4005, #fbbf24));
 }
 
 .meteo-briefing-badge[data-tone="alert"] {
-  color: var(--meteo-freshness-stale, #bb1d1d);
+  color: var(--meteo-freshness-stale, light-dark(#a61717, #fca5a5));
 }
 
 .meteo-briefing-badge[data-tone="accent"] {
-  color: var(--meteo-accent, #0f7490);
+  color: var(--meteo-accent, light-dark(#0c6178, #5ad0ec));
 }
 
 /* ---------- live readout inspector bar ---------- */
@@ -245,20 +302,20 @@
   min-height: 1.65rem;
   padding: 0.35rem 0.6rem;
   border-radius: 8px;
-  background: var(--meteo-surface-raised, #f4f6f9);
+  background: var(--meteo-surface-raised, light-dark(#f4f6f9, #212d3a));
   font-size: 0.8rem;
-  color: var(--meteo-muted, #62717f);
+  color: var(--meteo-muted, light-dark(#4a5865, #a4b5c4));
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
 
 .meteo-briefing-readout strong {
-  color: var(--meteo-ink, #17232e);
+  color: var(--meteo-ink, light-dark(#17232e, #e7edf3));
   font-weight: 700;
 }
 
 .meteo-briefing-readout-pin {
-  color: var(--meteo-cursor, #d97706);
+  color: var(--meteo-cursor-ink, light-dark(#9a5200, #f5a623));
   font-weight: 700;
   font-size: 0.72rem;
   text-transform: uppercase;
@@ -273,13 +330,13 @@
 
 .meteo-briefing-readout-label {
   font-size: 0.72rem;
-  color: var(--meteo-muted, #62717f);
+  color: var(--meteo-muted, light-dark(#4a5865, #a4b5c4));
 }
 
 .meteo-briefing-readout-value {
   font-family: var(--meteo-font-mono, ui-monospace, monospace);
   font-weight: 600;
-  color: var(--meteo-ink, #17232e);
+  color: var(--meteo-ink, light-dark(#17232e, #e7edf3));
 }
 
 /* ---------- interactive SVG stages ---------- */
@@ -292,10 +349,11 @@
   touch-action: pan-y;
 }
 
+/* Intrinsic 1:1 sizing on desktop via SVG width/height attributes; scales down smoothly on narrow viewports. */
 .meteo-briefing-stage svg,
 .meteo-briefing-key svg {
   display: block;
-  width: 100%;
+  max-width: 100%;
   height: auto;
 }
 
@@ -325,7 +383,7 @@
 .meteo-briefing-compare-scroll svg {
   display: block;
   min-width: 760px;
-  width: 100%;
+  max-width: 100%;
   height: auto;
 }
 
@@ -333,8 +391,10 @@
   cursor: pointer;
 }
 
-.meteo-briefing-compare-row:hover .meteo-board-lane {
-  stroke: var(--meteo-accent, #0f7490);
+.meteo-briefing-compare-row:hover .meteo-board-lane,
+.meteo-briefing-compare-row:focus-visible .meteo-board-lane {
+  stroke: var(--meteo-accent, light-dark(#0c6178, #45c3e0));
+  stroke-width: 1.5;
 }
 
 /* ---------- multi-site overview table ---------- */
@@ -356,18 +416,18 @@
 .meteo-briefing-table th {
   text-align: left;
   padding: 0.5rem 0.6rem;
-  border-bottom: 1px solid var(--meteo-border, #dbe2e9);
+  border-bottom: 1px solid var(--meteo-border, light-dark(#dbe2e9, #2b3844));
   font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--meteo-muted, #62717f);
+  color: var(--meteo-muted, light-dark(#4a5865, #a4b5c4));
   white-space: nowrap;
 }
 
 .meteo-briefing-table td {
   padding: 0.55rem 0.6rem;
-  border-bottom: 1px solid var(--meteo-grid, #e5eaef);
+  border-bottom: 1px solid var(--meteo-grid, light-dark(#e5eaef, #28333e));
   vertical-align: middle;
 }
 
@@ -380,18 +440,19 @@
 }
 
 .meteo-briefing-table tbody tr[data-clickable="true"]:hover {
-  background: var(--meteo-surface-raised, #f4f6f9);
+  background: var(--meteo-surface-raised, light-dark(#f4f6f9, #212d3a));
 }
 
 .meteo-briefing-table tbody tr[data-selected="true"] {
-  background: color-mix(in srgb, var(--meteo-accent, #0f7490) 10%, transparent);
+  background: color-mix(in srgb, var(--meteo-accent, light-dark(#0c6178, #45c3e0)) 10%, transparent);
 }
 
 .meteo-briefing-sort-btn {
   appearance: none;
   border: none;
   background: none;
-  padding: 0;
+  min-height: 28px;
+  padding: 0.2rem 0.25rem;
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
@@ -406,8 +467,9 @@
   appearance: none;
   border: none;
   background: none;
-  padding: 0;
-  color: var(--meteo-ink, #17232e);
+  min-height: 28px;
+  padding: 0.15rem 0;
+  color: var(--meteo-ink, light-dark(#17232e, #e7edf3));
   font: inherit;
   font-weight: 700;
   text-align: left;
@@ -415,7 +477,7 @@
 }
 
 .meteo-briefing-row-btn:hover {
-  color: var(--meteo-accent, #0f7490);
+  color: var(--meteo-accent, light-dark(#0c6178, #45c3e0));
 }
 
 .meteo-briefing-mono {
@@ -428,10 +490,19 @@
   padding: 0.85rem 1rem;
   font-size: 0.85rem;
   font-style: italic;
-  color: var(--meteo-muted, #62717f);
-  background: var(--meteo-surface-raised, #f4f6f9);
-  border: 1px dashed var(--meteo-border, #dbe2e9);
+  color: var(--meteo-muted, light-dark(#4a5865, #a4b5c4));
+  background: var(--meteo-surface-raised, light-dark(#f4f6f9, #212d3a));
+  border: 1px dashed var(--meteo-border, light-dark(#dbe2e9, #2b3844));
   border-radius: var(--meteo-radius, 12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meteo-briefing-pill,
+  .meteo-briefing-compare-row,
+  .meteo-briefing-table tbody tr {
+    transition: none;
+    animation: none;
+  }
 }
 
 }

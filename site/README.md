@@ -32,16 +32,17 @@ mise run //site:build         # -> site/dist/
 - `src/content/docs/docs/` is the Starlight documentation portal. Package-owned
   pages enter the collection via committed symlinks — including the document
   references and the forecast model feed reference
-  (`forecast/docs/forecast-model-feeds.mdx`). `docs/briefing`, `docs/station`,
-  and `docs/forecast` point directly at each package's `docs/` directory so
-  each package stays the single source for its docs.
+  (`forecast/docs/forecast-model-feeds.mdx`). `docs/briefing`, `docs/forecast`,
+  `docs/station`, `docs/grib`, `docs/j2k`, and `docs/core` point directly at
+  each package's `docs/` directory so each package stays the single source for
+  its docs.
 - `src/content/logbook/*.mdx` contains the logbook essays with validated
   frontmatter and explicit figure placement. `src/lib/logbook.ts` derives
   archive, navigation, and related-entry metadata from the collection.
 
 ## Deploying
 
-`mise run deploy` runs the repository check suite and deploys the static site
-from a clean `origin/main`. Pushes to `main` run the same task through GitHub
-Actions. [`wrangler.jsonc`](wrangler.jsonc) configures the Cloudflare Worker
-static-assets target.
+`mise run deploy` builds and deploys the static site from a clean
+`origin/main` without re-running the test suite. Pushes to `main` run the same
+task through GitHub Actions. [`wrangler.jsonc`](wrangler.jsonc) configures the
+Cloudflare Worker static-assets target.

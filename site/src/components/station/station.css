@@ -176,8 +176,8 @@
 
 .station-gallery-inner {
   display: grid;
-  gap: clamp(2.8rem, 6vw, 4.5rem);
-  padding-block: clamp(2.5rem, 5vw, 4rem);
+  gap: clamp(2rem, 4vw, 3rem);
+  padding-block: clamp(2rem, 4vw, 3rem);
 }
 
 /* The explicit-props section rides the same column but its own container

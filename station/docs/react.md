@@ -30,9 +30,10 @@ clock rules, backoff, and structured errors). Each hook accepts the handler's
 - **`useStationLive(base, stationId, { enabled, fetchInit, windowSeconds })`** →
   `{ station, samples, status, servedAt, receivedAtMs, error }`. Subscribes to
   `${base}/live` via
-  [the live store](/docs/station/client-data/#the-live-store). Use only for
+  [the live store](/docs/station/client-data/#the-live-store). Use for
   stations declaring `live` (WindNerd and Tempest with `deviceId`); unsupported
-  stations return 404 and remain in `backoff`.
+  stations return 404 and transition cleanly to `"unsupported"` without
+  retrying.
 - **`useStationClimatology(base, stationId)`** → fetches and caches the
   [climatology cube](/docs/station/climatology/).
 
@@ -72,7 +73,7 @@ themed in [Speed bands and your palette](/docs/station/theming/#speed-bands-and-
 
 ## Components
 
-Wind components convert speeds to `unit` (`"kmh" | "knots" | "mph" | "mps"`,
+Wind components convert speeds to `unit` (`"kmh" | "kt" | "mph" | "mps"`,
 default `"kmh"`). All components accept `strings` for label overrides and
 i18n; timestamped components also accept `formatTime`. Per-station components
 take `station` or `stationId`; fleet components take `stations`. Every
@@ -86,7 +87,7 @@ badge while loading).
 | `StationCard` | Compound station card (header, instrument, chart, summary) | `station`/`stationId`, `servedAt`, `receivedAtMs`, `thresholds`, `unit` |
 | `CurrentConditions` | Instrument dial with flanks and current readouts; calm hides needle, outages grey the dial | `station`/`stationId`, `servedAt`, `receivedAtMs`, `thresholds`, `unit` |
 | `WindHistoryChart` | Lull–gust band, graded mean trace, direction vane rows, interactive inspector | `thresholds`, `plotHeight`, `windowHours`, `compareOffsetDays`, `nightShading` |
-| `WindSampleStrip` | Live rolling sample chart matching the history chart's frame and vane rows | `samples`, `stationName`, `plotHeight` |
+| `WindSampleStrip` | Live rolling sample chart matching the history chart's frame and vane rows | `samples` or `station`/`stationId`, `stationName`, `plotHeight` |
 | `TrendChart` | Temperature (°C) or sea-level pressure (hPa) line chart; fixed series unit | `series: "temperature" \| "pressure"` |
 | `WindRose` | Direction percentage rose (no `unit`) | `station`/`stationId` or `points`, `sectorCount`, `thresholds`, `favorableDirections` |
 | `DailyPattern` | Vector-averaged typical day with compass row, Avg row, and coverage caption | `station`/`stationId` or `points`, `slotMinutes` (default 180), `utcOffsetMinutes`, `thresholds`, `favorableDirections` |
@@ -107,14 +108,18 @@ badge while loading).
   loaded points without refetching. `compareOffsetDays` (`1 | 2 | 3`) overlays
   a prior day shifted onto today's x-axis when history reaches far enough.
   `nightShading` shades sunset-to-sunrise spans from the station's coordinates.
-  Pointer hover previews values, click pins by timestamp, and touch pins
-  without hover preview. Shows the empty-history message when fewer than two
-  points exist.
-- **`WindSampleStrip`:** Accepts `samples` (from `useStationLive`) only.
-  Instantaneous samples stay ungraded, dropouts break the trace, and isolated
-  samples render as dots.
-- **`TrendChart`:** Null gaps break the trace without interpolation; fewer
-  than two measured points show "not measured".
+  Pointer hover previews values, click pins by timestamp, touch pins without
+  hover preview, and keyboard focus supports `ArrowLeft`, `ArrowRight`, `Home`,
+  `End`, and `Escape` to step or clear the pin. Shows the empty-history message
+  when fewer than two points exist.
+- **`WindSampleStrip`:** Accepts an explicit `samples` block (such as from
+  `useStationLive`) or reads `station.samples` from `StationFeedProvider`.
+  Instantaneous samples stay ungraded, dropouts break the trace, isolated
+  samples render as dots, sub-10-minute windows show seconds on x-axis ticks,
+  and keyboard navigation matches `WindHistoryChart`.
+- **`TrendChart`:** Null gaps break the trace without interpolation, keyboard
+  inspection matches `WindHistoryChart`, and fewer than two measured points
+  show "Not measured".
 - **`WindRose` & `ClimatologyRose`:** Show the empty-history or no-climatology
   message when data is missing. `ClimatologyRose` stacks wedges by the
   document's own thresholds and adds favourable share when arcs are set.
@@ -137,13 +142,16 @@ renders the default four-part layout (header, instrument, chart, summary);
 passing any `children` (even a conditional expression evaluating to `false` or
 `null`) enables composition mode so your chosen parts render in your order.
 Parts are available both as properties (`StationCard.Chart`) and flat named
-exports (`StationCardChart`, etc.) for RSC boundaries. Each part accepts
+exports (`StationCardChart`, etc.) for RSC boundaries. `StationCard.Chart`
+forwards `plotHeight`, `windowHours`, `compareOffsetDays`, and `nightShading`
+to `WindHistoryChart`, and the card shows freshness once in `StationCard.Header`
+rather than repeating it inside `StationCard.Instrument`. Each part accepts
 override props and throws if rendered outside `<StationCard>`.
 
 ```tsx
-<StationCard stationId="launch" unit="knots">
+<StationCard stationId="launch" unit="kt">
   <StationCard.Header />
-  <StationCard.Chart thresholds={{ unit: "knots", values: [6, 11, 15] }} />
+  <StationCard.Chart thresholds={{ unit: "kt", values: [6, 11, 15] }} />
   <StationCard.Summary />
 </StationCard> {/* omits instrument when a table already shows current readings */}
 ```
@@ -184,7 +192,7 @@ display unit while keeping the unrounded m/s value in `<data value="…">`.
 | `Readout` | Chart inspection `<output>` with bold `strong` lead and `parts` tail; set `ariaLive` to `"polite"` at rest and `"off"` while previewing |
 
 ```tsx
-<StationFeedProvider feed={feed} receivedAtMs={receivedAtMs} unit="knots">
+<StationFeedProvider feed={feed} receivedAtMs={receivedAtMs} unit="kt">
   <p>
     <Speed /> <Direction />, gusting <Gust />, <UpdatedAt />
   </p>
@@ -220,7 +228,7 @@ function BoardRow({ url }: { url: string }) {
   const { feed, receivedAtMs } = useStationFeed(url);
   return (
     <div className="meteo-root">
-      <StationFeedProvider feed={feed} receivedAtMs={receivedAtMs} unit="knots">
+      <StationFeedProvider feed={feed} receivedAtMs={receivedAtMs} unit="kt">
         {feed?.stations.map((station) => (
           <StationStrip key={station.id} stationId={station.id} />
         ))}
@@ -230,7 +238,7 @@ function BoardRow({ url }: { url: string }) {
 }
 ```
 
-For fully custom cells, combine root formatters (`speedFromMps`,
+For fully custom cells, combine root formatters (`convertSpeed`,
 `speedUnitLabel`, `stationFreshnessThresholds`) with `useStationFeed`,
 `useFreshness`, and `FreshnessBadge`. See
 [Strings and formatting](/docs/station/client-data/#strings-and-formatting) for

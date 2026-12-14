@@ -1,27 +1,27 @@
 ---
-title: "Measured against the sky"
+title: "Checking smoke forecasts against GOES-18"
 summary: "GOES-18 downward shortwave and aerosol optical depth arrive as observation models; on their first live day, four sites read 554–623 W/m² under a BC plume that thinned from AOT 3.0 to 1.4 in under two hours"
 section: "Smoke and radiation"
 kind: "case-study"
 published: 2026-08-14
-updated: 2026-08-14
+updated: 2026-12-14
 status: "current"
 order: 10
 scenarios: []
 thumbnail: "observed-sky"
 ---
 
-# Measured against the sky
+# Checking smoke forecasts against GOES-18
 
 The w* smoke correction in [Smoke and thermals](/logbook/smoke-and-thermals/) relies on transmittance constants taken from published studies rather than local measurements. The August 2026 British Columbia smoke event was the first chance to compare those curves with GOES-18 satellite observations over the same sites.
 
 ## Measured irradiance
 
-The catalogue includes GOES-18 satellite-measured downward shortwave radiation as an observation model (`goes18-dsr`), publishing ten-minute [observation documents](/docs/briefing/observation-document/) for each configured site. On the first live day, all four sites read 554–623 W/m² (all quality-good) during a smoky late morning \[observed 2026-08-10], compared with roughly 650–700 W/m² under a clear sky at that hour. Pairing measured irradiance with smoke optical depth tests the same relationship that exp(−0.16·τ) approximates, and any operator publishing both datasets builds an ongoing record of it.
+The catalogue includes GOES-18 satellite-measured downward shortwave radiation as an observation model (`goes18-dsr`), which publishes ten-minute [observation documents](/docs/briefing/observation-document/) for each configured site. On the first live day, all four sites read 554–623 W/m² (all quality-good) during a smoky late morning \[observed 2026-08-10], compared with roughly 650–700 W/m² under a clear sky at that hour. Pairing measured irradiance with smoke optical depth tests the same relationship that exp(−0.16·τ) approximates, and any operator publishing both datasets builds an ongoing record of it.
 
 ## Measured smoke optical depth
 
-GOES-18 aerosol optical depth (`goes18-aod`) is the catalogue's second observation model. With it enabled, a Meteogram can show three independent smoke strips side by side: RAQDPS forecast AOT, HRRR's coupled smoke AOT, and GOES-18 measured AOT. All three report optical depth at 550 nm under the same field name and share one haze tint and key chip so they compare directly. Like other observations, the measured strip renders below the provenance divider. Because it is a daytime optical retrieval, gaps mean no valid retrieval was accepted, not clear air.
+GOES-18 aerosol optical depth (`goes18-aod`) is the catalogue's second observation model. On a Meteogram for a model that publishes inline optical depth (HRRR or RRFS), the forecast smoke strip and the GOES-18 measured AOT strip compare directly: both report 550 nm optical depth under the field name `aot` and share one haze tint and key chip. On a profile with joined RAQDPS smoke, RAQDPS supplies near-surface PM2.5 without optical depth or haze tint because its column-mass field is excluded, while the GOES-18 strip supplies measured optical depth on its own row. Like other observations, the measured strip renders below the provenance divider. Because it is a daytime optical retrieval, a blank hour means no retrieval passed quality checks; it never indicates clear air.
 
 Comparing forecast and measured smoke checks whether the plume the [smoke-adjusted view](/logbook/smoke-and-thermals/#the-adjusted-view) uses is overhead at the forecast thickness. When the two diverge, the forecast plume's position, timing, or density is off, and any smoke-adjusted thermal reading inherits that error. Satellite retrievals only cover up to the present, so forecasts still handle the hours ahead. During the strip's first live afternoon in the same BC smoke event, GOES-18 tracked the plume over one of the four sites thinning from AOT 3.0 to 1.4 in under two hours \[observed 2026-08-10].
 

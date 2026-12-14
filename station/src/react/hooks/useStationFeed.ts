@@ -1,8 +1,8 @@
 "use client";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createStationFeedStore } from "../../client/index.js";
 import type { PollError } from "../../client/index.js";
-import type { StationFeed } from "../../index.js";
+import type { StationFeed } from "../../contract.js";
 import { usePoller } from "./usePolledJson.js";
 
 export function useStationFeed(
@@ -21,25 +21,27 @@ export function useStationFeed(
 } {
   const { pollSeconds, enabled = true, fetchInit, initialData } = options;
   const fetchInitRef = useRef(fetchInit);
-  fetchInitRef.current = fetchInit;
-  const initialRef = useRef(initialData);
-  const mountUrlRef = useRef(url);
+  const [mountSeed] = useState(() => ({ url, initialData }));
+
+  useEffect(() => {
+    fetchInitRef.current = fetchInit;
+  });
 
   const store = useMemo(
     () =>
       createStationFeedStore(url, {
         ...(pollSeconds != null ? { pollSeconds } : {}),
         fetchInit: () => fetchInitRef.current,
-        ...(url === mountUrlRef.current && initialRef.current != null
+        ...(url === mountSeed.url && mountSeed.initialData != null
           ? {
               initial: {
-                feed: initialRef.current.feed,
-                receivedAtMs: initialRef.current.receivedAtMs,
+                feed: mountSeed.initialData.feed,
+                receivedAtMs: mountSeed.initialData.receivedAtMs,
               },
             }
           : {}),
       }),
-    [url, pollSeconds],
+    [url, pollSeconds, mountSeed],
   );
   const { snapshot, refresh } = usePoller(store, enabled);
   return {

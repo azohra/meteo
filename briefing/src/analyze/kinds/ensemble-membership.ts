@@ -1,4 +1,5 @@
-import { isEnsembleValue, type Scalar, type ForecastHour } from "../../contract.js";
+import type { ForecastHour, Scalar } from "../../contract.js";
+import { isEnsembleValue } from "../../ensemble-guard.js";
 import { localDateKey, localHourOfDay } from "../../derive/day-window.js";
 import {
   leadHoursTo,

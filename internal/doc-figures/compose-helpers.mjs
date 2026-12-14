@@ -18,7 +18,29 @@ const { TOKEN_DEFAULTS } = await importDist(figuresRoot, "briefing/meteogram");
    follow the theme. Colors that are part of the figures' fixed face (the
    accent mark, the dark code panel and its syntax colors, the brand flag)
    stay resolved literals: they pair with each other, not with the page. */
-const chrome = (name, lightDefault) => `var(--meteo-gram-${name}, ${lightDefault})`;
+/** Split a CSS `light-dark(light, dark)` value into `[light, dark]`, or return `null`. */
+export function splitLightDark(value) {
+  if (typeof value !== "string" || !value.startsWith("light-dark(") || !value.endsWith(")")) {
+    return null;
+  }
+  const inner = value.slice("light-dark(".length, -1);
+  let depth = 0;
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] === "(") depth += 1;
+    else if (inner[i] === ")") depth -= 1;
+    else if (inner[i] === "," && depth === 0) {
+      return [inner.slice(0, i).trim(), inner.slice(i + 1).trim()];
+    }
+  }
+  return null;
+}
+
+/** Resolve a CSS `light-dark(light, dark)` value to its light arm for static SVG fallbacks. */
+export function lightArm(value) {
+  return splitLightDark(value)?.[0] ?? value;
+}
+
+const chrome = (name, lightDefault) => `var(--meteo-gram-${name}, ${lightArm(lightDefault)})`;
 
 export const PAGE = chrome("strip-bg", "#f4efe4");
 export const SURFACE = chrome("surface", TOKEN_DEFAULTS.surface);
@@ -32,13 +54,13 @@ export const INK = chrome("ink", TOKEN_DEFAULTS.ink);
 export const INK_SOFT = chrome("ink-soft", TOKEN_DEFAULTS["ink-soft"]);
 export const INK_MUTE = chrome("ink-mute", TOKEN_DEFAULTS["ink-mute"]);
 export const HALO = chrome("halo", TOKEN_DEFAULTS.halo);
-export const ACCENT = TOKEN_DEFAULTS.accent;
+export const ACCENT = lightArm(TOKEN_DEFAULTS.accent);
 export const ACCENT_STRONG = chrome("accent-strong", "#743008");
-export const ACCENT_INK = TOKEN_DEFAULTS.surface;
+export const ACCENT_INK = lightArm(TOKEN_DEFAULTS.surface);
 export const FLAG_ORANGE = "#da934a";
-export const CODE_BG = TOKEN_DEFAULTS.ink;
+export const CODE_BG = lightArm(TOKEN_DEFAULTS.ink);
 export const CODE_TEXT = "#e8e1cf";
-export const CODE_STRING = TOKEN_DEFAULTS["rh-95"];
+export const CODE_STRING = lightArm(TOKEN_DEFAULTS["rh-95"]);
 
 export const SANS = "IBM Plex Sans";
 export const MONO = "IBM Plex Mono";

@@ -18,6 +18,7 @@ import {
 import {
   REQUEST_TIMEOUT_S,
   USER_AGENT,
+  cancelResponseBody,
   keepAliveFetch,
   transportBackoff,
   type DownloadCounters,
@@ -65,6 +66,8 @@ export async function fetchBytes(
       });
       if (response.status === 200) {
         body = new Uint8Array(await response.arrayBuffer());
+      } else {
+        await cancelResponseBody(response);
       }
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
@@ -125,7 +128,18 @@ export interface LazyJ2kPool {
 
 export function lazyJ2kPool(options: J2kDecoderPoolOptions = {}): LazyJ2kPool {
   let poolPromise: Promise<J2kDecoderPool> | undefined;
-  const pool = (): Promise<J2kDecoderPool> => (poolPromise ??= createNodeJ2kDecoderPool(options));
+  const pool = (): Promise<J2kDecoderPool> => {
+    if (poolPromise === undefined) {
+      const pending = createNodeJ2kDecoderPool(options);
+      poolPromise = pending;
+      pending.catch(() => {
+        if (poolPromise === pending) {
+          poolPromise = undefined;
+        }
+      });
+    }
+    return poolPromise;
+  };
   return {
     decode: async (codestream) => (await pool()).decode(codestream, { transfer: true }),
     decodeSampled: async (codestream, scaling, indices) =>
@@ -194,7 +208,7 @@ export async function sampleDatamartField(
   let cached = sampledByMessage.get(message);
   if (cached === undefined || cached.key !== key) {
     const indices = Uint32Array.from(sites, (site) => points.get(site.slug)!.index);
-    cached = {
+    const entry = {
       key,
       pending: sampleFieldValuesAsync(field, indices, {
         ...(decodeJ2k !== undefined ? { decodeJ2k } : {}),
@@ -202,7 +216,13 @@ export async function sampleDatamartField(
         missingValue: ECCODES_MISSING_VALUE,
       }),
     };
-    sampledByMessage.set(message, cached);
+    sampledByMessage.set(message, entry);
+    entry.pending.catch(() => {
+      if (sampledByMessage.get(message) === entry) {
+        sampledByMessage.delete(message);
+      }
+    });
+    cached = entry;
   }
   const sampled = await cached.pending;
   const samples: Record<string, number | null> = {};

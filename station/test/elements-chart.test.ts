@@ -199,6 +199,13 @@ describe("meteo-wind-sample-strip inspector", () => {
 
     click(hitOf(element), 200);
     expect(readoutOf(element).getAttribute("aria-live")).toBe("polite");
+
+    /* Keyboard inspection on custom element charts. */
+    expect(hitOf(element).getAttribute("tabindex")).toBe("0");
+    hitOf(element).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(element.querySelector(".meteo-cursor")).not.toBeNull();
+    hitOf(element).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(element.querySelector(".meteo-cursor")).toBeNull();
   });
 });
 

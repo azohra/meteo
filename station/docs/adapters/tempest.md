@@ -4,8 +4,10 @@ description: "The WeatherFlow Tempest adapter: station id and access token, the 
 ---
 
 The WeatherFlow Tempest reports through WeatherFlow's cloud. This adapter
-reads WeatherFlow's REST observation endpoint and normalizes the latest
-observation into a [wire document](/docs/station/wire-contract/).
+reads the station observation REST endpoint for current conditions, and when
+`deviceId` is configured it also fetches per-device history and opens
+WeatherFlow's 3-second Rapid Wind WebSocket stream, normalizing all of them
+into [wire documents](/docs/station/wire-contract/).
 
 ## Configuration
 
@@ -55,12 +57,21 @@ each capability affects rendered components.
 
 ## Endpoint and the token-free cache key
 
-`GET https://swd.weatherflow.com/swd/rest/observations/station/<stationId>?token=…`
-(override the base URL with the `observationsUrl` direct-adapter option for
-tests and proxies).
+- **Station observations:** `GET https://swd.weatherflow.com/swd/rest/observations/station/<stationId>?token=…`
+  (override with `observationsUrl`). Responses cache for 60 s under
+  `tempest/<stationId>`.
+- **Device history (requires `deviceId`):** `GET https://swd.weatherflow.com/swd/rest/observations/device/<deviceId>?time_start=…&time_end=…&token=…`
+  (override with `deviceObservationsUrl`). Requests align to UTC day boundaries
+  and cache under `tempest/device/<deviceId>/<fromDay>-<toDay>` for 6 hours on
+  past days and 5 minutes on the current day.
+- **Live WebSocket (requires `deviceId`):** `wss://ws.weatherflow.com/swd/data?token=…`
+  (override with `wsUrl`). `openTempestLive` emits an `init` frame, subscribes
+  to `listen_rapid_start` and `listen_start`, merges live `obs_st` air
+  conditions over prior state, sends periodic keepalive `ping` frames, and
+  enforces connect and idle timeouts.
 
-Responses cache for 60 s under `tempest/<stationId>`, omitting the token so
-credentials never enter shared caches. Multi-tenant hosts should review
+Every cache key omits `token` so credentials never enter shared caches.
+Multi-tenant hosts should review
 [the cache trust model](/docs/station/adapters/#the-cache-trust-model).
 
 ## What the adapter guards

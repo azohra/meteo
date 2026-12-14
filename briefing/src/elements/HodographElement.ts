@@ -8,14 +8,27 @@ import {
   type HodographScene,
 } from "../hodograph/scene/index.js";
 import {
+  BRIEFING_STRINGS,
+  briefingEmptyMessage,
+  briefingEmptyRole,
+  hodographStageAriaLabel,
+} from "../strings.js";
+import {
+  compassDirection,
   formatAltitude,
+  formatPressure,
   formatSpeed,
   resolveDisplayUnits,
   type DisplayUnits,
   type ResolvedDisplayUnits,
 } from "../units.js";
-import { MeteoBriefingElement, parseUnitsFromAttributes } from "./lib/base.js";
-import { compass16, formatElementLocalTime, h } from "./lib/dom.js";
+import {
+  MeteoBriefingElement,
+  parseNumericAttr,
+  parseUnitsFromAttributes,
+  resolveBooleanAttr,
+} from "./lib/base.js";
+import { formatElementLocalTime, h } from "./lib/dom.js";
 import { buildHodographSvgDom, updateHodographSelectionDom } from "./lib/svg-dom.js";
 import { BriefingWidthObserver } from "./lib/width-observer.js";
 
@@ -28,9 +41,15 @@ export class HodographElement extends MeteoBriefingElement {
     "day",
     "time-zone",
     "size-px",
+    "floor-m",
+    "top-m",
+    "show-readout",
+    "hide-readout",
+    "include-stylesheet",
     "units",
     "speed-unit",
     "altitude-unit",
+    "pressure-unit",
   ];
 
   #profile: SiteForecast | null | undefined = undefined;
@@ -38,6 +57,7 @@ export class HodographElement extends MeteoBriefingElement {
   #units: DisplayUnits | undefined;
 
   #scene: HodographScene | null = null;
+  #lastProfile: SiteForecast | null = null;
   #lastUnits: ResolvedDisplayUnits = resolveDisplayUnits();
   #hoverIdx: number | null = null;
   #pinIdx: number | null = null;
@@ -92,6 +112,7 @@ export class HodographElement extends MeteoBriefingElement {
     this.#svg = null;
     this.#selectionLayer = null;
     this.#renderSig = null;
+    this.#lastProfile = null;
   }
 
   protected override render(): void {
@@ -108,11 +129,20 @@ export class HodographElement extends MeteoBriefingElement {
     if (!profile || !validAt) {
       this.#widthObserver.disconnect();
       this.#card = null;
+      this.#subtitle = null;
+      this.#readout = null;
+      this.#stage = null;
       this.#svg = null;
+      this.#selectionLayer = null;
       this.#scene = null;
       this.#renderSig = null;
+      this.#lastProfile = null;
       this.replaceChildren(
-        h("div", { class: "meteo-briefing-empty", role: "note" }, "No hodograph hour available."),
+        h(
+          "div",
+          { class: "meteo-briefing-empty", role: briefingEmptyRole(ambient) },
+          briefingEmptyMessage(ambient, BRIEFING_STRINGS.emptyHodograph),
+        ),
       );
       return;
     }
@@ -124,14 +154,20 @@ export class HodographElement extends MeteoBriefingElement {
         "aria-label": "Hodograph level readout",
         "aria-live": "polite",
       });
-      this.#stage = h("div", { class: "meteo-briefing-stage" });
+      this.#stage = h("div", {
+        class: "meteo-briefing-stage",
+        tabindex: 0,
+        role: "application",
+        "aria-label": hodographStageAriaLabel(profile.site.name),
+      });
+      this.#stage.addEventListener("keydown", (event) => this.#onKeyDown(event));
       this.#card = h(
         "div",
         { class: "meteo-briefing-hodograph meteo-briefing-card" },
         h(
           "div",
           { class: "meteo-briefing-header" },
-          h("span", { class: "meteo-briefing-microlabel" }, "Hodograph"),
+          h("span", { class: "meteo-briefing-microlabel" }, BRIEFING_STRINGS.hodographTitle),
           this.#subtitle,
         ),
         this.#readout,
@@ -140,13 +176,27 @@ export class HodographElement extends MeteoBriefingElement {
       this.replaceChildren(this.#card);
     }
 
-    const fixedAttr = this.getAttribute("size-px");
-    const fixedSize = fixedAttr ? Number(fixedAttr) : undefined;
-    const measured = this.#widthObserver.observe(this.#stage!);
-    const sizePx =
-      fixedSize !== undefined && Number.isFinite(fixedSize) && fixedSize > 0
-        ? fixedSize
-        : Math.min(420, Math.max(240, measured));
+    this.#stage!.setAttribute("aria-label", hodographStageAriaLabel(profile.site.name));
+
+    const fixedSize = parseNumericAttr(this, "size-px");
+    let sizePx: number;
+    if (fixedSize !== undefined && fixedSize > 0) {
+      this.#widthObserver.disconnect();
+      sizePx = fixedSize;
+    } else {
+      const measured = this.#widthObserver.observe(this.#stage!);
+      sizePx = Math.min(340, Math.max(240, measured));
+    }
+
+    const floorM = parseNumericAttr(this, "floor-m");
+    const topM = parseNumericAttr(this, "top-m");
+    const showReadout = resolveBooleanAttr(this, "show-readout", true, "hide-readout");
+    const showCaption = !showReadout;
+    const includeStylesheet = resolveBooleanAttr(this, "include-stylesheet", true);
+
+    if (this.#readout) {
+      this.#readout.style.display = showReadout ? "" : "none";
+    }
 
     const launch = this.#launch !== undefined ? this.#launch : (ambient?.launch ?? null);
     const attrUnits = parseUnitsFromAttributes(this);
@@ -159,29 +209,43 @@ export class HodographElement extends MeteoBriefingElement {
       profile.site.id,
       validAt,
       sizePx,
+      floorM ?? null,
+      topM ?? null,
       launch?.elevationM ?? null,
       units,
+      showCaption,
+      includeStylesheet,
     ]);
-    if (sig !== this.#renderSig || this.#svg === null) {
+    if (sig !== this.#renderSig || this.#lastProfile !== profile || this.#svg === null) {
+      this.#lastProfile = profile;
+      this.#renderSig = sig;
       const scene = buildHodographScene(profile, {
         validAt,
         launch,
         sizePx,
+        floorM,
+        topM,
         units,
+        showCaption,
       });
       if (!scene) {
         this.#scene = null;
         this.#svg = null;
+        this.#selectionLayer = null;
+        this.#subtitle!.textContent = "";
+        this.#readout!.replaceChildren();
         this.#stage!.replaceChildren(
           h("div", { class: "meteo-briefing-empty", role: "note" }, "Hour not in profile."),
         );
         return;
       }
       this.#scene = scene;
-      this.#renderSig = sig;
       this.#subtitle!.textContent = formatElementLocalTime(scene.validAt, timeZone);
 
-      const built = buildHodographSvgDom(scene, this.#idPrefix);
+      const built = buildHodographSvgDom(scene, this.#idPrefix, {
+        showCaption,
+        includeStylesheet,
+      });
       this.#svg = built.svg;
       this.#selectionLayer = built.selectionLayer;
       this.#svg.addEventListener("pointermove", (event) => this.#onPointerMove(event));
@@ -225,6 +289,31 @@ export class HodographElement extends MeteoBriefingElement {
     this.#updateSelection();
   }
 
+  #onKeyDown(event: KeyboardEvent): void {
+    if (!this.#scene) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.#pinIdx = null;
+      this.#hoverIdx = null;
+      this.#updateSelection();
+      return;
+    }
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const count = this.#scene.points.length;
+    if (count === 0) return;
+    event.preventDefault();
+    const delta = event.key === "ArrowUp" ? 1 : -1;
+    const current = this.#pinIdx ?? this.#hoverIdx;
+    this.#hoverIdx = null;
+    this.#pinIdx =
+      current === null
+        ? delta > 0
+          ? 0
+          : count - 1
+        : Math.min(count - 1, Math.max(0, current + delta));
+    this.#updateSelection();
+  }
+
   #updateSelection(): void {
     if (!this.#scene || !this.#selectionLayer || !this.#readout) return;
     const idx = this.#hoverIdx ?? this.#pinIdx;
@@ -240,14 +329,18 @@ export class HodographElement extends MeteoBriefingElement {
           null,
           this.#scene.climbBand?.shearVector
             ? `${this.#scene.climbBand.label} · ${this.#scene.climbBand.shearVector.label}`
-            : "Hover wind points to inspect level speed and shear.",
+            : BRIEFING_STRINGS.hodographHint,
         ),
       );
       return;
     }
 
     const pt = selection.point;
-    this.#readout.replaceChildren(
+    const nodes: Node[] = [];
+    if (this.#pinIdx !== null && this.#hoverIdx === null) {
+      nodes.push(h("span", { class: "meteo-briefing-readout-pin" }, BRIEFING_STRINGS.pinned));
+    }
+    nodes.push(
       h(
         "span",
         { class: "meteo-briefing-readout-item" },
@@ -267,9 +360,24 @@ export class HodographElement extends MeteoBriefingElement {
         h(
           "span",
           { class: "meteo-briefing-readout-value" },
-          `${compass16(pt.directionDeg)} ${Math.round(pt.directionDeg)}° · ${formatSpeed(pt.speedMps, this.#lastUnits.speed)}`,
+          `${compassDirection(pt.directionDeg)} ${Math.round(pt.directionDeg)}° · ${formatSpeed(pt.speedMps, this.#lastUnits.speed)}`,
         ),
       ),
     );
+    if (pt.pressureHpa !== null) {
+      nodes.push(
+        h(
+          "span",
+          { class: "meteo-briefing-readout-item" },
+          h("span", { class: "meteo-briefing-readout-label" }, "Isobar"),
+          h(
+            "span",
+            { class: "meteo-briefing-readout-value" },
+            formatPressure(pt.pressureHpa, this.#lastUnits.pressure),
+          ),
+        ),
+      );
+    }
+    this.#readout.replaceChildren(...nodes);
   }
 }

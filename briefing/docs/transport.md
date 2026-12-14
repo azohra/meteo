@@ -81,7 +81,15 @@ Test misses with `"miss" in result`:
 | `miss` | Meaning | Handling |
 | --- | --- | --- |
 | `"absent"` | HTTP 404 (model or site not published at this root) | Routine (for example a site outside a model's domain) |
-| `"invalid"` | Document exists but failed its contract guard | Contract break or malformed data; log `url` loudly |
+| `"invalid"` | Document exists but failed its contract guard | Contract break or schema skew; log `url` loudly |
+
+When `miss === "invalid"` and the response was well-formed JSON carrying a
+numeric `schemaVersion`, `DocumentMiss` also populates `declaredSchemaVersion`
+(the number in the payload) and `supportedSchemaVersion` (the version this
+package's guard accepts). If `declaredSchemaVersion > supportedSchemaVersion`,
+a newer publisher wrote the document — upgrade `@azohra/meteo.briefing` instead
+of debugging the bytes. When both fields are absent, the payload was not
+versioned JSON at all.
 
 Any HTTP error other than 404 throws `TransportHttpError` (with `status` and
 `url`). When both manifest and document miss, the manifest's miss is returned.
@@ -113,7 +121,10 @@ Four single-file loaders read the dataset root with the same `DocumentMiss` and
 Pass any WHATWG-compatible `fetch` (browser, Node, workers, or test stubs).
 Transport performs no caching or storage; caching policy and stale-pair
 handling belong to the caller. Type definitions for options and results are
-exported alongside the loaders. Only `transport` and server-side
-[`history`](/docs/briefing/history/) perform network I/O; every other briefing
-subpath is pure. See [Publish static output](/docs/forecast/static-output/) for
-the publishing side.
+exported alongside the loaders. [`/client`](/docs/briefing/client/) builds a
+reactive polling store on top of `/transport`, and [`/react`](/docs/briefing/react/)
+and [`/elements`](/docs/briefing/elements/) wrap `/client` when given a live
+dataset URL. Outside `/transport`, `/client`, `/react`, `/elements`, and
+server-side [`/history`](/docs/briefing/history/), every briefing subpath is
+pure. See [Publish static output](/docs/forecast/static-output/) for the
+publishing side.

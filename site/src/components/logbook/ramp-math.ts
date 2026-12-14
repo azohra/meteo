@@ -15,8 +15,14 @@ const MACHADO: Record<CvdKind, number[][]> = {
   ],
 };
 
+/** Unwraps `light-dark(#light, #dark)` to its light-arm hex for paper-plate ΔE checks. */
+function lightHex(value: string): string {
+  const match = value.trim().match(/^light-dark\(\s*(#[0-9a-f]{6})\s*,/i);
+  return match ? match[1]! : value.trim();
+}
+
 const hexToSrgb = (hex: string): number[] => {
-  const h = hex.trim().replace(/^#/, "");
+  const h = lightHex(hex).replace(/^#/, "");
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 };
 const srgbToLinear = (c: number): number =>
@@ -104,8 +110,8 @@ export interface SubjectRamp {
 
 export const DEFAULT_RAMP: SubjectRamp = {
   name: "shipped default",
-  hexes: CLASS_NAMES.map((name) => STABILITY_TOKEN_DEFAULTS[name]),
-  surface: TOKEN_DEFAULTS.surface,
+  hexes: CLASS_NAMES.map((name) => lightHex(STABILITY_TOKEN_DEFAULTS[name])),
+  surface: lightHex(TOKEN_DEFAULTS.surface),
 };
 
 export const CANADARASP_RAMP: SubjectRamp = {

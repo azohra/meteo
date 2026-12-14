@@ -1,13 +1,10 @@
 import { createStationFeedStore, createStationStore } from "../../client/index.js";
 import type { PollError, StationStore } from "../../client/index.js";
-import { localeFormatTime } from "../../index.js";
-import type {
-  FavorableDirection,
-  FormatTime,
-  SpeedThresholds,
-  StationFeed,
-  StationStringOverrides,
-} from "../../index.js";
+import { localeFormatTime } from "../../strings.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
+import type { StationFeed } from "../../contract.js";
 import { STATION_FEED_CONTEXT_KEY } from "../lib/ambient.js";
 import type { AmbientStationFeed } from "../lib/ambient.js";
 import {
@@ -74,8 +71,8 @@ export class StationFeedElement extends MeteoElement {
     const snapshot = this.#store?.feedSnapshot();
     const locale = this.getAttribute("locale");
     return {
-      feed: snapshot != null ? snapshot.feed : this.#feed,
-      receivedAtMs: snapshot != null ? snapshot.receivedAtMs : this.#receivedAtMs,
+      feed: snapshot?.feed ?? this.#feed,
+      receivedAtMs: snapshot?.feed != null ? snapshot.receivedAtMs : this.#receivedAtMs,
       strings: this.#strings,
       unit: unitAttribute(this.getAttribute("unit")),
       formatTime: this.#formatTime ?? (locale != null ? localeFormatTime(locale) : undefined),
@@ -225,10 +222,15 @@ export class StationFeedElement extends MeteoElement {
     live: boolean,
   ): FeedLikeStore {
     const fetchInit = () => this.#fetchInit;
+    const seed =
+      this.#feed != null && this.#receivedAtMs != null
+        ? { feed: this.#feed, receivedAtMs: this.#receivedAtMs }
+        : undefined;
     if (stationId != null) {
       const store = createStationStore(src, stationId, {
         ...(pollSeconds != null ? { pollSeconds } : {}),
         ...(currentPollSeconds != null ? { currentPollSeconds } : {}),
+        ...(seed != null ? { initialData: seed } : {}),
         fetchInit,
         live,
       });
@@ -246,6 +248,7 @@ export class StationFeedElement extends MeteoElement {
     }
     const store = createStationFeedStore(src, {
       ...(pollSeconds != null ? { pollSeconds } : {}),
+      ...(seed != null ? { initial: seed } : {}),
       fetchInit,
     });
     return {
@@ -267,13 +270,21 @@ export class StationFeedElement extends MeteoElement {
       this.#lastFeed = snapshot.feed;
       this.dispatchEvent(
         new CustomEvent("meteo-feed", {
+          bubbles: true,
+          composed: true,
           detail: { feed: snapshot.feed, receivedAtMs: snapshot.receivedAtMs },
         }),
       );
     }
     if (snapshot.error !== this.#lastError && snapshot.error != null) {
       this.#lastError = snapshot.error;
-      this.dispatchEvent(new CustomEvent("meteo-error", { detail: { error: snapshot.error } }));
+      this.dispatchEvent(
+        new CustomEvent("meteo-error", {
+          bubbles: true,
+          composed: true,
+          detail: { error: snapshot.error },
+        }),
+      );
     }
     this.#notify();
   }

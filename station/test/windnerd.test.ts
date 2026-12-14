@@ -59,6 +59,30 @@ describe("parseWindnerdRecords", () => {
     expect(parseWindnerdRecords(windnerdPayload(), 8675).temperatureC).toEqual([20.2, null, 22.6]);
   });
 
+  it("tolerates an absent temperature_avg column when hasTemperature is false", async () => {
+    const records = parseWindnerdRecords(
+      windnerdPayload({ temperature_avg: undefined }),
+      8675,
+      false,
+      false,
+    );
+    expect(records.temperatureC).toEqual([null, null, null]);
+
+    const noTempConfig = windnerdStationConfigSchema.parse({
+      vendor: "windnerd",
+      id: "notemp",
+      name: "Wind Only",
+      stationKey: "wind-only",
+      locationId: 8675,
+      hasTemperature: false,
+    });
+    const { environment } = stubEnvironment(() => windnerdPayload({ temperature_avg: undefined }));
+    const station = await loadWindnerdStation(noTempConfig, { environment });
+    expect(station.status).toBe("ok");
+    if (station.status !== "ok") return;
+    expect(station.reading.temperatureC).toBeNull();
+  });
+
   it("does not require the aggregated temperature spread", () => {
     expect(parseWindnerdRecords(windnerdPayload(), 8675).temperatureC).toHaveLength(3);
   });

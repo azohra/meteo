@@ -41,6 +41,30 @@ describe("parseIdx", () => {
       `bytes=${records[records.length - 1]!.offset}-`,
     );
   });
+
+  it("skips malformed HTML/error lines instead of emitting NaN offsets", () => {
+    const html = [
+      "<html><body>Error:502:Bad:Gateway:at:12:34:56</body></html>",
+      "1:notanumber:d=2026081200:TMP:850 mb:6 hour fcst:",
+      "1:0:d=2026081200:TMP:850 mb:6 hour fcst:",
+      "2:128:d=2026081200:UGRD:850 mb:6 hour fcst:",
+    ].join("\n");
+    const records = parseIdx(html);
+    expect(records).toHaveLength(2);
+    expect(records[0]!.offset).toBe(0);
+    expect(records[0]!.length).toBe(128);
+    expect(records[1]!.offset).toBe(128);
+    expect(records[1]!.length).toBeUndefined();
+    expect(parseIdx("<html><p>a:b:c:d:e:f</p></html>")).toEqual([]);
+  });
+
+  it("rejects non-monotonic decreasing byte offsets", () => {
+    const bad = [
+      "1:200:d=2026081200:TMP:850 mb:6 hour fcst:",
+      "2:100:d=2026081200:UGRD:850 mb:6 hour fcst:",
+    ].join("\n");
+    expect(() => parseIdx(bad)).toThrow(/non-monotonic/);
+  });
 });
 
 describe("byteRange", () => {

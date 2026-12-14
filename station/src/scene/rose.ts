@@ -63,7 +63,7 @@ export function windRoseScene(
   const sectorCount = rose.sectors.length;
   const maxFrequency = Math.max(...rose.sectors.map((sector) => sector.frequency));
   const halfWidthDeg = (360 / sectorCount / 2) * ROSE_PETAL_FILL;
-  const [ringLabelX, ringLabelY] = rosePolar(135, ROSE_MAX_RADIUS);
+  const [ringLabelX, ringLabelY] = rosePolar(135, ROSE_FAVORABLE_RING_RADIUS + 7);
   const favorable = favorableDirections != null && favorableDirections.length > 0;
   const baseLabel =
     stationName != null && stationName.trim() !== ""
@@ -183,8 +183,8 @@ export function windRoseScene(
             {
               class: "meteo-wind-rose-ring-label",
               "text-anchor": "start",
-              x: ringLabelX + 3,
-              y: ringLabelY + 9,
+              x: ringLabelX + 2,
+              y: ringLabelY + 4,
             },
             words.percentShare(Math.round(maxFrequency * 100)),
           )

@@ -8,6 +8,8 @@ import type { SceneChild, SceneNode } from "../../scene/node.js";
    `data-*` stay hyphenated in React too. */
 function reactName(name: string): string {
   if (name === "class") return "className";
+  if (name === "datetime") return "dateTime";
+  if (name === "tabindex") return "tabIndex";
   if (name.startsWith("aria-") || name.startsWith("data-") || !name.includes("-")) return name;
   return name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }

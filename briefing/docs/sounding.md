@@ -12,12 +12,13 @@ rendered a profile yet, start at
 
 ## Linear flyable-band profile
 
-The chart plots linear height (metres MSL from `site.modelElevationM`) against
-linear temperature rather than a skew-T. Because profile documents publish only
-flyable-band levels (up to 600 hPa on deterministic models, and fewer on
-ensembles), the plot stops at the top published level and states that ceiling
-below the axis instead of implying upper-air data. Unpublished derived heights
-omit their marks, and hours missing required medians return `null`.
+The chart plots linear height (metres MSL from `site.modelElevationM` by
+default, or feet when configured) against linear temperature (°C by default, or
+°F) instead of a skew-T. Because profile documents publish only flyable-band
+levels (up to 600 hPa on deterministic models, and fewer on ensembles), the
+plot stops at the top published level and states that ceiling below the axis
+instead of implying upper-air data. Unpublished derived heights omit their
+marks, and hours missing required medians return `null`.
 
 ## Build a scene for one hour
 
@@ -72,10 +73,10 @@ temperature, pressure), and toggle layers via `overlays`
 thermodynamic layers `dryAdiabats`, `moistAdiabats`, `buoyancy`, and
 `triggerTemperature`).
 
-For the same `validAt` hour, `@azohra/meteo.briefing/hodograph`
+For the same `validAt` hour,
+[`@azohra/meteo.briefing/hodograph`](/docs/briefing/hodograph/)
 (`buildHodographScene`, `renderHodographSvg`) plots the wind profile as a polar
-spiral coloured by altitude with the climb-band shear vector and interactive
-level hit-testing.
+spiral with the climb-band shear vector and interactive level hit-testing.
 
 ## Vertical resolution and parcel trace
 
@@ -83,10 +84,11 @@ level hit-testing.
   dots joined by straight solid segments, with the count and top printed below
   the plot (e.g. `5 published levels · top of column 2538 m`). No curved
   interpolation implies hidden structure between levels.
-- **Ensembles**: p25–p75 spread envelopes render behind the traces and marks at
+- **Ensembles**: p25-p75 spread envelopes render behind the traces and marks at
   published levels using straight segments.
 - **Wind ladder**: unthinned — one barb at the surface and one per published
-  level using 5, 10, and 50 km/h feathers.
+  level using 5, 10, and 50 unit feathers (km/h by default; configurable via
+  `DisplayUnits`).
 - **Lifted parcel and LCL**: a dashed trace lifts the surface parcel (p50 on
   ensembles, with no envelope) dry-adiabatically to its LCL and moist
   pseudo-adiabatically above, marking the LCL when inside the altitude domain.
@@ -110,7 +112,7 @@ Traces and marks label themselves directly on the plot:
 
 - Traces print their name beside a colour chip at the surface end.
 - Altitude marks and the LCL print their name and height on the clearer side of
-  the plot, stacking cleanly with leader ticks when displaced.
+  the plot, stacking without overlap and adding leader ticks when displaced.
 - `buildSoundingKeySpec(scene)` therefore keys only unlabelled encodings (level
   dot, ensemble envelope, calm circle — three entries at most). Pass
   `selfLabeled` (`SOUNDING_SELF_LABELED` for the full set) to include

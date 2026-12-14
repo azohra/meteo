@@ -7,7 +7,6 @@ import {
   nearestGridpoint,
   parseFields,
   parseGrid,
-  parseProduct,
   sampleFieldValues,
   type FetchRecordBatchOptions,
   type GribField,
@@ -18,6 +17,7 @@ import {
 import {
   REQUEST_TIMEOUT_S,
   USER_AGENT,
+  cancelResponseBody,
   transportBackoff,
   type DownloadCounters,
   type TransportFetch,
@@ -43,6 +43,7 @@ function retryingFetch(options: NoaaOptions): IdxFetch {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000),
         });
         if (response.status === 429 || response.status >= 500) {
+          await cancelResponseBody(response);
           settle?.(0, false);
           lastError = new Error(`NOAA ${url} failed with ${response.status}`);
         } else {
@@ -158,30 +159,6 @@ export function sampleSites(
     throw new Error("NOAA message contains no decodable field");
   }
   return sampleField(field, sites, maxDistanceKm, options.nearest ?? nearestGridpoint);
-}
-
-// GRIB2 code table 4.2, discipline 0 category 2.
-const UGRD_PARAMETER_NUMBER = 2;
-const VGRD_PARAMETER_NUMBER = 3;
-
-export function sampleSitesUv(
-  message: Uint8Array,
-  sites: readonly SampleSite[],
-  maxDistanceKm: number,
-  options: SampleOptions = {},
-): [Record<string, GridPointValue>, Record<string, GridPointValue>] {
-  const nearest = options.nearest ?? nearestGridpoint;
-  const byComponent = new Map<number, Record<string, GridPointValue>>();
-  for (const field of parseFields(message)) {
-    const component = parseProduct(field.section4).parameterNumber;
-    byComponent.set(component, sampleField(field, sites, maxDistanceKm, nearest));
-  }
-  const u = byComponent.get(UGRD_PARAMETER_NUMBER);
-  const v = byComponent.get(VGRD_PARAMETER_NUMBER);
-  if (u === undefined || v === undefined) {
-    throw new Error("NOAA paired-wind message is missing a U or V component");
-  }
-  return [u, v];
 }
 
 function sampleField(

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
 } from "react";
@@ -17,13 +18,21 @@ import {
   resolveHodographSelection,
 } from "../../hodograph/scene/index.js";
 import {
+  BRIEFING_STRINGS,
+  briefingEmptyMessage,
+  briefingEmptyRole,
+  hodographStageAriaLabel,
+} from "../../strings.js";
+import {
+  compassDirection,
   formatAltitude,
+  formatPressure,
   formatSpeed,
   resolveDisplayUnits,
   type DisplayUnits,
 } from "../../units.js";
-import { useBriefingContext } from "../BriefingProvider.js";
-import { compassDirection, formatLocalTime } from "../lib/format.js";
+import { useBriefingDataContext, useBriefingSelectionContext } from "../BriefingContext.js";
+import { formatLocalTime } from "../lib/format.js";
 import { HodographSvg } from "../lib/svg-views.js";
 import { useMeasuredWidth } from "../lib/use-measured-width.js";
 
@@ -45,18 +54,32 @@ export interface HodographProps {
 }
 
 export function Hodograph(props: HodographProps) {
-  const ctx = useBriefingContext();
-  const profile = props.profile !== undefined ? props.profile : (ctx?.profile ?? null);
-  const timeZone = props.timeZone ?? ctx?.timeZone ?? profile?.site.timeZone ?? "UTC";
-  const dateKey = props.dateKey !== undefined ? props.dateKey : (ctx?.selectedDay ?? null);
-  const launch = props.launch !== undefined ? props.launch : (ctx?.launch ?? null);
+  const dataCtx = useBriefingDataContext();
+  const selectionCtx = useBriefingSelectionContext();
+  const profile = props.profile !== undefined ? props.profile : (dataCtx?.profile ?? null);
+  const timeZone = props.timeZone ?? dataCtx?.timeZone ?? profile?.site.timeZone ?? "UTC";
+  const dateKey = props.dateKey !== undefined ? props.dateKey : (dataCtx?.selectedDay ?? null);
+  const launch = props.launch !== undefined ? props.launch : (dataCtx?.launch ?? null);
+
+  const unitSpeed = props.units?.speed ?? dataCtx?.units.speed;
+  const unitAltitude = props.units?.altitude ?? dataCtx?.units.altitude;
+  const unitTemperature = props.units?.temperature ?? dataCtx?.units.temperature;
+  const unitPressure = props.units?.pressure ?? dataCtx?.units.pressure;
+
   const units = useMemo(
-    () => resolveDisplayUnits(props.units ?? ctx?.units),
-    [props.units, ctx?.units],
+    () =>
+      resolveDisplayUnits({
+        speed: unitSpeed,
+        altitude: unitAltitude,
+        temperature: unitTemperature,
+        pressure: unitPressure,
+      }),
+    [unitSpeed, unitAltitude, unitTemperature, unitPressure],
   );
+
   const validAt =
     props.validAt ??
-    ctx?.selectedValidAt ??
+    selectionCtx?.selectedValidAt ??
     (profile ? defaultValidAtFor(profile, dateKey, timeZone) : null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -66,7 +89,9 @@ export function Hodograph(props: HodographProps) {
     fixedWidth: props.sizePx,
     enabled: profile !== null,
   });
-  const sizePx = props.sizePx ?? Math.min(420, Math.max(240, measuredW));
+  const sizePx = props.sizePx ?? Math.min(340, Math.max(240, measuredW));
+  const showReadout = props.showReadout !== false;
+  const showCaption = !showReadout;
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const idPrefix = `meteo-hodo-${reactId}`;
 
@@ -79,8 +104,9 @@ export function Hodograph(props: HodographProps) {
       floorM: props.floorM,
       topM: props.topM,
       units,
+      showCaption,
     });
-  }, [profile, validAt, launch, sizePx, props.floorM, props.topM, units]);
+  }, [profile, validAt, launch, sizePx, props.floorM, props.topM, units, showCaption]);
 
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [pinIdx, setPinIdx] = useState<number | null>(null);
@@ -129,24 +155,52 @@ export function Hodograph(props: HodographProps) {
     [scene],
   );
 
-  if (!scene) {
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!scene) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPinIdx(null);
+        setHoverIdx(null);
+        return;
+      }
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const count = scene.points.length;
+      if (count === 0) return;
+      event.preventDefault();
+      const delta = event.key === "ArrowUp" ? 1 : -1;
+      setHoverIdx(null);
+      setPinIdx((prev) => {
+        const current = prev ?? hoverIdx;
+        if (current === null) return delta > 0 ? 0 : count - 1;
+        return Math.min(count - 1, Math.max(0, current + delta));
+      });
+    },
+    [scene, hoverIdx],
+  );
+
+  if (!scene || !profile) {
     return (
-      <div className={`meteo-briefing-empty ${props.className ?? ""}`.trim()} role="note">
-        No hodograph hour available.
+      <div
+        className={`meteo-briefing-empty ${props.className ?? ""}`.trim()}
+        role={briefingEmptyRole(dataCtx)}
+      >
+        {briefingEmptyMessage(dataCtx, BRIEFING_STRINGS.emptyHodograph)}
       </div>
     );
   }
 
   const activePoint = selection?.point ?? null;
+  const isPinned = pinIdx !== null && hoverIdx === null;
 
   return (
     <div className={`meteo-briefing-hodograph meteo-briefing-card ${props.className ?? ""}`.trim()}>
       <div className="meteo-briefing-header">
-        <span className="meteo-briefing-microlabel">Hodograph</span>
+        <span className="meteo-briefing-microlabel">{BRIEFING_STRINGS.hodographTitle}</span>
         <span className="meteo-briefing-subtitle">{formatLocalTime(scene.validAt, timeZone)}</span>
       </div>
 
-      {props.showReadout !== false && (
+      {showReadout && (
         <output
           className="meteo-briefing-readout"
           aria-live={hoverIdx !== null ? "off" : "polite"}
@@ -154,6 +208,9 @@ export function Hodograph(props: HodographProps) {
         >
           {activePoint ? (
             <>
+              {isPinned && (
+                <span className="meteo-briefing-readout-pin">{BRIEFING_STRINGS.pinned}</span>
+              )}
               <span className="meteo-briefing-readout-item">
                 <span className="meteo-briefing-readout-label">Level</span>
                 <span className="meteo-briefing-readout-value">
@@ -171,7 +228,9 @@ export function Hodograph(props: HodographProps) {
               {activePoint.pressureHpa !== null && (
                 <span className="meteo-briefing-readout-item">
                   <span className="meteo-briefing-readout-label">Isobar</span>
-                  <span className="meteo-briefing-readout-value">{`${activePoint.pressureHpa} hPa`}</span>
+                  <span className="meteo-briefing-readout-value">
+                    {formatPressure(activePoint.pressureHpa, units.pressure)}
+                  </span>
                 </span>
               )}
             </>
@@ -179,18 +238,26 @@ export function Hodograph(props: HodographProps) {
             <span>
               {scene.climbBand?.shearVector
                 ? `${scene.climbBand.label} · ${scene.climbBand.shearVector.label}`
-                : "Hover wind points to inspect speed, bearing, and shear."}
+                : BRIEFING_STRINGS.hodographHint}
             </span>
           )}
         </output>
       )}
 
-      <div ref={wrapRef} className="meteo-briefing-stage">
+      <div
+        ref={wrapRef}
+        className="meteo-briefing-stage"
+        tabIndex={0}
+        role="application"
+        aria-label={hodographStageAriaLabel(profile.site.name)}
+        onKeyDown={handleKeyDown}
+      >
         <HodographSvg
           scene={scene}
           selection={selection}
           idPrefix={idPrefix}
           includeStylesheet={props.includeStylesheet}
+          showCaption={showCaption}
           svgRef={svgRef}
           onPointerMove={handlePointerMove}
           onPointerLeave={handlePointerLeave}

@@ -107,10 +107,10 @@
       "reason": "Convective hours stay within 6 m of the archived production profile; evening surface-inversion hours (02Z-04Z) now publish null instead of the earlier first-level-height fallback."
     },
     "derivedThermalVelocityMs": {
-      "absolute": 0.18,
+      "absolute": 0.21,
       "unit": "m/s",
-      "measuredMaximumDifference": 0.17,
-      "reason": "The archived profile used a sea-level air-density constant (0.0075516) and 1015 hPa reference; the current authority computes local surface density and 1000 hPa potential temperature at Red Mountain's 1217.3 m elevation."
+      "measuredMaximumDifference": 0.197,
+      "reason": "The archived v1 profile used a sea-level air-density constant (0.0075516) and 1015 hPa reference; the current authority computes local surface density and divides buoyancy flux by local absolute temperature T (removing the Exner bias from potential temperature theta) at Red Mountain's 1217.3 m elevation."
     },
     "derivedCloudBaseM": {
       "absolute": 52,
@@ -119,10 +119,10 @@
       "reason": "The archived profile used the earlier 121 m/C cloud-base approximation; the current authority uses the Bolton LCL calculation."
     },
     "derivedUsableLiftTopM": {
-      "absolute": 170,
+      "absolute": 325,
       "unit": "m",
-      "measuredMaximumDifference": 168.97,
-      "reason": "The archived profile returned cloudBaseM before checking the updraft-sink crossing across the bracketing level in hour 22Z, and convective hours inherit the local-density w* calculation."
+      "measuredMaximumDifference": 321.91,
+      "reason": "The archived v1 profile interpolated across coarse pressure levels and overshot boundaryLayerTopM (2714.4 m) to cloudBaseM (3036.3 m) in hour 22Z; the current authority evaluates the analytical Deardorff core profile bounded by min(cloudBaseM, boundaryLayerTopM) and inherits the local-density, Exner-free w* calculation."
     }
   },
   "attribution": {

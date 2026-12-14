@@ -78,6 +78,77 @@ describe("memoryStationArchive & JSONL persistence", () => {
     expect(aggregated[0]?.windDirectionDeg).toBeCloseTo(2, 0);
   });
 
+  it("includes calms in vector mean divisor so windVectorAvgMps never exceeds windAvgMps, and preserves pressure min/max", () => {
+    const points: StationSample[] = [
+      { ...sample("2026-08-05T12:00:00.000Z", 0.2, null), seaLevelPressureHpa: 1012.4 },
+      { ...sample("2026-08-05T12:05:00.000Z", 4.0, 90), seaLevelPressureHpa: 1016.8 },
+    ];
+    const aggregated = aggregateArchivePoints(points, 15);
+    expect(aggregated).toHaveLength(1);
+    expect(aggregated[0]?.windAvgMps).toBeCloseTo(2.1, 5);
+    expect(aggregated[0]?.windVectorAvgMps).toBeCloseTo(2.0, 5);
+    expect(aggregated[0]?.windVectorAvgMps).toBeLessThanOrEqual(aggregated[0]!.windAvgMps);
+    expect(aggregated[0]?.seaLevelPressureHpa).toBeCloseTo(1014.6, 5);
+    expect(aggregated[0]?.seaLevelPressureMinHpa).toBe(1012.4);
+    expect(aggregated[0]?.seaLevelPressureMaxHpa).toBe(1016.8);
+
+    /* Opposing equal winds cancel to zero vector -> windDirectionDeg is null. */
+    const opposing = aggregateArchivePoints(
+      [sample("2026-08-05T12:00:00.000Z", 4.0, 90), sample("2026-08-05T12:05:00.000Z", 4.0, 270)],
+      15,
+    );
+    expect(opposing[0]?.windVectorAvgMps).toBeCloseTo(0, 5);
+    expect(opposing[0]?.windDirectionDeg).toBeNull();
+  });
+
+  it("handles out-of-order appends in memoryStationArchive without breaking sorted range reads", async () => {
+    const archive = memoryStationArchive();
+    await archive.append("s1", [
+      sample("2026-08-05T12:10:00.000Z", 7),
+      sample("2026-08-05T12:00:00.000Z", 4),
+      sample("2026-08-05T12:05:00.000Z", 5),
+      sample("2026-08-05T12:05:00.000Z", 6),
+    ]);
+    const all = await archive.readAll?.("s1");
+    expect(all?.map((p) => [p.observedAt, p.windAvgMps])).toEqual([
+      ["2026-08-05T12:00:00.000Z", 4],
+      ["2026-08-05T12:05:00.000Z", 6],
+      ["2026-08-05T12:10:00.000Z", 7],
+    ]);
+  });
+
+  it("skips redundant archive.append calls on repeated polls with unchanged observations", async () => {
+    const backing = memoryStationArchive();
+    let appendCalls = 0;
+    const spiedArchive = {
+      append(stationId: string, samples: ReadonlyArray<StationSample>) {
+        appendCalls += 1;
+        return backing.append(stationId, samples);
+      },
+      readRange(stationId: string, fromMs: number, toMs: number) {
+        return backing.readRange(stationId, fromMs, toMs);
+      },
+    };
+    const stations: StationConfigInput[] = [
+      {
+        vendor: "tempest",
+        id: "base",
+        name: "Ridge Meadow",
+        stationId: 12345,
+        token: "tok",
+        archive: spiedArchive,
+      },
+    ];
+    const { environment } = stubEnvironment(
+      () => tempestPayload({ timestamp: Math.floor(Date.parse("2026-08-05T22:00:00Z") / 1_000) }),
+      "2026-08-05T22:13:00Z",
+    );
+    await loadStationFeed({ stations, environment });
+    expect(appendCalls).toBe(1);
+    await loadStationFeed({ stations, environment });
+    expect(appendCalls).toBe(1);
+  });
+
   it("computes non-DST standard offsets for IANA time zones", () => {
     expect(standardOffsetForTimeZone("America/Vancouver")).toBe(-480);
     expect(standardOffsetForTimeZone("Europe/Zurich")).toBe(60);

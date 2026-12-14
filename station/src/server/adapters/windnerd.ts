@@ -164,7 +164,12 @@ export const loadWindnerdStation = defineStationAdapter<
       }),
       loadWindnerdLocationEnrichment(config, environment, options),
     ]);
-    const records = parseWindnerdRecords(recordsText, config.locationId, config.hasPressure);
+    const records = parseWindnerdRecords(
+      recordsText,
+      config.locationId,
+      config.hasPressure,
+      config.hasTemperature,
+    );
     const points = windnerdHistoryPoints(records, config);
     const last = points[points.length - 1];
     if (!last) return { unavailable: "not_reporting" };
@@ -322,6 +327,7 @@ export async function loadWindnerdHistory(
     }),
     config.locationId,
     config.hasPressure,
+    config.hasTemperature,
   );
   const points = windnerdHistoryPoints(records, config).filter((point) => {
     const observedMs = Date.parse(point.observedAt);
@@ -809,6 +815,7 @@ export function parseWindnerdRecords(
   value: string,
   locationId: number,
   hasPressure = false,
+  hasTemperature = true,
 ): WindnerdRecords {
   const data: unknown = JSON.parse(value);
   if (!isRecord(data) || !isRecord(data.records)) {
@@ -851,9 +858,9 @@ export function parseWindnerdRecords(
     gustSpeedMps: speeds("wind_max"),
     lullSpeedMps: speeds("wind_min"),
     observedAt: (dates as string[]).map((date) => recordTimeToIso(date, locationId)),
-    temperatureC: requiredSeries("temperature_avg"),
-    temperatureMinC: optionalSeries("temperature_min"),
-    temperatureMaxC: optionalSeries("temperature_max"),
+    temperatureC: hasTemperature ? requiredSeries("temperature_avg") : dates.map(() => null),
+    temperatureMinC: hasTemperature ? optionalSeries("temperature_min") : dates.map(() => null),
+    temperatureMaxC: hasTemperature ? optionalSeries("temperature_max") : dates.map(() => null),
     /* A declared board's average column is required; the min/max spread is optional. */
     stationPressureHpa: hasPressure
       ? requiredSeries("pressure_hpa_avg", STATION_PRESSURE_MIN_HPA, STATION_PRESSURE_MAX_HPA)

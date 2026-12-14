@@ -4,8 +4,8 @@ summary: "Why meteo added NOAA's NAM despite an October 2026 retirement date, pl
 section: "Catalogue growth"
 kind: "case-study"
 published: 2026-08-08
-updated: 2026-08-08
-status: "current"
+updated: 2026-12-14
+status: "historical"
 order: 5
 scenarios: []
 thumbnail: "model-succession"
@@ -16,39 +16,41 @@ import ModelLifecycleTimeline from "../../components/logbook/ModelLifecycleTimel
 
 # Adopting a model two months before its retirement
 
-I evaluated four candidate models in one pass: NOAA's NAM (12 km parent and 3 km CONUS nest), NOAA's RAP, and DWD's global ICON. Partway through, NCEP's SCN 26-48 announced that NAM retires on 2026-10-06 — the same day its successor becomes operational. I added both NAM entries anyway, because verifying the successor first showed that building NAM now completes almost all the work needed for the cutover.
+*Update: NAM retired on 2026-10-06 as scheduled. Both NAM slugs have since left `forecast/models.json`, and `rrfs` is now live in the catalogue. This entry records the August 2026 adoption decision and the schema work done ahead of cutover.*
+
+I evaluated four candidate models in one pass: NOAA's NAM (12 km parent and 3 km CONUS nest), NOAA's RAP, and DWD's global ICON. Partway through, NCEP's SCN 26-48 announced that NAM would retire on 2026-10-06 — the same day its successor became operational. I added both NAM entries anyway, because verifying the successor first showed that building NAM early completed almost all the work needed for cutover.
 
 ## Verifying NAM and RRFS
 
-The NAM feeds [verified cleanly](/docs/forecast/forecast-model-feeds/) across inventories, product splits, and decoding semantics. Under SCN 26-48, the Rapid Refresh Forecast System (RRFS) and its ensemble replace NAM, HREF, SREF, and all HiresW domains except Guam with no overlap period.
+The NAM feeds passed checks across inventories, product splits, and decoding semantics (see the [forecast model feed reference](/docs/forecast/forecast-model-feeds/)). Under SCN 26-48, the Rapid Refresh Forecast System (RRFS) and its ensemble replaced NAM, HREF, SREF, and all HiresW domains except Guam with no overlap period.
 
-Testing RRFS prototype output against the catalogue contract settled the decision. Its CONUS cutout uses the exact same grid as the NAM CONUS nest (which is also HRRR's grid). Aside from a new filename scheme and one field-semantics change, the NAM nest builder is the builder RRFS will need. Adopting NAM early puts most of the RRFS code through two months of live operation and builds up two months of archived NAM columns before cutover.
+Testing RRFS prototype output against the catalogue contract settled the decision. Its CONUS cutout uses the exact same grid as the NAM CONUS nest (which is also HRRR's grid). Aside from a new filename scheme and one field-semantics change, the NAM nest builder matched what RRFS needed. Adopting NAM early put most of the RRFS code through two months of live operation and built up two months of archived NAM columns before cutover.
 
-Cutover also simplifies the catalogue. NAM needs two entries because its 12 km parent and 3 km nest are separate integrations with different grids, horizons, and cadences; on cutover day, one `rrfs` entry replaces both with 3 km resolution and an 84-hour horizon.
+Cutover also simplified the catalogue. NAM needed two entries because its 12 km parent and 3 km nest were separate integrations with different grids, horizons, and cadences; on cutover day, one `rrfs` entry replaced both with 3 km resolution and an 84-hour horizon.
 
 ## Sunset as data
 
-A retirement date in reference prose cannot drive UI warnings, so the catalogue schema gained a `sunset` field recording a retirement date and a successor slug (see [`models.json`](https://github.com/azohra/meteo/blob/main/forecast/models.json)). Frontends can show upcoming replacements directly from the document, while `successor: null` covers retirements with no replacement. Both NAM entries shipped with `sunset` populated; RAP and HRRR will use it once their replacement dates under RRFS v2 and later releases are fixed.
+A retirement date in reference prose cannot drive UI warnings, so the catalogue schema gained a `sunset` field recording a retirement date and a successor slug (see [`models.json`](https://github.com/azohra/meteo/blob/main/forecast/models.json)). Frontends can show upcoming replacements directly from the document, while `successor: null` covers retirements with no replacement. Both NAM entries shipped with `sunset` populated; RAP and HRRR can use the same field once their replacement dates under RRFS v2 and later releases are fixed.
 
 <ModelLifecycleTimeline />
 
 ## Fixing vertical velocity
 
-Auditing vertical velocity across the candidates turned up an omission in existing models: HRRR and GFS have always published omega at every curated pressure level across their full horizons, yet the catalogue listed `verticalVelocity: false` for both because the builders had never fetched it. Because `false` is meant to mean the provider omits the field, I updated both builders to fetch and publish omega in the same change.
+Auditing vertical velocity across the candidates turned up an omission in existing models: HRRR and GFS had always published omega at every curated pressure level across their full horizons, yet the catalogue listed `verticalVelocity: false` for both because the builders had never fetched it. Because `false` means the provider omits the field, I updated both builders to fetch and publish omega in the same change.
 
-Looking ahead to RRFS also changed the field's type. RRFS publishes geometric vertical velocity *w* (m/s) rather than omega, so the engine will convert it during the build (ω ≈ −ρgw, with air density from level temperature and moisture). Like computing dew point from relative humidity or rotating grid-relative wind, that normalization belongs in the engine so `derive` stays a set of pure functions over published state. To keep converted values distinct from native ones, `verticalVelocity` is now a provenance token (`"omega"`, `"fromGeometricW"`, or `false`), matching how gust declarations distinguish hour-maximum from instantaneous readings.
+Looking ahead to RRFS also changed the field's type. RRFS publishes geometric vertical velocity *w* (m/s) rather than omega, so the engine converts it during the build with `omegaFromGeometricW` (ω ≈ −ρgw, with dry-air density ρ = p / (R_d · T) from level pressure and temperature). Like computing dew point from relative humidity or rotating grid-relative wind, that normalization belongs in the engine so `derive` stays a set of pure functions over published state. To keep converted values distinct from native ones, `verticalVelocity` is a provenance token (`"omega"`, `"fromGeometricW"`, or `false`), in the same way that gust declarations distinguish hour-maximum from instantaneous readings.
 
 <CapabilityProvenance />
 
 ## Two candidates declined
 
-- **RAP:** survives the October retirements and cycles hourly, but HRRR already publishes every field meteo uses at finer resolution from the same NOAA buckets, and RAP's replacement is scheduled.
-- **ICON global:** deferred despite offering an independent non-North-American physics and assimilation system, because it requires a new transport and lacks several contract fields.
+- **RAP** survived the October retirements and cycles hourly, but HRRR already publishes every field meteo uses at finer resolution from the same NOAA buckets, and RAP also faces scheduled replacement.
+- **ICON global** was deferred despite offering an independent non-North-American physics and assimilation system, because it requires a new transport and lacks several contract fields.
 
 ## Slug naming
 
-Embedding resolution in a slug like `gdps-15km` breaks whenever a provider upgrades its grid, forcing either a misleading name or a breaking rename (GDPS has changed resolution once, GFS twice, and RRFS will change engines under the same name).
+Embedding resolution in a slug like `gdps-15km` breaks whenever a provider upgrades its grid. Every upgrade then leaves a choice between a misleading name and a breaking rename (GDPS has changed resolution once, GFS twice, and RRFS will change engines under the same name).
 
 A slug therefore identifies a feed leg and survives any provider-declared continuity change (resolution, grid, or engine). Display strings format resolution from `gridKm`, and successors get a new slug linked through `sunset`.
 
-Qualifiers apply only to separately integrated or cycled siblings. `nam-conus-nest` uses NCEP's qualifier because the nest is a separate integration inside the parent. RRFS's `conus`, `ak`, `hi`, and `pr` files are distribution cutouts of one 3 km North-America integration, so its slug will be `rrfs`, not `rrfs-conus` — which cutout a builder fetches is a transport detail, not a second model.
+Qualifiers apply only to separately integrated or cycled siblings. `nam-conus-nest` used NCEP's qualifier because the nest was a separate integration inside the parent. RRFS's `conus`, `ak`, `hi`, and `pr` files are distribution cutouts of one 3 km North America integration, so the catalogue slug is `rrfs` rather than `rrfs-conus`; the builder selects the cutout at fetch time.

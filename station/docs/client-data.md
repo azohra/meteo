@@ -26,67 +26,70 @@ returns a store exposing `getSnapshot()`, `subscribe(listener)`, `start()`,
 `stop()`, and `refresh()`. `getSnapshot()` preserves referential identity
 until state changes.
 
-- **Visibility-gated:** Hidden tabs pause ticks and refetch immediately on
-  becoming visible (environments without `document` count as visible).
-- **No overlapping requests:** Slow responses never stack a second fetch, and
-  each request aborts after 15 s so a stalled upstream cannot stall the loop.
-- **Cadence from the feed:** The first interval starts after the first
-  response settles, using the document's advised cadence instead of a
-  pre-data default.
-- **Stale-on-error with structured errors:** Failed or invalid responses keep
-  the last validated document and record either `{ kind: "network", status? }`
-  or `{ kind: "contract", cause? }` (with the zod or JSON syntax error).
-- **Seeded initial state:** Passing `initial` (such as SSR-fetched data)
-  populates state before the first fetch without skipping that first poll.
-- **`fetchInit` and URL changes:** Pass an object or function for headers,
-  credentials, or cache mode; the poller's abort signal always takes
-  precedence. Changing `url` creates a fresh unseeded poller so stale data is
-  never served under a new address.
+Hidden tabs pause scheduled ticks and refetch immediately on return, with
+environments lacking `document` treated as visible. Slow responses never stack
+a second fetch, and each request aborts after 15 s (composed with any caller
+`fetchInit.signal` via `AbortSignal.any`) so a stalled upstream cannot wedge
+the loop. The first timer arms only after the initial response settles so
+intervals follow the document's advised cadence instead of a pre-data guess.
+
+Failed or invalid responses retain the last validated document and record
+either `{ kind: "network", status? }` or `{ kind: "contract", cause? }` (with
+the zod or JSON syntax error). Passing `initial` (such as SSR-fetched data)
+populates state before the first poll without skipping it. Pass `fetchInit` as
+an object or function for headers, credentials, or cache mode. Changing `url`
+creates a fresh unseeded poller so stale data never appears under a new
+address.
 
 ## The stores
 
-- **`createStationFeedStore(base, { pollSeconds?, fetchInit?, initial? })`**
-  polls `/feed`, using `pollSeconds`, else the fastest
-  `recommendedPollSeconds` in the last feed, else 60 s.
-- **`createStationCurrentStore(base, stationId, { pollSeconds?, fetchInit?,
-  initial? })`** polls `/current`, using `pollSeconds`, else the station's
-  `recommendedPollSeconds`, else 15 s.
-- **`createStationStore(base, stationId, options)`** runs both and folds them
-  via `mergeCurrent` (or replaces the `/current` leg with the live store when
-  `live: true`). Under the **clock rule**, `receivedAtMs` advances to the
-  current response's timestamp only when the merge applies; if the station is
-  unavailable or absent from the feed, the feed's timestamp stays so an
-  unavailable station does not inherit a fresher timestamp. Feed errors take
-  precedence over `/current` errors, and `refresh()` refreshes both legs.
+`createStationFeedStore(base, { pollSeconds?, fetchInit?, initial? })` polls
+`/feed` at `pollSeconds`, falling back to the fastest `recommendedPollSeconds`
+in the last feed or 60 s.
+`createStationCurrentStore(base, stationId, { pollSeconds?, fetchInit?, initial? })`
+polls `/current` at `pollSeconds`, the station's `recommendedPollSeconds`, or
+15 s.
+
+`createStationStore(base, stationId, options)` runs both legs and folds them
+through `mergeCurrent`, or replaces `/current` with the live store when
+`live: true`. Under the clock rule, `receivedAtMs` advances to the current
+response's timestamp only when the merge applies; if the station is unavailable
+or absent from the feed, the feed's timestamp stays so an unavailable station
+never inherits a fresher clock. Feed errors take precedence over `/current`
+errors, and `refresh()` refreshes both legs.
 
 For custom store composition, `@azohra/meteo.station` exports
 `foldCurrent(feed, feedReceivedAtMs, current, currentReceivedAtMs)`. If the
 feed marks a station `not_reporting`, an older `/current` response cannot
 reinstate its previous reading.
 
+`createStationClimatologyStore(url, { fetchInit? })` fetches a
+[climatology cube](/docs/station/climatology/) on demand via `load()` or
+`refresh()` and exposes `stop()` to abort an in-flight request cleanly without
+recording a network error.
+
 ## The live store
 
 `createStationLiveStore(base, stationId, { fetchInit?, windowSeconds? })`
 subscribes to `/live` and folds
 [SSE frames](/docs/station/wire-contract/#the-documents) into
-`{ status, station, samples, servedAt, receivedAtMs, error }`:
+`{ status, station, samples, sampleIntervalSeconds, servedAt, receivedAtMs, error }`:
 
-- `status` is `"connecting" | "open" | "backoff" | "stopped"`.
+- `status` is `"connecting" | "open" | "backoff" | "stopped" | "unsupported"`.
 - `station` seeds from `init`, updates in place from `reading`, and replaces
   `recentSummaries` whole on `summaries`.
 - `samples` keeps a rolling window (default 600 s), oldest first and
   deduplicated by `observedAt` across reconnects. `sampleIntervalSeconds`
   stays `null` until a samples-bearing frame arrives.
 
-Transport handling is built in:
-
-- **Exponential backoff:** Terminal `unavailable` frames, closes, contract
-  errors, and network failures reconnect with full-jitter backoff from 1 s to
-  30 s (reset on `init`), keeping the last station snapshot so its freshness
-  badge continues to age.
-- **Watchdog and visibility:** An idle watchdog aborts and reconnects after
-  60 s without a frame (including connect); hidden tabs disconnect and
-  reconnect on visibility, letting the new `init` frame refill the ring.
+Terminal `unavailable` frames, unexpected closes, contract errors, and network
+failures reconnect with full-jitter exponential backoff from 1 s to 30 s
+(reset on `init`), while the last station snapshot stays in place so its
+freshness badge continues to age. A permanent 404 response moves `status` to
+`"unsupported"` and stops the reconnect loop without retrying. An idle watchdog
+aborts and reconnects after 60 s without a frame (including connect). Hidden
+tabs disconnect quietly without recording an error or advancing backoff, then
+reconnect on visibility so the next `init` frame refills the ring.
 
 `liveSnapshotToCurrent(snapshot)` converts a live snapshot into a
 `StationCurrent` for `foldCurrent` (used internally when `live: true`).
@@ -128,8 +131,8 @@ import {
 ```
 
 `compareWindow` returns `null` unless the matched span's edges fall within one
-gap-scaled sample period of the requested window, preventing partial two-point
-overlay traces.
+gap-scaled sample period of the requested window, which avoids partial
+two-point overlay traces.
 
 ## Browsing the archive with an injected fetcher
 
@@ -153,10 +156,11 @@ in-flight requests for the same window, and leaves failures uncached so later
 requests retry.
 
 Because the library ships no archive pager UI, date-window helpers are
-exported alongside the store: `archivePeriodFor` (vendor resolution ladder),
-`archiveDayWindow` / `archiveDayValue` / `archiveDayStep` (local calendar-day
-stepping), and `archiveTrailingWindow` ("today"). Pass returned points to
-[`WindHistoryChart`](/docs/station/react/#components).
+exported alongside the store: `archivePeriodFor` (resolution ladder with
+`ARCHIVE_DEFAULT_PERIODS_MINUTES`), `archiveDayWindow` / `archiveDayValue` /
+`archiveDayStep` (calendar-day stepping in an optional IANA `timeZone`,
+defaulting to host local time), and `archiveTrailingWindow` ("today"). Pass
+returned points to [`WindHistoryChart`](/docs/station/react/#components).
 
 ## Display resolution — shared across bindings
 
@@ -181,7 +185,7 @@ Freshness follows the wire contract's
 via `freshness()`. Bindings re-evaluate every `FRESHNESS_REEVALUATE_MS`
 (30 s), so a station that stops reporting moves from `live` to `aging` to
 `stale` between polls. To keep SSR and hydration aligned, initial renders
-evaluate against `receivedAtMs` rather than `Date.now()`, switching to the
+evaluate against `receivedAtMs` rather than `Date.now()` and switch to the
 live clock after mount.
 
 ## Strings and formatting
@@ -192,12 +196,13 @@ output:
 
 - **Strings:** `defaultStrings`, `resolveStrings`, `mergeStringOverrides`,
   `localeFormatTime`.
-- **Formatters:** `roundSpeed`, `optionalSpeed`, one-decimal temperature,
-  `updatedAtText`, `summaryEntries`, `directionCell`.
+- **Formatters:** `convertSpeed`, `speedToMps`, `speedUnitLabel`, `roundSpeed`,
+  `optionalSpeed`, one-decimal temperature, `updatedAtText`, `summaryEntries`,
+  `directionCell`.
 - **Air-conditions formatters:** `airSummary`, `lastStrikeWords`, `airRows`.
 - **Instrument geometry:** `DIAL_*`, `ROSE_*`, and sparkline helpers
-  (`historyRuns`, `bandStrips`, scales), returning coordinates and path
-  strings only.
+  (`historyRuns`, `bandStrips`, scales) return coordinates and path strings
+  only.
 
 ## Stability
 

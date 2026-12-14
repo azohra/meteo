@@ -4,7 +4,9 @@ import {
   windArrowNode,
   type ReadoutPart,
 } from "../../scene/index.js";
-import type { FreshnessStatus, Station, StationStrings } from "../../index.js";
+import type { FreshnessStatus } from "../../derive.js";
+import type { Station } from "../../contract.js";
+import type { StationStrings } from "../../strings.js";
 import { h, type ElementChild } from "./h.js";
 import { renderScene } from "./render.js";
 

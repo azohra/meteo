@@ -12,8 +12,8 @@ import Figure from "../figure/Figure.astro";
    profile and deliberately not in the static file) sits far off this
    scale. */
 
-const X0 = 300;
-const X1 = 950;
+const X0 = 336;
+const X1 = 960;
 const BLOCK_H = 106;
 const LANE_DY = [40, 62];
 
@@ -107,8 +107,8 @@ const attributions = ["glo30", "lidarbc", "mrdem30"].map((id) => {
 
       {blocks.map(({ site, top, axisY, pickX, laneTop, ticks, lanes }) => (
         <g>
-          <text x="24" y={top + 24} class="el-name">{site.name}</text>
-          <text x="24" y={top + 40} class="el-name-sub">{site.slug}</text>
+          <text x="20" y={top + 24} class="el-name">{site.name}</text>
+          <text x="20" y={top + 40} class="el-name-sub">{site.slug}</text>
 
           <line x1={X0} y1={axisY} x2={X1} y2={axisY} class="el-axis" />
           {ticks.map((tick) => (
@@ -124,8 +124,8 @@ const attributions = ["glo30", "lidarbc", "mrdem30"].map((id) => {
 
           {lanes.map((lane) => (
             <g>
-              <text x="150" y={lane.y + 4} class="el-lane-label">{lane.label}</text>
-              <text x="150" y={lane.y + 15} class="el-lane-sub">{lane.sub}</text>
+              <text x="140" y={lane.y + 4} class="el-lane-label">{lane.label}</text>
+              <text x="140" y={lane.y + 15} class="el-lane-sub">{lane.sub}</text>
               <line x1={X0} y1={lane.y} x2={X1} y2={lane.y} class="el-lane" />
               {lane.kind === "pick" ? (
                 <path

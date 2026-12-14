@@ -7,8 +7,8 @@ export interface UsableLiftInputs {
   thermalVelocityMps: number;
   /** derived.cloudBaseM (MSL). */
   cloudBaseM: number;
-  /** hours[].levels — only heightM is read; must be ascending like the document. */
-  levels: ReadonlyArray<{ heightM: number }>;
+  /** Optional levels kept for caller compatibility; the Deardorff core profile is evaluated analytically. */
+  levels?: ReadonlyArray<{ heightM: number }>;
 }
 
 /** Normalized height where the Deardorff thermal core updraft profile peaks: z = 1 / 3.2 = 0.3125. */
@@ -22,9 +22,9 @@ function coreUpdraftMps(thermalVelocityMps: number, normalizedHeight: number): n
 }
 
 /**
- * Exact analytical crossing height z ∈ [0.3125, 1.0] where `coreUpdraftMps(w*, z) = sinkRateMps`,
- * used when published levels do not resolve the updraft falloff inside the boundary layer
- * (e.g., levels-free models or columns that end before the updraft drops below sink).
+ * Exact analytical crossing height z ∈ [0.3125, 1.0] where `coreUpdraftMps(w*, z) = sinkRateMps`.
+ * Evaluating the closed-form Deardorff profile directly avoids coarse-grid overshoot
+ * above `boundaryLayerTopM` and shallow-BL underestimation on sparse isobaric grids.
  */
 function analyticalNormalizedTop(thermalVelocityMps: number, sinkRateMps: number): number {
   if (coreUpdraftMps(thermalVelocityMps, 1.0) >= sinkRateMps) return 1.0;
@@ -40,65 +40,17 @@ function analyticalNormalizedTop(thermalVelocityMps: number, sinkRateMps: number
 
 /**
  * Height (MSL, metres) to which a pilot sinking at `sinkRateMps` can still
- * climb, or null when the strongest core never beats the sink rate. The
- * default 1.0 m/s reproduces the published usableLiftTopM convention; other
- * sink rates answer "what about my glider?" without republishing anything.
+ * climb, or null when the strongest core never beats the sink rate. Always
+ * satisfies `usableLiftTopM <= min(cloudBaseM, boundaryLayerTopM)`.
  */
 export function usableLiftTopM(inputs: UsableLiftInputs, sinkRateMps = 1.0): number | null {
-  const { modelElevationM, boundaryLayerTopM, thermalVelocityMps, cloudBaseM, levels } = inputs;
+  const { modelElevationM, boundaryLayerTopM, thermalVelocityMps, cloudBaseM } = inputs;
   if (boundaryLayerTopM === null || !Number.isFinite(sinkRateMps)) return null;
   const boundaryLayerDepthM = boundaryLayerTopM - modelElevationM;
   if (boundaryLayerDepthM <= 0 || thermalVelocityMps <= 0) return null;
   if (sinkRateMps <= 0) return Math.min(cloudBaseM, boundaryLayerTopM);
   if (thermalVelocityMps * 2.02 < sinkRateMps) return null;
 
-  let previousAltitudeAglM = boundaryLayerDepthM * 0.2;
-  let previousUpdraftMps = thermalVelocityMps * 1.97;
-  let evaluatedAnyLevel = false;
-
-  for (const level of levels) {
-    const altitudeAglM = level.heightM - modelElevationM;
-    if (altitudeAglM < boundaryLayerDepthM * 0.25) continue;
-    evaluatedAnyLevel = true;
-
-    const normalizedHeight = altitudeAglM / boundaryLayerDepthM;
-    const updraftMps = coreUpdraftMps(thermalVelocityMps, normalizedHeight);
-    if (updraftMps <= sinkRateMps) {
-      const deltaUpdraft = updraftMps - previousUpdraftMps;
-      const fraction =
-        deltaUpdraft === 0 ? 0 : clamp((sinkRateMps - previousUpdraftMps) / deltaUpdraft, 0, 1);
-      return Math.min(
-        cloudBaseM,
-        modelElevationM + previousAltitudeAglM + fraction * (altitudeAglM - previousAltitudeAglM),
-      );
-    }
-    if (level.heightM >= cloudBaseM) return cloudBaseM;
-    previousAltitudeAglM = altitudeAglM;
-    previousUpdraftMps = updraftMps;
-  }
-
-  // No published level resolved the updraft falloff below cloudBaseM: fall back
-  // to the analytical core profile inside the boundary layer rather than
-  // blindly claiming full boundary-layer height on marginal w*.
-  if (!evaluatedAnyLevel) {
-    const topAglM = analyticalNormalizedTop(thermalVelocityMps, sinkRateMps) * boundaryLayerDepthM;
-    return Math.min(cloudBaseM, modelElevationM + topAglM);
-  }
-  const topUpdraftMps = coreUpdraftMps(thermalVelocityMps, 1.0);
-  if (topUpdraftMps <= sinkRateMps && previousAltitudeAglM < boundaryLayerDepthM) {
-    const deltaUpdraft = topUpdraftMps - previousUpdraftMps;
-    const fraction =
-      deltaUpdraft === 0 ? 0 : clamp((sinkRateMps - previousUpdraftMps) / deltaUpdraft, 0, 1);
-    return Math.min(
-      cloudBaseM,
-      modelElevationM +
-        previousAltitudeAglM +
-        fraction * (boundaryLayerDepthM - previousAltitudeAglM),
-    );
-  }
-  return Math.min(cloudBaseM, boundaryLayerTopM);
-}
-
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.min(maximum, Math.max(minimum, value));
+  const topAglM = analyticalNormalizedTop(thermalVelocityMps, sinkRateMps) * boundaryLayerDepthM;
+  return Math.min(cloudBaseM, boundaryLayerTopM, modelElevationM + topAglM);
 }

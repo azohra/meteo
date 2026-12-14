@@ -19,6 +19,7 @@ import {
   round,
   RULE,
   RULE_STRONG,
+  splitLightDark,
   STRIP_BG,
   SURFACE,
   SURFACE_ACCENT,
@@ -1378,32 +1379,64 @@ const CLUB_TOKENS = {
   "halo-barb": "#0d1114",
 };
 
-function clubify(svg) {
-  let out = svg.replaceAll("meteo-gram", "meteo-club");
-  for (const [name, value] of Object.entries(CLUB_TOKENS)) {
-    out = out.replace(
-      new RegExp(`var\\(--meteo-club-${name},\\s*[^)]+\\)`, "g"),
-      `var(--meteo-club-${name}, ${value})`,
-    );
+function splitTopLevelFirst(value) {
+  let depth = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value[i] === "(") depth += 1;
+    else if (value[i] === ")") depth -= 1;
+    else if (value[i] === "," && depth === 0) {
+      return [value.slice(0, i).trim(), value.slice(i + 1).trim()];
+    }
   }
-  return out;
+  return [value.trim(), ""];
+}
+
+function replaceCssFunction(input, fnName, transform) {
+  const needle = `${fnName}(`;
+  let out = "";
+  let cursor = 0;
+  for (;;) {
+    const start = input.indexOf(needle, cursor);
+    if (start === -1) return out + input.slice(cursor);
+    out += input.slice(cursor, start);
+    let depth = 0;
+    let end = start + fnName.length;
+    for (; end < input.length; end += 1) {
+      if (input[end] === "(") depth += 1;
+      else if (input[end] === ")") {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    const inner = input.slice(start + needle.length, end);
+    out += transform(inner);
+    cursor = end + 1;
+  }
 }
 
 /* This plate DEMONSTRATES the token override, so its two chart panels must
    not themselves follow the page the plate sits on: each panel's tokens are
    resolved to literals — package defaults above, the club palette
    below — and only the frame around them stays page-chrome. */
-function pinTokens(svg, prefix = "meteo-gram") {
-  const reference = new RegExp(`var\\(--${prefix}-[\\w-]+,\\s*([^)]+)\\)`, "g");
-  /* Fallbacks can themselves be var() references (the per-element halo
-     tokens fall back through --meteo-gram-halo); each pass peels one level. */
-  let out = svg;
-  let previous;
-  do {
-    previous = out;
-    out = out.replace(reference, "$1");
-  } while (out !== previous);
-  return out;
+function pinTokens(svg, overrides = {}) {
+  const resolveValue = (value) => {
+    const unwrappedVars = replaceCssFunction(value, "var", (inner) => {
+      const [name, fallback] = splitTopLevelFirst(inner);
+      if (Object.hasOwn(overrides, name)) return overrides[name];
+      return resolveValue(fallback);
+    });
+    return replaceCssFunction(unwrappedVars, "light-dark", (inner) => {
+      const [light] = splitTopLevelFirst(inner);
+      return resolveValue(light);
+    });
+  };
+  return resolveValue(svg);
+}
+
+function clubOverrides() {
+  return Object.fromEntries(
+    Object.entries(CLUB_TOKENS).map(([name, value]) => [`--meteo-club-${name}`, value]),
+  );
 }
 
 async function composeTokenContrast(ctx) {
@@ -1429,15 +1462,21 @@ async function composeTokenContrast(ctx) {
     ...options,
   });
   const leftSvg = pinTokens(left.svg);
-  const rightSvg = pinTokens(clubify(right.svg), "meteo-club");
+  const rightSvg = pinTokens(right.svg.replaceAll("meteo-gram", "meteo-club"), clubOverrides());
 
   const gap = 20;
   const headerHeight = 26;
   const panelWidth = left.scene.width + 2;
   const panelHeight = headerHeight + left.scene.height + 2;
 
-  const panel = (y, title, chartMarkup) => `<g transform="translate(0 ${round(y)})">
+  const panel = (
+    y,
+    title,
+    chartMarkup,
+    chartGround = SURFACE,
+  ) => `<g transform="translate(0 ${round(y)})">
     <rect x="0" y="0" width="${round(panelWidth)}" height="${round(panelHeight)}" fill="${SURFACE}" stroke="${RULE}"/>
+    <rect x="1" y="${headerHeight}" width="${round(panelWidth - 2)}" height="${round(panelHeight - headerHeight - 1)}" fill="${chartGround}"/>
     ${t(10, 17, title, { font: MONO, size: 11, weight: 600, fill: INK_SOFT })}
     <path d="M0 ${headerHeight} h${round(panelWidth)}" stroke="${RULE}"/>
     ${chartMarkup}
@@ -1453,7 +1492,7 @@ async function composeTokenContrast(ctx) {
   ).markup;
 
   const body = `${panel(0, "package defaults", leftChart)}
-  ${panel(panelHeight + gap, "ancestor overrides --meteo-gram-*", rightChart)}`;
+  ${panel(panelHeight + gap, "ancestor overrides --meteo-gram-*", rightChart, CLUB_TOKENS.surface)}`;
 
   return frame({
     id: "token-contrast",
@@ -1500,7 +1539,17 @@ async function composeTokenReference(ctx) {
 
   const swatchEntry = (x, y, name, value) => {
     const parts = [];
-    if (isColor(value)) {
+    const pair = splitLightDark(value);
+    let shownValue = value;
+    if (pair) {
+      const [light, dark] = pair;
+      parts.push(
+        `<rect x="${round(x)}" y="${round(y)}" width="8" height="16" fill="${light}"/>`,
+        `<rect x="${round(x + 8)}" y="${round(y)}" width="8" height="16" fill="${dark}"/>`,
+        `<rect x="${round(x)}" y="${round(y)}" width="16" height="16" fill="none" stroke="${RULE}"/>`,
+      );
+      shownValue = `${light} / ${dark}`;
+    } else if (isColor(value)) {
       parts.push(
         `<rect x="${round(x)}" y="${round(y)}" width="16" height="16" fill="${value === "transparent" ? SURFACE : value}" stroke="${RULE}"/>`,
       );
@@ -1522,7 +1571,7 @@ async function composeTokenReference(ctx) {
     parts.push(t(x + 24, y + 12.5, name, { font: MONO, size: 12, fill: INK }));
     const valueMax = colWidth - 24 - nameWidth - 18;
     parts.push(
-      t(x + colWidth - 6, y + 12.5, truncate(value, Math.max(valueMax, 60)), {
+      t(x + colWidth - 6, y + 12.5, truncate(shownValue, Math.max(valueMax, 60)), {
         font: MONO,
         size: 12,
         fill: INK_MUTE,
@@ -1578,7 +1627,7 @@ async function composeTokenReference(ctx) {
     description: `Exported package defaults rendered as swatches and values: the ${stability.length}-class stability ramp, all ${tokens.length} renderer tokens, CAPE class thresholds, and default overlay states.`,
     caption:
       "Values come directly from TOKEN_DEFAULTS, STABILITY_TOKEN_DEFAULTS, DEFAULT_CAPE_CLASSES, and DEFAULT_OVERLAYS exported by @azohra/meteo.briefing/meteogram.",
-    units: "colours hex · type sizes px · CAPE J/kg",
+    units: "colours light / dark hex · type sizes px · CAPE J/kg",
     bodyWidth: width,
     bodyHeight: y,
     body: parts.join("\n  "),

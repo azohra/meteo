@@ -121,4 +121,27 @@ describe("TrendChart", () => {
     fireEvent.click(container.querySelector(".meteo-hit") as SVGRectElement, { clientX: 354 });
     expect(readout()?.textContent).toContain(defaultStrings.inspectHint);
   });
+
+  it("anchors the rightmost tick inward on narrow widths and supports keyboard inspection", () => {
+    const station = withPressure();
+    const points = station.history!.points;
+    const { container } = render(
+      <TrendChart formatTime={isoTime} series="pressure" station={station} />,
+    );
+    const ticks = Array.from(container.querySelectorAll(".meteo-tick"));
+    expect(ticks.length).toBe(4);
+    expect(ticks[0]?.getAttribute("text-anchor")).toBe("start");
+    expect(ticks[ticks.length - 1]?.getAttribute("text-anchor")).toBe("end");
+
+    const hit = container.querySelector(".meteo-hit") as SVGRectElement;
+    expect(hit.getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(hit, { key: "ArrowRight" });
+    expect(container.querySelector(".meteo-trend-readout strong")?.textContent).toBe(
+      isoTime(new Date(points[0]!.observedAt)),
+    );
+    fireEvent.keyDown(hit, { key: "Escape" });
+    expect(container.querySelector(".meteo-trend-readout")?.textContent).toContain(
+      defaultStrings.inspectHint,
+    );
+  });
 });

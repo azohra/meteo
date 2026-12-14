@@ -16,10 +16,10 @@ node forecast/dist/cli.js forecast build --model hrdps-continental \
   --sites scenarios/catalog/sites.json --output site/public/data-sample --max-steps 8
 ```
 
-`models.json` is `meteo forecast catalogue --output`, `runs.json` is
-`meteo forecast runs-index --output` over the captured manifest, and
-`sites.json` and `site-context.json` are verbatim copies from
-`scenarios/catalog/`.
+`models.json` is `meteo forecast catalogue --output`. `runs.json` matches the
+output of `meteo forecast runs-index --output`, which reads published manifests
+remotely from `METEO_DATA_BASE` or the configured S3 bucket. `sites.json` and
+`site-context.json` are verbatim copies from `scenarios/catalog/`.
 Re-running captures a newer run, so regeneration replaces the sample
 rather than reproducing it.
 

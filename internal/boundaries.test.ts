@@ -87,17 +87,102 @@ function sourceFiles(dir: string): string[] {
   return files;
 }
 
+function stripComments(source: string): string {
+  /* Walk string/template literals and comments in one pass so URLs inside
+     strings stay intact while prose in comments never produces false matches. */
+  return source.replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    (match) => (match.startsWith("//") || match.startsWith("/*") ? " " : match),
+  );
+}
+
+function extractImportSpecifiers(source: string): string[] {
+  const cleaned = stripComments(source);
+  const specifiers = new Set<string>();
+  /* Static `import ... from "..."` and `export ... from "..."` (including multiline). */
+  for (const match of cleaned.matchAll(/\b(?:import|export)\b[^"';]*?\bfrom\s+["']([^"']+)["']/g)) {
+    specifiers.add(match[1]);
+  }
+  /* Side-effect imports: `import "./register.js"`, `import "../styles.css"`. */
+  for (const match of cleaned.matchAll(/(?:^|[;{}\n])\s*import\s+["']([^"']+)["']/g)) {
+    specifiers.add(match[1]);
+  }
+  /* Dynamic imports: `import("node:fs")`, `import("./chunk.js", { ... })`. */
+  for (const match of cleaned.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*(?:,|\))/g)) {
+    specifiers.add(match[1]);
+  }
+  return [...specifiers];
+}
+
 function importSpecifiers(relPath: string): string[] {
   let specifiers = importSpecifiersCache.get(relPath);
   if (specifiers === undefined) {
     const source = readFileSync(join(ROOT, relPath), "utf-8");
-    specifiers = [...source.matchAll(/(?:import|export)[^"']*from\s+["']([^"']+)["']/g)].map(
-      (match) => match[1],
-    );
+    specifiers = extractImportSpecifiers(source);
     importSpecifiersCache.set(relPath, specifiers);
   }
   return specifiers;
 }
+
+function sourceEntries(entries: readonly string[]): string[] {
+  const files: string[] = [];
+  for (const entry of entries) {
+    const abs = join(ROOT, entry);
+    expect(existsSync(abs), `expected source path ${entry} to exist`).toBe(true);
+    if (statSync(abs).isDirectory()) {
+      files.push(...sourceFiles(entry));
+    } else {
+      files.push(entry);
+    }
+  }
+  return files;
+}
+
+function distJsFiles(entry: string): string[] {
+  const abs = join(ROOT, entry);
+  expect(existsSync(abs), `expected built artifact ${entry} to exist`).toBe(true);
+  if (!statSync(abs).isDirectory()) {
+    return [entry];
+  }
+  const files: string[] = [];
+  for (const name of readdirSync(abs)) {
+    const rel = posix.join(entry, name);
+    const childAbs = join(ROOT, rel);
+    if (statSync(childAbs).isDirectory()) {
+      files.push(...distJsFiles(rel));
+    } else if (name.endsWith(".js")) {
+      files.push(rel);
+    }
+  }
+  return files;
+}
+
+function findTransitiveImport(
+  entryRelPath: string,
+  predicate: (specifier: string) => boolean,
+): string[] | null {
+  const visited = new Set<string>();
+  const queue: Array<[string, string[]]> = [[entryRelPath, [entryRelPath]]];
+  while (queue.length > 0) {
+    const [current, chain] = queue.shift()!;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    const abs = join(ROOT, current);
+    if (!existsSync(abs)) continue;
+    for (const specifier of importSpecifiers(current)) {
+      if (predicate(specifier)) return [...chain, specifier];
+      if (!specifier.startsWith(".")) continue;
+      const next = resolveRelative(current, specifier);
+      if (!visited.has(next)) {
+        queue.push([next, [...chain, next]]);
+      }
+    }
+  }
+  return null;
+}
+
+const isZodSpecifier = (specifier: string): boolean =>
+  specifier === "zod" || specifier.startsWith("zod/");
 
 function resolveRelative(fromFile: string, specifier: string): string {
   return posix.normalize(posix.join(dirname(fromFile).split("\\").join("/"), specifier));
@@ -140,6 +225,29 @@ function scopedPackageName(specifier: string): string | null {
   const match = specifier.match(/^(@azohra\/[^/]+)(\/|$)/);
   return match ? match[1] : null;
 }
+
+describe("import extraction", () => {
+  it("catches static, side-effect, and dynamic imports while ignoring comments", () => {
+    const sample = [
+      'import { a, b } from "./a.js";',
+      'export * from "./reexport.js";',
+      'import "./register.js";',
+      'import "../styles.css";',
+      'const fs = await import("node:fs");',
+      'const mod = await import(\n  "./lazy.js",\n  { with: { type: "json" } }\n);',
+      '// import "commented-line.js";',
+      '/* import("commented-block.js") */',
+    ].join("\n");
+    expect(extractImportSpecifiers(sample).sort()).toEqual([
+      "../styles.css",
+      "./a.js",
+      "./lazy.js",
+      "./reexport.js",
+      "./register.js",
+      "node:fs",
+    ]);
+  });
+});
 
 describe("package surfaces (derived from the manifest)", () => {
   it("the foundation exports exactly its one curated surface", () => {
@@ -457,6 +565,96 @@ describe("capability profiles", () => {
         expect(specifier, `${file} imports ${specifier}`).not.toMatch(/^react(\/|$)/);
         expect(specifier, `${file} imports ${specifier}`).not.toMatch(/register\.js$/);
         expect(specifier, `${file} imports ${specifier}`).not.toMatch(/\.css$/);
+      }
+    }
+  });
+
+  it("briefing's browser subpaths never pull in node builtins (static or dynamic)", () => {
+    const browserEntries = [
+      "briefing/src/react",
+      "briefing/src/elements",
+      "briefing/src/client",
+      "briefing/src/derive",
+      "briefing/src/analyze",
+      "briefing/src/transport.ts",
+      "briefing/src/scene",
+      "briefing/src/svg",
+      "briefing/src/compare-board",
+      "briefing/src/sounding",
+      "briefing/src/hodograph",
+      "briefing/src/meteogram.ts",
+      "briefing/src/sounding.ts",
+      "briefing/src/compare.ts",
+      "briefing/src/contract.ts",
+    ];
+    for (const file of sourceEntries(browserEntries)) {
+      for (const specifier of importSpecifiers(file)) {
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(/^node:/);
+      }
+    }
+  });
+
+  it("station's browser subpaths never pull in node builtins (static or dynamic)", () => {
+    const browserEntries = [
+      "station/src/client",
+      "station/src/react",
+      "station/src/elements",
+      "station/src/scene",
+      "station/src/derive.ts",
+      "station/src/display.ts",
+      "station/src/strings.ts",
+      "station/src/geometry.ts",
+      "station/src/instruments.ts",
+    ];
+    for (const file of sourceEntries(browserEntries)) {
+      for (const specifier of importSpecifiers(file)) {
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(/^node:/);
+      }
+    }
+  });
+
+  it("built briefing/dist scene, derive, and analyze bundles carry zero zod imports (direct or transitive)", () => {
+    const entries = [
+      "briefing/dist/scene",
+      "briefing/dist/sounding/scene",
+      "briefing/dist/hodograph/scene",
+      "briefing/dist/compare-board",
+      "briefing/dist/derive",
+      "briefing/dist/analyze",
+      "briefing/dist/meteogram.js",
+      "briefing/dist/sounding.js",
+      "briefing/dist/hodograph/index.js",
+    ];
+    for (const entry of entries) {
+      const files = distJsFiles(entry);
+      expect(files.length, `${entry} contains built JS files`).toBeGreaterThan(0);
+      for (const file of files) {
+        const chain = findTransitiveImport(file, isZodSpecifier);
+        expect(chain, `${file} pulls in zod via ${chain?.join(" -> ")}`).toBeNull();
+      }
+    }
+  });
+
+  it("built station/dist display components and scene/derive modules carry zero zod imports (direct or transitive)", () => {
+    /* StationFeedElement wraps the polling feed store decoder, so only the
+       pure display components and rendering/derivation modules stay zod-free. */
+    const pollingWrappers = new Set(["station/dist/elements/elements/StationFeedElement.js"]);
+    const entries = [
+      "station/dist/scene",
+      "station/dist/react/components",
+      "station/dist/elements/elements",
+      "station/dist/display.js",
+      "station/dist/derive.js",
+      "station/dist/strings.js",
+      "station/dist/geometry.js",
+      "station/dist/instruments.js",
+    ];
+    for (const entry of entries) {
+      const files = distJsFiles(entry).filter((file) => !pollingWrappers.has(file));
+      expect(files.length, `${entry} contains built JS files`).toBeGreaterThan(0);
+      for (const file of files) {
+        const chain = findTransitiveImport(file, isZodSpecifier);
+        expect(chain, `${file} pulls in zod via ${chain?.join(" -> ")}`).toBeNull();
       }
     }
   });

@@ -3,10 +3,8 @@ import {
   parseSiteForecast,
   siteForecastSchema,
   type SiteContext,
-  type SiteContextEntry,
   type SiteForecast,
 } from "@azohra/meteo.briefing/contract";
-import type { ObservedWindPoint } from "@azohra/meteo.briefing";
 import { normalizeDegrees, type DirectionArc } from "@azohra/meteo.core";
 import rawSampleContext from "../../public/data-sample/site-context.json";
 import rawTestHill from "../../public/data-sample/hrdps-continental/sites/test-hill.json";
@@ -20,89 +18,123 @@ if (typeof window !== "undefined") {
   );
 }
 
-export interface PlaygroundScenarioEntry {
+export interface PlaygroundDatasetEntry {
   id: string;
+  group: "sample" | "scenario";
   label: string;
   summary: string;
   timeZone: string;
   launchElevationM: number;
   defaultArc: DirectionArc;
   hasPassiveSmoke: boolean;
-  profile: SiteForecast;
-  /** Present for multi-model presets so `<meteo-compare-board>` renders live. */
-  forecasts?: SiteForecast[];
+  /** Key in `PlaygroundPayload.profilesById` (or populated on-demand from `profileUrl`). */
+  profileId: string;
+  /** Same-origin static JSON path for bundled sample profiles loaded on demand. */
+  profileUrl?: string;
+  /** Keys in `PlaygroundPayload.profilesById` for multi-model presets. */
+  forecastIds?: string[];
 }
 
 export interface PlaygroundSiteOverviewEntry {
+  datasetId: string;
   siteId: string;
   siteName: string;
   timeZone: string;
   launchElevationM: number;
   launchWindows?: DirectionArc[];
-  siteContext?: SiteContextEntry | null;
-  profile: SiteForecast;
+  /** Key in `PlaygroundPayload.profilesById` (fetched on demand via `profileUrl`). */
+  profileId: string;
+  profileUrl: string;
 }
 
-export interface PlaygroundSiteOverviewSet {
-  id: "synthetic" | "sample";
-  label: string;
+export interface PlaygroundSiteOverview {
   day: string;
   note: string;
+  siteContextUrl: string;
   sites: PlaygroundSiteOverviewEntry[];
 }
 
-export interface PlaygroundVerificationFixture {
+export interface PlaygroundVerificationMeta {
   siteName: string;
   note: string;
-  forecasts: SiteForecast[];
-  observations: ObservedWindPoint[];
+  baseProfileId: string;
 }
 
 export interface PlaygroundPayload {
-  scenarios: PlaygroundScenarioEntry[];
-  siteOverviewSets: PlaygroundSiteOverviewSet[];
-  verification: PlaygroundVerificationFixture;
+  profilesById: Record<string, SiteForecast>;
+  datasets: PlaygroundDatasetEntry[];
+  siteOverview: PlaygroundSiteOverview;
+  verification: PlaygroundVerificationMeta;
 }
 
-function buildMultiModelPair(): PlaygroundScenarioEntry {
+function aspectArc(aspectDeg: number | undefined): DirectionArc {
+  if (typeof aspectDeg !== "number" || !Number.isFinite(aspectDeg)) {
+    return { fromDeg: 200, toDeg: 280 };
+  }
+  return {
+    fromDeg: Math.round(normalizeDegrees(aspectDeg - 45)),
+    toDeg: Math.round(normalizeDegrees(aspectDeg + 45)),
+  };
+}
+
+function buildDatasetsAndOverview(): {
+  profilesById: Record<string, SiteForecast>;
+  datasets: PlaygroundDatasetEntry[];
+  siteOverview: PlaygroundSiteOverview;
+} {
+  const profilesById: Record<string, SiteForecast> = {};
+  const datasets: PlaygroundDatasetEntry[] = [];
+
+  // 1. Teaching scenarios (6 distinct cases; deduplicated by profileId)
+  const convective = scenarioById("convective-cycle");
+  profilesById["scenario:convective-cycle"] = convective.profile;
+  datasets.push({
+    id: "convective-cycle",
+    group: "scenario",
+    label: "Fair-weather convective cycle",
+    summary: convective.lesson,
+    timeZone: convective.timeZone,
+    launchElevationM: convective.launch.elevationM,
+    defaultArc: { fromDeg: 180, toDeg: 260 },
+    hasPassiveSmoke: false,
+    profileId: "scenario:convective-cycle",
+  });
+
+  // Multi-model pair: store each run once in profilesById and reference by id.
   const earlier = scenarioById("model-timing-disagreement", "earlier");
   const later = scenarioById("model-timing-disagreement", "later");
-  const hrdps = siteForecastSchema.parse({
+  const hrdpsPair = siteForecastSchema.parse({
     ...earlier.profile,
     model: "hrdps-continental",
     site: { ...earlier.profile.site, name: "Synthetic Ridge (multi-model)" },
   });
-  const hrrr = siteForecastSchema.parse({
+  const hrrrPair = siteForecastSchema.parse({
     ...later.profile,
     model: "hrrr-conus",
     site: { ...later.profile.site, name: "Synthetic Ridge (multi-model)" },
   });
-  return {
+  profilesById["scenario:multi-model-hrdps"] = hrdpsPair;
+  profilesById["scenario:multi-model-hrrr"] = hrrrPair;
+  datasets.push({
     id: "multi-model-timing",
+    group: "scenario",
     label: "Multi-model timing (2 models)",
     summary:
-      "Two deterministic runs on the same day, two hours apart. Click model tabs or compare-board rows to switch the active Meteogram, sounding, and hodograph.",
+      "Two deterministic runs on the same day, two hours apart. Click model pills or compare-board rows to switch the active Meteogram, sounding, and hodograph.",
     timeZone: earlier.timeZone,
     launchElevationM: earlier.launch.elevationM,
     defaultArc: { fromDeg: 200, toDeg: 280 },
     hasPassiveSmoke: false,
-    profile: hrdps,
-    forecasts: [hrdps, hrrr],
-  };
-}
+    profileId: "scenario:multi-model-hrdps",
+    forecastIds: ["scenario:multi-model-hrdps", "scenario:multi-model-hrrr"],
+  });
 
-function buildScenarios(): PlaygroundScenarioEntry[] {
-  const specs: Array<{
+  const singleSpecs: Array<{
     id: string;
     label: string;
     defaultArc: DirectionArc;
     hasPassiveSmoke?: boolean;
   }> = [
-    {
-      id: "convective-cycle",
-      label: "Fair-weather convective cycle",
-      defaultArc: { fromDeg: 180, toDeg: 260 },
-    },
     {
       id: "shear-through-lift-band",
       label: "Wind shear through lift band",
@@ -115,203 +147,112 @@ function buildScenarios(): PlaygroundScenarioEntry[] {
       hasPassiveSmoke: true,
     },
     {
-      id: "morning-inversion-erodes",
-      label: "Morning inversion erodes",
-      defaultArc: { fromDeg: 200, toDeg: 280 },
-    },
-    {
-      id: "cloud-base-limits-lift",
-      label: "Cloud base caps lift",
-      defaultArc: { fromDeg: 200, toDeg: 280 },
-    },
-    {
       id: "cape-under-cap",
       label: "CAPE under weakening cap",
       defaultArc: { fromDeg: 200, toDeg: 280 },
     },
-    {
-      id: "front-arrival",
-      label: "Frontal arrival sequence",
-      defaultArc: { fromDeg: 190, toDeg: 270 },
-    },
-    {
-      id: "ensemble-wide",
-      label: "Wide ensemble spread (20 members)",
-      defaultArc: { fromDeg: 200, toDeg: 280 },
-    },
   ];
 
-  const entries: PlaygroundScenarioEntry[] = specs.map((spec) => {
+  for (const spec of singleSpecs) {
     const scenario = scenarioById(spec.id);
-    return {
+    const profileId = `scenario:${spec.id}`;
+    profilesById[profileId] = scenario.profile;
+    datasets.push({
       id: spec.id,
+      group: "scenario",
       label: spec.label,
       summary: scenario.lesson,
       timeZone: scenario.timeZone,
       launchElevationM: scenario.launch.elevationM,
       defaultArc: spec.defaultArc,
       hasPassiveSmoke: spec.hasPassiveSmoke === true,
-      profile: scenario.profile,
-    };
+      profileId,
+    });
+  }
+
+  const ensemble = scenarioById("ensemble-wide");
+  const memberCount = ensemble.profile.run.members;
+  profilesById["scenario:ensemble-wide"] = ensemble.profile;
+  datasets.push({
+    id: "ensemble-wide",
+    group: "scenario",
+    label:
+      typeof memberCount === "number"
+        ? `Wide ensemble spread (${memberCount} members)`
+        : "Wide ensemble spread",
+    summary: ensemble.lesson,
+    timeZone: ensemble.timeZone,
+    launchElevationM: ensemble.launch.elevationM,
+    defaultArc: { fromDeg: 200, toDeg: 280 },
+    hasPassiveSmoke: false,
+    profileId: "scenario:ensemble-wide",
   });
 
-  entries.splice(1, 0, buildMultiModelPair());
-  return entries;
-}
-
-function buildSiteOverviewSets(): PlaygroundSiteOverviewSet[] {
-  const syntheticSpecs: Array<{ id: string; arc: DirectionArc }> = [
-    { id: "convective-cycle", arc: { fromDeg: 180, toDeg: 260 } },
-    { id: "cloud-base-limits-lift", arc: { fromDeg: 190, toDeg: 270 } },
-    { id: "shear-through-lift-band", arc: { fromDeg: 190, toDeg: 270 } },
-    { id: "morning-inversion-erodes", arc: { fromDeg: 200, toDeg: 280 } },
-    { id: "cape-under-cap", arc: { fromDeg: 200, toDeg: 280 } },
-    { id: "persistent-inversion", arc: { fromDeg: 200, toDeg: 280 } },
-  ];
-
-  const syntheticSites: PlaygroundSiteOverviewEntry[] = syntheticSpecs.map(({ id, arc }) => {
-    const scenario = scenarioById(id);
-    return {
-      siteId: scenario.profile.site.id,
-      siteName: scenario.profile.site.name,
-      timeZone: scenario.timeZone,
-      launchElevationM: scenario.launch.elevationM,
-      launchWindows: [arc],
-      profile: scenario.profile,
-    };
-  });
-
+  // 2. Bundled HRDPS continental sample (3 BC sites) — metadata validated at build time;
+  // full documents already live under /data-sample/ and load on demand from the same origin.
   const sampleContext: SiteContext | null = parseSiteContext(rawSampleContext);
   const rawSamples: ReadonlyArray<unknown> = [rawTestHill, rawTestRidge, rawTestValley];
   const sampleSites: PlaygroundSiteOverviewEntry[] = [];
+
   for (const raw of rawSamples) {
     const profile = parseSiteForecast(raw);
     if (!profile) continue;
     const entry = sampleContext?.sites[profile.site.id] ?? null;
+    const launchElevationM = Math.round(
+      entry?.elevation.elevationM ?? profile.site.modelElevationM,
+    );
+    const defaultArc = aspectArc(entry?.terrain.aspectDeg);
+    const profileId = `sample:${profile.site.id}`;
+    const profileUrl = `/data-sample/hrdps-continental/sites/${profile.site.id}.json`;
+    const datasetId = `sample-${profile.site.id}`;
+    const timeZone = profile.site.timeZone ?? "America/Vancouver";
+
+    datasets.push({
+      id: datasetId,
+      group: "sample",
+      label: `${profile.site.name} (${launchElevationM.toLocaleString("en-CA")} m)`,
+      summary: `Bundled 8-hour HRDPS continental sample (2026-08-12 12Z) for ${profile.site.name}, BC, with terrain elevation from site-context.json.`,
+      timeZone,
+      launchElevationM,
+      defaultArc,
+      hasPassiveSmoke: false,
+      profileId,
+      profileUrl,
+    });
     sampleSites.push({
+      datasetId,
       siteId: profile.site.id,
       siteName: profile.site.name,
-      timeZone: profile.site.timeZone ?? "America/Vancouver",
-      launchElevationM: entry?.elevation.elevationM ?? Math.round(profile.site.modelElevationM),
-      siteContext: entry,
-      profile,
+      timeZone,
+      launchElevationM,
+      launchWindows: [defaultArc],
+      profileId,
+      profileUrl,
     });
   }
 
-  return [
-    {
-      id: "synthetic",
-      label: "Synthetic sites (6 launches)",
-      day: "2000-01-01",
-      note: "Six committed soaring scenarios on one shared day. Click any row to load that launch into the deck above.",
-      sites: syntheticSites,
-    },
-    {
-      id: "sample",
-      label: "Hosted HRDPS sample (3 BC sites)",
+  return {
+    profilesById,
+    datasets,
+    siteOverview: {
       day: "2026-08-12",
-      note: "Real 8-hour HRDPS continental sample with terrain elevation and aspect from site-context.json.",
+      note: "Three British Columbia test sites from the bundled 8-hour HRDPS continental sample (2026-08-12 12Z), with terrain elevation and aspect from site-context.json. Click any row to load that site in the forecast deck.",
+      siteContextUrl: "/data-sample/site-context.json",
       sites: sampleSites,
     },
-  ];
-}
-
-function buildVerificationFixture(): PlaygroundVerificationFixture {
-  const base = scenarioById("convective-cycle").profile;
-  const referenceMs = Date.UTC(2026, 6, 15, 6, 0, 0);
-  const referenceTime = new Date(referenceMs).toISOString().replace(".000Z", "Z");
-  const templateHours = base.hours;
-
-  // Expand to 36 forecast hours across 0-12h, 12-24h, and 24-48h lead buckets
-  // so every lead-time bucket has deterministic matched samples.
-  const hoursCount = 36;
-  const observations: ObservedWindPoint[] = [];
-
-  const makeModelProfile = (
-    modelSlug: string,
-    windBiasMps: number,
-    windJitterMps: number,
-    dirBiasDeg: number,
-    dirJitterDeg: number,
-    tempBiasC: number,
-    tempJitterC: number,
-    leadDriftFactor: number,
-  ): SiteForecast => {
-    const hours = Array.from({ length: hoursCount }, (_, idx) => {
-      const leadHours = idx + 1;
-      const validMs = referenceMs + leadHours * 3_600_000;
-      const validAt = new Date(validMs).toISOString().replace(".000Z", "Z");
-      const src = templateHours[idx % templateHours.length]!;
-      const wave = Math.sin(idx * 0.9 + 0.4);
-      const wave2 = Math.cos(idx * 1.3);
-      const drift = 1 + (leadHours / 36) * leadDriftFactor;
-
-      const baseWind = typeof src.surface.windSpeedMps === "number" ? src.surface.windSpeedMps : 3;
-      const baseDir =
-        typeof src.surface.windDirectionDeg === "number" ? src.surface.windDirectionDeg : 220;
-      const baseTemp = typeof src.surface.temperatureC === "number" ? src.surface.temperatureC : 18;
-
-      const obsWind = Math.max(1.8, Math.round((baseWind + 1.4 + wave * 0.6) * 100) / 100);
-      const obsDir = Math.round(normalizeDegrees(baseDir + wave2 * 14));
-      const obsTemp = Math.round((baseTemp + wave * 0.5) * 100) / 100;
-
-      if (modelSlug === "hrdps-continental") {
-        observations.push({
-          observedAt: validAt,
-          windSpeedMps: obsWind,
-          windDirectionDeg: obsDir,
-          temperatureC: obsTemp,
-        });
-      }
-
-      const fcWind = Math.max(
-        0.5,
-        Math.round((obsWind + (windBiasMps + wave2 * windJitterMps) * drift) * 100) / 100,
-      );
-      const fcDir = Math.round(
-        normalizeDegrees(obsDir + (dirBiasDeg + wave * dirJitterDeg) * drift),
-      );
-      const fcTemp = Math.round((obsTemp + (tempBiasC + wave2 * tempJitterC) * drift) * 100) / 100;
-
-      return {
-        ...src,
-        validAt,
-        surface: {
-          ...src.surface,
-          windSpeedMps: fcWind,
-          windDirectionDeg: fcDir,
-          temperatureC: fcTemp,
-        },
-      };
-    });
-
-    return siteForecastSchema.parse({
-      ...base,
-      model: modelSlug,
-      run: { referenceTime, generatedAt: referenceTime },
-      site: { ...base.site, id: "launch-ridge", name: "Launch Ridge" },
-      hours,
-    });
-  };
-
-  const forecasts = [
-    makeModelProfile("hrdps-continental", 0.35, 0.45, 7, 6, -0.4, 0.5, 0.35),
-    makeModelProfile("hrrr-conus", -0.55, 0.75, -12, 9, 0.8, 0.7, 0.5),
-    makeModelProfile("rdps", 1.25, 0.95, 19, 14, -1.35, 0.9, 0.7),
-  ];
-
-  return {
-    siteName: "Launch Ridge (synthetic 36 h verification)",
-    note: "Deterministic 36-hour comparison across three models and hourly surface observations, scored live in the browser with scoreForecastAgainstObservations and rankModelScorecards.",
-    forecasts,
-    observations,
   };
 }
 
 export function buildPlaygroundPayload(): PlaygroundPayload {
+  const { profilesById, datasets, siteOverview } = buildDatasetsAndOverview();
   return {
-    scenarios: buildScenarios(),
-    siteOverviewSets: buildSiteOverviewSets(),
-    verification: buildVerificationFixture(),
+    profilesById,
+    datasets,
+    siteOverview,
+    verification: {
+      siteName: "Launch Ridge (synthetic 36 h verification)",
+      note: "Synthetic 36-hour fixture comparing three simulated runs against simulated hourly surface observations. Scored live in the browser with scoreForecastAgainstObservations and rankModelScorecards — numbers illustrate the verification API, not real model rankings.",
+      baseProfileId: "scenario:convective-cycle",
+    },
   };
 }

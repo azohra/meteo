@@ -28,8 +28,8 @@ describe("dial math", () => {
 
   it("scales against the fixed floor or the next display-unit step over the gust", () => {
     expect(dialScaleMaxMps(2, 3, "kmh")).toBe(DIAL_MIN_MAX_MPS);
-    const stepMps = speedToMps(10, "knots");
-    expect(dialScaleMaxMps(10, 3 * stepMps + 0.01, "knots")).toBeCloseTo(4 * stepMps, 10);
+    const stepMps = speedToMps(10, "kt");
+    expect(dialScaleMaxMps(10, 3 * stepMps + 0.01, "kt")).toBeCloseTo(4 * stepMps, 10);
     expect(dialScaleMaxMps(null, null, "kmh")).toBe(DIAL_MIN_MAX_MPS);
   });
 });

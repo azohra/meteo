@@ -1033,12 +1033,15 @@ export class RangedGranule implements GranuleReader {
         const [chunkRows, chunkCols] = header.layout.chunkDims;
         const neededChunks = new Map<string, readonly [number, number]>();
         for (const [row, col] of coords) {
+          if (row < 0 || row >= header.shape[0]! || col < 0 || col >= header.shape[1]!) {
+            return false;
+          }
           const cy = Math.floor(row / chunkRows!) * chunkRows!;
           const cx = Math.floor(col / chunkCols!) * chunkCols!;
           neededChunks.set(`${cy},${cx}`, [cy, cx]);
         }
         const located = await this.locateChunks2D(header, [...neededChunks.values()]);
-        if (located === null) return false;
+        if (located === null || located.size < neededChunks.size) return false;
         for (const [key, location] of located) {
           chunkLocations.set(key, location);
           fetchQueue.push({ offset: location.offset, length: location.length });
@@ -1720,9 +1723,12 @@ async function searchV1ChunkBtree2D(
     if (childAddr === null) continue;
     const low = keys[i]!.coords;
     const high = keys[i + 1]!.coords;
-    const matching = targets.filter(
-      (target) => compareCoords2D(target, low) >= 0 && compareCoords2D(target, high) < 0,
-    );
+    const isLast = i === entriesUsed - 1;
+    const matching = targets.filter((target) => {
+      if (compareCoords2D(target, low) < 0) return false;
+      const cmpHigh = compareCoords2D(target, high);
+      return isLast ? cmpHigh <= 0 : cmpHigh < 0;
+    });
     if (matching.length > 0) {
       const ok = await searchV1ChunkBtree2D(buffer, childAddr, offSize, matching, out);
       if (!ok) return false;

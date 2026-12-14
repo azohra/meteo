@@ -10,6 +10,7 @@ import { isCalm, normalizeDegrees, speedToMps, type SpeedUnit } from "../../deri
 import { UpstreamError, plausibleWindMps } from "@azohra/meteo.core";
 import type { HolfuyStationConfig } from "../config.js";
 import { defineStationAdapter, type StationAdapterOptions } from "../adapter.js";
+import { inferArchivePeriodMinutes } from "../archive.js";
 import { fetchUpstreamText } from "../environment.js";
 
 export const HOLFUY_LIVE_URL = "https://api.holfuy.com/live/";
@@ -116,14 +117,27 @@ export function parseHolfuyLive(
     if (matching.length === 0) {
       throw new Error(`Holfuy returned no measurement for station ${config.stationId}`);
     }
-    record = matching[matching.length - 1] as Record<string, unknown>;
-    if (matching.length > 1) {
-      const points = matching
+    const validRecords = matching.filter(
+      (entry) => isRecord(entry.wind) && entry.wind.speed != null,
+    );
+    if (validRecords.length === 0) return null;
+    const timed = validRecords.map((entry) => {
+      const sb = optionalNumber(entry.secondsBack, "secondsBack", config.stationId);
+      const iso = parseHolfuyTimestamp(entry.dateTime, sb, now, config.stationId);
+      return { entry, ms: Date.parse(iso) };
+    });
+    timed.sort((a, b) => a.ms - b.ms);
+    const ordered = timed.map((item) => item.entry);
+    record = ordered[ordered.length - 1] as Record<string, unknown>;
+    if (ordered.length > 1) {
+      const points = ordered
         .map((entry) => parseHolfuyPoint(entry, config, now))
-        .filter((point): point is HistoryPoint => point != null)
-        .sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
+        .filter((point): point is HistoryPoint => point != null);
       if (points.length >= 2) {
-        extraHistory = { periodMinutes: 15, points };
+        extraHistory = {
+          periodMinutes: inferArchivePeriodMinutes(points, 15),
+          points,
+        };
       }
     }
   } else if (record.stationId != null && Number(record.stationId) !== config.stationId) {
@@ -235,7 +249,7 @@ function holfuySpeedUnit(unit: unknown): SpeedUnit {
     normalized === "kt" ||
     normalized === "kts"
   ) {
-    return "knots";
+    return "kt";
   }
   if (normalized === "mph") return "mph";
   return "kmh";
@@ -262,12 +276,13 @@ function parseHolfuyTimestamp(
   stationId: number,
 ): string {
   if (typeof rawDateTime === "string" && rawDateTime.trim() !== "") {
-    const trimmed = rawDateTime.trim();
-    const isoCandidate = trimmed.includes("T")
-      ? /(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed)
-        ? trimmed
-        : `${trimmed}Z`
-      : `${trimmed.replace(" ", "T")}Z`;
+    const normalized = rawDateTime
+      .trim()
+      .replace(/^(\d{4}-\d{2}-\d{2})\s+/, "$1T")
+      .replace(/\s+(?=(?:Z|[+-]\d{2}:?\d{2})$)/i, "");
+    const isoCandidate = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized)
+      ? normalized
+      : `${normalized}Z`;
     const parsed = Date.parse(isoCandidate);
     if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
   }

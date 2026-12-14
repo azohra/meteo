@@ -27,8 +27,8 @@ pnpm add @azohra/meteo.briefing
 | `@azohra/meteo.briefing/hodograph` | The polar hodograph: level wind spiral, altitude colour scale, climb-band shear vector, hit-testing, configurable units, and SVG serializer. |
 | `@azohra/meteo.briefing/compare-board` | The compare board: one local day across models on a shared clock, interactive row hit-testing, configurable units, and SVG serializer. |
 | `@azohra/meteo.briefing/client` | Framework-free live polling store (`createBriefingStore`) and pure Meteogram selection state reducer. |
-| `@azohra/meteo.briefing/react` | React components and hooks (`BriefingProvider`, `useBriefing`, `ForecastDeck`, `Meteogram`, `Sounding`, `Hodograph`, `CompareBoard`, `SiteOverviewBoard`). |
-| `@azohra/meteo.briefing/elements` | Matching light-DOM custom elements (`<meteo-briefing>`, `<meteo-forecast-deck>`, `<meteo-meteogram>`, `<meteo-sounding>`, `<meteo-hodograph>`, `<meteo-compare-board>`, `<meteo-site-overview>`). Import `/elements/register` to define all elements. |
+| `@azohra/meteo.briefing/react` | React components and hooks (`BriefingProvider`, `useBriefing`, `useBriefingDataContext`, `useBriefingSelectionContext`, `ForecastDeck`, `Meteogram`, `MeteogramKey`, `Sounding`, `Hodograph`, `CompareBoard`, `SiteOverviewBoard`). |
+| `@azohra/meteo.briefing/elements` | Matching light-DOM custom elements (`<meteo-briefing>`, `<meteo-forecast-deck>`, `<meteo-meteogram>`, `<meteo-meteogram-key>`, `<meteo-sounding>`, `<meteo-hodograph>`, `<meteo-compare-board>`, `<meteo-site-overview>`). Import `/elements/register` to define all elements. |
 | `@azohra/meteo.briefing/styles.css` | Shared default stylesheet (`@layer meteo-briefing`) aligned with `--meteo-*` tokens from `@azohra/meteo.station/styles.css`. |
 
 The documents come from the forecast engine,

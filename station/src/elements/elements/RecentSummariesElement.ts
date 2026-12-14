@@ -1,6 +1,6 @@
-import { resolveStation } from "../../index.js";
+import { resolveStation } from "../../display.js";
 import { recentSummariesScene } from "../../scene/index.js";
-import type { RecentSummary } from "../../index.js";
+import type { RecentSummary } from "../../contract.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { renderOptional } from "../lib/render.js";
 

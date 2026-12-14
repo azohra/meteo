@@ -1,19 +1,14 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { resolveDisplay } from "../../index.js";
-import { CHART_FALLBACK_WIDTH } from "../../geometry.js";
-import {
-  TREND_CLASS,
-  measuredChartWidth,
-  readoutAriaLive,
-  trendGate,
-  trendScene,
-} from "../../scene/index.js";
+import { useRef } from "react";
+import { resolveDisplay } from "../../display.js";
+import { TREND_CLASS, readoutAriaLive, trendGate, trendScene } from "../../scene/index.js";
 import { renderScene } from "./SceneTree.js";
-import type { History, Station } from "../../index.js";
+import type { History, Station } from "../../contract.js";
 import type { TrendSeries } from "../../geometry.js";
-import type { FormatTime, StationStringOverrides, StationStrings } from "../../index.js";
+import type { FormatTime, StationStringOverrides, StationStrings } from "../../strings.js";
+import { useMeasuredChartWidth } from "../hooks/useMeasuredChartWidth.js";
 import { usePinnedCursor } from "../lib/use-pinned-cursor.js";
+import { Readout } from "./Readout.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 
 export function TrendChart({
@@ -40,24 +35,8 @@ export function TrendChart({
     strings: stringsProp,
   });
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
-
   const gate = trendGate(station, series, words);
-  const drawable = gate.kind === "draw";
-
-  useEffect(() => {
-    const element = wrapRef.current;
-    if (!element) return;
-    if (typeof ResizeObserver === "undefined") {
-      setWidth(CHART_FALLBACK_WIDTH);
-      return;
-    }
-    const observer = new ResizeObserver((entries) => {
-      setWidth(measuredChartWidth(entries[0]?.contentRect.width ?? 0));
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [drawable]);
+  const width = useMeasuredChartWidth(wrapRef, { enabled: gate.kind === "draw" });
 
   if (gate.kind === "hidden") return null;
   if (gate.kind === "note") {
@@ -105,19 +84,20 @@ function MeasuredTrend({
 
   return (
     <>
-      <output
-        aria-label={scene.readout.ariaLabel}
-        aria-live={readoutAriaLive(pinned.previewIndex)}
+      <Readout
+        ariaLabel={scene.readout.ariaLabel}
+        ariaLive={readoutAriaLive(pinned.previewIndex)}
         className={scene.readout.className}
-      >
-        <strong>{readout.strong}</strong>
-        <span>{readout.span}</span>
-      </output>
+        parts={[{ kind: "text", text: readout.span }]}
+        strong={readout.strong}
+      />
       {renderScene(
         scene.draw(cursor, {
           onClick: pinned.handleClick,
+          onKeyDown: pinned.handleKeyDown,
           onPointerLeave: pinned.handlePointerLeave,
           onPointerMove: pinned.handlePointerMove,
+          tabindex: 0,
         }),
       )}
     </>

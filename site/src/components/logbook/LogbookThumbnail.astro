@@ -14,7 +14,7 @@ const labels: Record<LogbookThumbnailKind, string> = {
   "lift-limits": "Three limits",
   "validation-witnesses": "Seven checks",
   "ensemble-ceiling": "Censoring",
-  "stability-contrast": "Measured ramp",
+  "stability-contrast": "Palette contrast",
   "model-succession": "Lifecycle",
   "cloud-base-delta": "De-capping",
   "terrain-shear": "Terrain flow",
@@ -28,7 +28,7 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
   "validation-witnesses": "Seven parseable payloads are paired with seven independent checks.",
   "ensemble-ceiling": "A narrow band pinned to 700 hPa opens into measured spread when the column extends to 500 hPa.",
   "stability-contrast": "Eight stability colours and the repaired adjacent-colour difference under deuteranopia.",
-  "model-succession": "Two retiring NAM feed legs converge on one dated RRFS successor.",
+  "model-succession": "Two retired NAM feed legs replaced by one RRFS entry on 2026-10-06.",
   "cloud-base-delta": "A small cloud-base correction reveals a usable-lift crossing 480 metres lower.",
   "terrain-shear": "A valley surface wind and flow aloft belong to different circulations.",
   "terrain-smoothing": "A smoothed model terrain line runs beneath the ridge-top launch smoothed away by the model grid.",
@@ -102,12 +102,12 @@ const descriptions: Record<LogbookThumbnailKind, string> = {
       <g class="stability-visual">
         <text x="18" y="22" class="visual-title">Eight stability classes</text>
         {ramp.map((color, index) => (
-          <rect x={18 + index * 35.5} y="36" width="35.5" height="46" fill={color} />
+          <rect x={18 + index * 35.5} y="36" width="35.5" height="46" style={`fill: ${color}`} />
         ))}
         <line x1="18" y1="94" x2="302" y2="94" class="floor" />
         <text x="18" y="108" class="visual-note">Deuteranopia adjacent ΔE</text>
         <rect x="18" y="118" width="92" height="12" class="old-bar" />
-        <text x="116" y="128" class="metric small">1.8 · ancestor</text>
+        <text x="116" y="128" class="metric small">1.8 · RASP</text>
         <rect x="202" y="118" width="72" height="12" class="new-bar" />
         <text x="280" y="128" class="metric small">7.0</text>
       </g>

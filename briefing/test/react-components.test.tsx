@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { StrictMode, useState } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SiteForecast } from "../src/contract.js";
+import type { SiteContext, SiteForecast } from "../src/contract.js";
 import type { ObservedStationSeries } from "../src/observations.js";
 import { buildMeteogramScene } from "../src/scene/index.js";
+import type { TransportFetch, TransportResponse } from "../src/transport.js";
 import {
   BriefingProvider,
   CompareBoard,
@@ -15,7 +17,15 @@ import {
   SiteOverviewBoard,
   Sounding,
   useBriefing,
+  useBriefingDataContext,
 } from "../src/react/index.js";
+import {
+  catalogue,
+  deterministicProfile,
+  manifest,
+  runsIndex,
+  sitesCatalogue,
+} from "./fixtures.js";
 import { deterministicSceneProfile, SCENE_LAUNCH, scienceSceneProfile } from "./scene-fixtures.js";
 
 afterEach(() => {
@@ -586,5 +596,438 @@ describe("React briefing components", () => {
     expect(html).toContain('class="meteo-sounding"');
     expect(html).toContain('class="meteo-hodo"');
     expect(html).toContain('class="meteo-board"');
+  });
+
+  it("survives React StrictMode mount -> cleanup -> remount with BriefingProvider baseUrl", async () => {
+    const BASE = "https://strictmode.test/data";
+    const ok = (body: unknown): TransportResponse => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(body),
+    });
+    const notFound = (): TransportResponse => ({ ok: false, status: 404, text: async () => "" });
+    const singleModelCat = {
+      ...catalogue(),
+      models: catalogue().models.filter((m) => m.slug === "hrdps-continental"),
+      smokeModels: [],
+      observationModels: [],
+    };
+    const fetch: TransportFetch = async (url) => {
+      if (url === `${BASE}/models.json`) return ok(singleModelCat);
+      if (url === `${BASE}/sites.json`) return ok(sitesCatalogue());
+      if (url === `${BASE}/site-context.json`) return notFound();
+      if (url === `${BASE}/runs.json`) return ok(runsIndex());
+      if (url === `${BASE}/hrdps-continental/manifest.json`) return ok(manifest());
+      if (url === `${BASE}/hrdps-continental/sites/dundee.json`) return ok(deterministicProfile());
+      return notFound();
+    };
+
+    function Probe() {
+      const ctx = useBriefing();
+      return (
+        <span data-testid="strict-status">
+          {ctx.profile ? `${ctx.status}:${ctx.profile.site.id}` : ctx.status}
+        </span>
+      );
+    }
+
+    render(
+      <StrictMode>
+        <BriefingProvider baseUrl={BASE} fetch={fetch} pollIntervalMs={0}>
+          <Probe />
+        </BriefingProvider>
+      </StrictMode>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("strict-status").textContent).toBe("ready:dundee");
+    });
+  });
+
+  it("isolates hover selection updates from CompareBoard and SiteOverviewBoard via BriefingSelectionContext", () => {
+    const forecasts = [...twoModelForecasts(), twoSiteForecasts()[1]];
+    let dataRenders = 0;
+
+    function DataSubscriberProbe() {
+      dataRenders += 1;
+      const data = useBriefingDataContext();
+      return <span data-testid="data-model">{data?.selectedModel ?? ""}</span>;
+    }
+
+    const { container } = render(
+      <BriefingProvider forecasts={forecasts} timeZone="America/Vancouver" launch={SCENE_LAUNCH}>
+        <DataSubscriberProbe />
+        <Meteogram widthPx={600} />
+        <Sounding widthPx={420} />
+        <Hodograph sizePx={300} />
+        <CompareBoard />
+        <SiteOverviewBoard />
+      </BriefingProvider>,
+    );
+
+    const svg = container.querySelector("svg.meteo-gram") as SVGSVGElement;
+    mockSvgRect(svg, 600, 560);
+    const rendersBeforeHover = dataRenders;
+
+    // Hover across several hours and leave -> Sounding/Hodograph follow, data subscribers never re-render!
+    fireEvent.pointerMove(svg, { clientX: 200, clientY: 300 });
+    fireEvent.pointerMove(svg, { clientX: 300, clientY: 280 });
+    fireEvent.pointerMove(svg, { clientX: 400, clientY: 260 });
+    fireEvent.pointerLeave(svg);
+
+    expect(dataRenders).toBe(rendersBeforeHover);
+  });
+
+  it("reverts Sounding/Hodograph on Meteogram pointerLeave & Escape, and honors inbound selectedValidAt={null}", () => {
+    const profile = deterministicSceneProfile();
+    const defaultAriaLabel = () =>
+      container.querySelector("svg.meteo-sounding")?.getAttribute("aria-label") ?? "";
+
+    function ControlledHarness() {
+      const [validAt, setValidAt] = useState<string | null>(null);
+      return (
+        <BriefingProvider
+          profile={profile}
+          timeZone="America/Vancouver"
+          launch={SCENE_LAUNCH}
+          selectedValidAt={validAt}
+          onSelectValidAt={setValidAt}
+        >
+          <span data-testid="sel-valid-at">{validAt ?? "null"}</span>
+          <button type="button" onClick={() => setValidAt(null)}>
+            Clear validAt
+          </button>
+          <Meteogram widthPx={600} />
+          <Sounding widthPx={420} />
+          <Hodograph sizePx={300} />
+        </BriefingProvider>
+      );
+    }
+
+    const { container } = render(<ControlledHarness />);
+    const initialSoundingLabel = defaultAriaLabel();
+    const svg = container.querySelector("svg.meteo-gram") as SVGSVGElement;
+    mockSvgRect(svg, 600, 560);
+
+    // Hovering updates selectedValidAt; pointerLeave when unpinned resets it back to null!
+    fireEvent.pointerMove(svg, { clientX: 140, clientY: 300 });
+    expect(screen.getByTestId("sel-valid-at").textContent).not.toBe("null");
+    fireEvent.pointerLeave(svg);
+    expect(screen.getByTestId("sel-valid-at").textContent).toBe("null");
+    expect(defaultAriaLabel()).toBe(initialSoundingLabel);
+
+    // Pin an hour, hover another hour, leave -> snaps back to pinned hour!
+    fireEvent.click(svg, { clientX: 140, clientY: 300 });
+    const pinnedValidAt = screen.getByTestId("sel-valid-at").textContent;
+    expect(pinnedValidAt).not.toBe("null");
+    fireEvent.pointerMove(svg, { clientX: 420, clientY: 300 });
+    expect(screen.getByTestId("sel-valid-at").textContent).not.toBe(pinnedValidAt);
+    fireEvent.pointerLeave(svg);
+    expect(screen.getByTestId("sel-valid-at").textContent).toBe(pinnedValidAt);
+
+    // Escape unpins and clears selectedValidAt back to null!
+    const stage = container.querySelector(".meteo-briefing-stage") as HTMLElement;
+    fireEvent.keyDown(stage, { key: "Escape" });
+    expect(screen.getByTestId("sel-valid-at").textContent).toBe("null");
+
+    // Re-pin then clear externally via selectedValidAt={null} -> Meteogram unpins!
+    fireEvent.click(svg, { clientX: 140, clientY: 300 });
+    expect(screen.getByText("Pinned")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear validAt" }));
+    expect(screen.queryByText("Pinned")).toBeNull();
+  });
+
+  it("supports launch={null} siteContext fallback, inline units stability, and Meteogram uncontrolled units prop", () => {
+    const profile = deterministicSceneProfile();
+    const siteContext: SiteContext = {
+      schemaVersion: 2,
+      generatedAt: "2026-08-09T00:00:00Z",
+      sources: [
+        {
+          id: "glo30",
+          product: "Copernicus GLO-30 DEM",
+          kind: "surfaceModel",
+          resolutionM: 30,
+          licence: "Copernicus DEM licence",
+          attribution: "Copernicus DEM",
+          url: "https://registry.opendata.aws/copernicus-dem/",
+        },
+      ],
+      sites: {
+        [profile.site.id]: {
+          elevation: { source: "glo30", elevationM: 1525 },
+          terrain: {
+            source: "glo30",
+            elevationM: 1525,
+            slopeDeg: 22,
+            aspectDeg: 210,
+            relief: [{ radiusKm: 3, minM: 600, maxM: 1900, percentile: 75 }],
+          },
+          landCover: {
+            source: "glo30",
+            atLaunch: "treeCover",
+            fractions: [{ radiusKm: 1, byClass: { treeCover: 0.7, grassland: 0.3 } }],
+          },
+        },
+      },
+    };
+
+    const seenUnitsRefs: unknown[] = [];
+    function ContextProbe() {
+      const ctx = useBriefingDataContext();
+      seenUnitsRefs.push(ctx?.units);
+      return <span data-testid="launch-elev">{ctx?.launch?.elevationM ?? "none"}</span>;
+    }
+
+    const { rerender } = render(
+      <BriefingProvider
+        profile={profile}
+        siteContext={siteContext}
+        launch={null}
+        units={{ speed: "kt" }}
+      >
+        <ContextProbe />
+      </BriefingProvider>,
+    );
+    expect(screen.getByTestId("launch-elev").textContent).toBe("1525");
+
+    // Re-rendering with a new inline object with identical values preserves resolvedUnits reference!
+    rerender(
+      <BriefingProvider
+        profile={profile}
+        siteContext={siteContext}
+        launch={null}
+        units={{ speed: "kt" }}
+      >
+        <ContextProbe />
+      </BriefingProvider>,
+    );
+    expect(seenUnitsRefs[0]).toBe(seenUnitsRefs[1]);
+
+    // Standalone Meteogram with `units` prop but no `onUnitsChange` still lets toolbar toggle!
+    cleanup();
+    const { rerender: rerenderGram } = render(
+      <Meteogram profile={profile} units={{ speed: "kt" }} widthPx={600} />,
+    );
+    const speedBtn = screen.getByRole("button", { name: /Speed unit:/i });
+    expect(speedBtn.textContent).toBe("kt");
+    fireEvent.click(speedBtn);
+    expect(speedBtn.textContent).toBe("mph");
+    // Updating `units` prop overrides local toggle cleanly.
+    rerenderGram(<Meteogram profile={profile} units={{ speed: "mps" }} widthPx={600} />);
+    expect(speedBtn.textContent).toBe("m/s");
+  });
+
+  it("renders compact Sounding & Hodograph with °F ΔTv, kPa Isobar, no duplicate caption, keyboard nav, and touch-safe copy", () => {
+    const profile = deterministicSceneProfile();
+    const { container } = render(
+      <BriefingProvider
+        profile={profile}
+        timeZone="America/Vancouver"
+        launch={SCENE_LAUNCH}
+        defaultUnits={{ speed: "kmh", altitude: "m", temperature: "F", pressure: "kPa" }}
+      >
+        <Sounding widthPx={420} />
+        <Hodograph sizePx={300} />
+      </BriefingProvider>,
+    );
+
+    const soundingSvg = container.querySelector("svg.meteo-sounding") as SVGSVGElement;
+    const hodoSvg = container.querySelector("svg.meteo-hodo") as SVGSVGElement;
+    // Compact interactive Sounding height (<= 400)
+    expect(Number(soundingSvg.getAttribute("height"))).toBeLessThanOrEqual(400);
+    // Hodograph hides duplicate bottom caption when readout bar is visible
+    expect(hodoSvg.querySelector(".meteo-hodo-note")).toBeNull();
+    // Sounding readout does not duplicate "Trigger Tc"
+    const soundingCard = container.querySelector(".meteo-briefing-sounding") as HTMLElement;
+    expect(soundingCard.textContent).not.toContain("Trigger Tc");
+    expect(soundingCard.textContent).toContain("hover or tap");
+
+    // Keyboard navigation on Sounding shows °F ΔTv and Pinned badge, Escape unpins
+    const soundingStage = soundingCard.querySelector(".meteo-briefing-stage") as HTMLElement;
+    fireEvent.keyDown(soundingStage, { key: "ArrowUp" });
+    fireEvent.keyDown(soundingStage, { key: "ArrowUp" });
+    expect(soundingCard.textContent).toContain("Pinned");
+    if (soundingCard.textContent?.includes("ΔTv")) {
+      expect(soundingCard.textContent).toContain("°F");
+    }
+    fireEvent.keyDown(soundingStage, { key: "Escape" });
+    expect(soundingCard.textContent).not.toContain("Pinned");
+
+    // Keyboard navigation on Hodograph shows kPa Isobar and Pinned badge, Escape unpins
+    const hodoCard = container.querySelector(".meteo-briefing-hodograph") as HTMLElement;
+    const hodoStage = hodoCard.querySelector(".meteo-briefing-stage") as HTMLElement;
+    fireEvent.keyDown(hodoStage, { key: "ArrowUp" });
+    fireEvent.keyDown(hodoStage, { key: "ArrowUp" });
+    expect(hodoCard.textContent).toContain("Pinned");
+    expect(hodoCard.textContent).toContain("Isobar");
+    expect(hodoCard.textContent).toContain("kPa");
+    fireEvent.keyDown(hodoStage, { key: "Escape" });
+    expect(hodoCard.textContent).not.toContain("Pinned");
+  });
+
+  it("uses group + aria-pressed pills in ForecastDeck and aria-sort + no alerts + non-alert lee wave in SiteOverviewBoard", () => {
+    const forecasts = twoModelForecasts();
+    const { container } = render(
+      <ForecastDeck forecasts={forecasts} timeZone="America/Vancouver" launch={SCENE_LAUNCH} />,
+    );
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
+    expect(container.querySelector('[role="tab"]')).toBeNull();
+    const modelGroup = screen.getByRole("group", { name: "Forecast models" });
+    const pressedBtns = within(modelGroup).getAllByRole("button");
+    expect(pressedBtns.some((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
+    expect(container.textContent).not.toContain("soaring window");
+
+    cleanup();
+    const siteForecasts = twoSiteForecasts();
+    const { container: siteContainer } = render(
+      <BriefingProvider forecasts={siteForecasts} timeZone="America/Vancouver">
+        <SiteOverviewBoard />
+      </BriefingProvider>,
+    );
+    const siteHeader = siteContainer.querySelector("th[aria-sort]") as HTMLElement;
+    expect(siteHeader).not.toBeNull();
+    expect(siteHeader.getAttribute("aria-sort")).toBe("none");
+    fireEvent.click(within(siteHeader).getByRole("button"));
+    expect(siteHeader.getAttribute("aria-sort")).toBe("ascending");
+    fireEvent.click(within(siteHeader).getByRole("button"));
+    expect(siteHeader.getAttribute("aria-sort")).toBe("descending");
+
+    // Separate non-hazard "lee wave" (accent) from alert hazards and render "no alerts" when quiet
+    cleanup();
+    const { container: waveContainer } = render(
+      <SiteOverviewBoard
+        overview={{
+          day: "2026-08-09",
+          flyableSiteIds: ["wave-site", "quiet-site"],
+          sites: [
+            {
+              siteId: "wave-site",
+              siteName: "Wave Ridge",
+              modes: ["thermal"],
+              truncatedOrMissing: false,
+              thermalWindow: null,
+              ridgeWindow: null,
+              launchAlignment: null,
+              wind: { maxGustMps: 5, exceededLimits: [] },
+              storms: { capVerdict: null, precipStartsAt: null },
+              smoke: null,
+              wave: { hasTrappedLeeWave: true, peakScorerDrop: 0.7 },
+            } as unknown as import("../src/compare.js").SiteDaySummary,
+            {
+              siteId: "quiet-site",
+              siteName: "Calm Valley",
+              modes: [],
+              truncatedOrMissing: false,
+              thermalWindow: null,
+              ridgeWindow: null,
+              launchAlignment: null,
+              wind: { maxGustMps: 2, exceededLimits: [] },
+              storms: { capVerdict: null, precipStartsAt: null },
+              smoke: null,
+              wave: null,
+            } as unknown as import("../src/compare.js").SiteDaySummary,
+          ],
+        }}
+      />,
+    );
+    const waveBadge = [...waveContainer.querySelectorAll(".meteo-briefing-badge")].find(
+      (el) => el.textContent === "lee wave",
+    );
+    expect(waveBadge?.getAttribute("data-tone")).toBe("accent");
+    expect(waveContainer.textContent).toContain("no alerts");
+  });
+
+  it("syncs controlled selectedSite/selectedModel into BriefingStore and differentiates loading/error states", async () => {
+    const BASE = "https://ctrl.test/data";
+    const ok = (body: unknown): TransportResponse => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(body),
+    });
+    const notFound = (): TransportResponse => ({ ok: false, status: 404, text: async () => "" });
+    const hrdpsEntry = catalogue().models.find((m) => m.slug === "hrdps-continental")!;
+    const twoModelCat = {
+      ...catalogue(),
+      models: [hrdpsEntry, { ...hrdpsEntry, slug: "gdps", label: "GDPS" }],
+      smokeModels: [],
+      observationModels: [],
+    };
+    const makeProfile = (model: string, siteId: string, name: string) => ({
+      ...deterministicProfile(),
+      model,
+      site: { ...deterministicProfile().site, id: siteId, name },
+    });
+    const fetch: TransportFetch = async (url) => {
+      if (url === `${BASE}/models.json`) return ok(twoModelCat);
+      if (url === `${BASE}/sites.json`) return ok(sitesCatalogue());
+      if (url === `${BASE}/site-context.json`) return notFound();
+      if (url === `${BASE}/runs.json`) return ok(runsIndex());
+      if (url === `${BASE}/hrdps-continental/manifest.json`) return ok(manifest());
+      if (url === `${BASE}/gdps/manifest.json`) return ok({ ...manifest(), model: "gdps" });
+      if (url === `${BASE}/hrdps-continental/sites/dundee.json`)
+        return ok(makeProfile("hrdps-continental", "dundee", "Dundee"));
+      if (url === `${BASE}/gdps/sites/dundee.json`)
+        return ok(makeProfile("gdps", "dundee", "Dundee"));
+      if (url === `${BASE}/hrdps-continental/sites/red-mountain.json`)
+        return ok(makeProfile("hrdps-continental", "red-mountain", "Red Mtn"));
+      if (url === `${BASE}/gdps/sites/red-mountain.json`)
+        return ok(makeProfile("gdps", "red-mountain", "Red Mtn"));
+      return notFound();
+    };
+
+    const { rerender, container } = render(
+      <BriefingProvider
+        baseUrl={BASE}
+        fetch={fetch}
+        pollIntervalMs={0}
+        selectedSite="dundee"
+        selectedModel="hrdps-continental"
+      >
+        <Meteogram widthPx={600} />
+      </BriefingProvider>,
+    );
+
+    // Loading state shows "Loading forecast…" immediately before fetch settles
+    expect(container.textContent).toContain("Loading forecast");
+    await waitFor(() => {
+      expect(container.querySelector("svg.meteo-gram")).not.toBeNull();
+    });
+
+    // Controlled site + model switch syncs into store and fetches red-mountain!
+    rerender(
+      <BriefingProvider
+        baseUrl={BASE}
+        fetch={fetch}
+        pollIntervalMs={0}
+        selectedSite="red-mountain"
+        selectedModel="gdps"
+      >
+        <Meteogram widthPx={600} />
+      </BriefingProvider>,
+    );
+    await waitFor(() => {
+      expect(container.querySelector("svg.meteo-gram")?.getAttribute("aria-label")).toContain(
+        "Red Mtn",
+      );
+    });
+
+    // Error state shows "Forecast unavailable." with role="alert"
+    cleanup();
+    const failingFetch: TransportFetch = async () => ({
+      ok: false,
+      status: 500,
+      text: async () => "boom",
+    });
+    const { container: errContainer } = render(
+      <BriefingProvider baseUrl={BASE} fetch={failingFetch} pollIntervalMs={0}>
+        <Meteogram widthPx={600} />
+      </BriefingProvider>,
+    );
+    await waitFor(() => {
+      expect(errContainer.querySelector('[role="alert"]')?.textContent).toContain(
+        "Forecast unavailable.",
+      );
+    });
   });
 });

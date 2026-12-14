@@ -185,6 +185,14 @@
   border-block-start: 3px solid currentColor;
 }
 
+.meteo-gram-legend__mark--dashed {
+  border-block-start: 3px dashed currentColor;
+}
+
+.meteo-gram-legend__mark--dotted {
+  border-block-start: 3px dotted currentColor;
+}
+
 .meteo-gram-legend__mark--dot {
   width: 0.65rem;
   height: 0.65rem;

@@ -1,8 +1,16 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { datamartBase, DD_URL, fetchBytes, NotFoundError } from "../src/providers/datamart.js";
+import {
+  datamartBase,
+  DD_URL,
+  fetchBytes,
+  NotFoundError,
+  sampleDatamartField,
+} from "../src/providers/datamart.js";
 import { DownloadCounters } from "../src/providers/transport.js";
 import { noSleep, stubFetch, useCleanWireEnv } from "./helpers/wire.js";
 
@@ -270,5 +278,31 @@ describe("DownloadCounters transport report", () => {
     expect(report[3]).toMatch(/^\[wire\] cpu user /);
     expect(report[4]).toBe("[wire]   example.test: 2 requests, 2.0 MiB, mean 200 ms");
     expect(report[5]).toBe("[wire]   other.test: 1 requests, 0.0 MiB, mean 100 ms, 1 failed");
+  });
+});
+
+describe("sampleDatamartField cache error eviction", () => {
+  it("evicts a rejected decode promise so a subsequent attempt on the same message succeeds", async () => {
+    const fixture = new Uint8Array(
+      readFileSync(
+        fileURLToPath(new URL("../../grib/test/fixtures/geps-orog-m00.grib2", import.meta.url)),
+      ),
+    );
+    const sites = [{ slug: "dundee", name: "Dundee", latitude: 49.291977, longitude: -117.183569 }];
+
+    await expect(
+      sampleDatamartField(fixture, sites, 100, async () => {
+        throw new Error("transient decode failure");
+      }),
+    ).rejects.toThrow(/transient decode failure/);
+
+    const recovered = await sampleDatamartField(
+      fixture,
+      sites,
+      100,
+      undefined,
+      async (_codestream, _scaling, indices) => new Float64Array(indices.length).fill(1234.5),
+    );
+    expect(recovered["dundee"]).toBe(1234.5);
   });
 });

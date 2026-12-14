@@ -2,6 +2,7 @@ import { solarEventsForDate, type SolarEvents } from "@azohra/meteo.core";
 import type { ForecastHour } from "../contract.js";
 import { localDateKey } from "./day-window.js";
 import { p50 } from "./ensemble.js";
+import { mixingRatioKgKg, virtualTemperatureC } from "./moisture.js";
 import {
   DRY_ADIABATIC_LAPSE_C_PER_M,
   RD_J_PER_KG_K,
@@ -58,6 +59,8 @@ export interface SurfacePressureInputs {
 }
 
 export interface DeriveThermalVelocityInputs extends SurfacePressureInputs {
+  /** Optional 2 m dew point, degC — when supplied, buoyancy uses surface virtual temperature T_v. */
+  surfaceDewPointC?: number | null;
   sensibleHeatFluxWm2: number;
   latentHeatFluxWm2: number;
   boundaryLayerDepthM: number;
@@ -96,7 +99,9 @@ export function firstSaturatedAltitudeM(
 ): number | null {
   const profile: Array<[number, number]> = [
     [modelElevationM, surfaceDewPointDepressionC] as [number, number],
-    ...levels.map((level): [number, number] => [level.heightM, levelDepressionC(level)]),
+    ...levels
+      .filter((level) => Number.isFinite(level.heightM) && level.heightM > modelElevationM)
+      .map((level): [number, number] => [level.heightM, levelDepressionC(level)]),
   ]
     .filter(([heightM, depression]) => Number.isFinite(heightM) && Number.isFinite(depression))
     .sort((a, b) => a[0] - b[0]);
@@ -262,28 +267,44 @@ export function potentialTemperatureK(temperatureC: number, pressureHpa: number)
 
 /**
  * Deardorff convective velocity scale w* (m/s):
- *   w* = [ (g / θ) · (H_v / (ρ · c_p)) · z_i ]^(1/3)
- * Computes local air density `ρ(p_sfc, T_sfc)` and surface potential temperature
- * against 1000 hPa (`Rd/Cp = 0.2857`), so high-elevation mountain sites reflect
- * their true air density rather than sea-level density. Returns 0 when depth,
- * virtual heat flux, or surface pressure is non-positive/missing.
+ *   w* = [ (g / T_v) · (H_v / (ρ · c_p)) · z_i ]^(1/3)
+ * Because the Exner factor `(1000 / p)^(Rd/Cp)` cancels identically between
+ * `w'θ_v'` and `θ_v`, kinematic buoyancy flux divides by local absolute
+ * (virtual when `surfaceDewPointC` is provided) temperature `T_v` rather than
+ * potential temperature `θ`, avoiding a spurious elevation bias at mountain
+ * sites while reflecting local air density `ρ(p_sfc, T_sfc)`. Returns 0 when
+ * depth, virtual heat flux, or surface pressure is non-positive/missing.
  */
 export function deriveThermalVelocityMps(inputs: DeriveThermalVelocityInputs): number {
   if (!(inputs.boundaryLayerDepthM > 0)) return 0;
   const surfacePressureHpa = estimateSurfacePressureHpa(inputs);
   if (surfacePressureHpa === null || !(surfacePressureHpa > 0)) return 0;
 
-  const surfaceTemperatureK = inputs.surfaceTemperatureC + 273.15;
+  const surfaceTemperatureK = Math.max(150, inputs.surfaceTemperatureC + 273.15);
   const virtualHeatFluxWm2 =
     inputs.sensibleHeatFluxWm2 +
     VIRTUAL_LATENT_FACTOR_PER_K * surfaceTemperatureK * inputs.latentHeatFluxWm2;
   if (!(virtualHeatFluxWm2 > 0)) return 0;
 
   const rho = airDensityKgM3(surfacePressureHpa, inputs.surfaceTemperatureC);
-  const thetaK = potentialTemperatureK(inputs.surfaceTemperatureC, surfacePressureHpa);
+  const referenceTempK =
+    typeof inputs.surfaceDewPointC === "number" && Number.isFinite(inputs.surfaceDewPointC)
+      ? Math.max(
+          150,
+          virtualTemperatureC(
+            inputs.surfaceTemperatureC,
+            mixingRatioKgKg(
+              Math.min(inputs.surfaceDewPointC, inputs.surfaceTemperatureC),
+              surfacePressureHpa,
+            ),
+          ) + 273.15,
+        )
+      : surfaceTemperatureK;
   const kinematicVirtualHeatFlux = virtualHeatFluxWm2 / (rho * CP_DRY_J_PER_KG_K);
   return Math.cbrt(
-    (STANDARD_GRAVITY_MPS2 / thetaK) * kinematicVirtualHeatFlux * inputs.boundaryLayerDepthM,
+    (STANDARD_GRAVITY_MPS2 / referenceTempK) *
+      kinematicVirtualHeatFlux *
+      inputs.boundaryLayerDepthM,
   );
 }
 
@@ -355,9 +376,10 @@ export function climbBandDiagnostics(inputs: ClimbBandDiagnosticsInputs): ClimbB
       ? derived.boundaryLayerTopM - derived.cloudBaseM
       : 0;
 
-  const bandBottomM = (launchElevationM ?? modelElevationM) - bandMarginM;
+  const effectiveLaunchM = launchElevationM ?? modelElevationM;
+  const bandBottomM = effectiveLaunchM - bandMarginM;
   const bandTopM = derived.usableLiftTopM ?? derived.boundaryLayerTopM;
-  if (bandTopM === null) {
+  if (bandTopM === null || effectiveLaunchM > bandTopM + bandMarginM) {
     return {
       cloudBaseAglM,
       cloudBaseAboveLaunchM,
@@ -369,8 +391,21 @@ export function climbBandDiagnostics(inputs: ClimbBandDiagnosticsInputs): ClimbB
   }
 
   const inBand = levels.filter(
-    (level) => level.heightM >= bandBottomM && level.heightM <= bandTopM + bandMarginM,
+    (level) =>
+      level.heightM > modelElevationM &&
+      level.heightM >= bandBottomM &&
+      level.heightM <= bandTopM + bandMarginM,
   );
+  if (inBand.length === 0 && effectiveLaunchM > modelElevationM + bandMarginM) {
+    return {
+      cloudBaseAglM,
+      cloudBaseAboveLaunchM,
+      cumulusDepthM,
+      meanWindSpeedMps: null,
+      vectorMeanWind: null,
+      climbToDriftRatio: null,
+    };
+  }
   const samples =
     inBand.length > 0
       ? inBand
@@ -491,6 +526,8 @@ export function mountainWaveProfile(
     .sort((a, b) => a.heightM - b.heightM);
 
   const layers: WaveLayerDiagnostic[] = [];
+  const layerCoherent: boolean[] = [];
+  const layerCrossSign: number[] = [];
   for (let i = 0; i + 1 < sorted.length; i += 1) {
     const lower = sorted[i];
     const upper = sorted[i + 1];
@@ -511,15 +548,30 @@ export function mountainWaveProfile(
       (lowerVec.vMps + upperVec.vMps) / 2,
     );
 
-    const speedOf = (level: WaveLevelInput): number => {
-      if (crossRidgeRad === null) return level.windSpeedMps;
-      const angle = (level.windDirectionDeg * Math.PI) / 180 - crossRidgeRad;
-      return Math.abs(level.windSpeedMps * Math.cos(angle));
-    };
-    const meanWindSpeedMps = (speedOf(lower) + speedOf(upper)) / 2;
+    let meanWindSpeedMps: number;
+    let coherent: boolean;
+    let crossSign = 0;
+    if (crossRidgeRad !== null) {
+      const uLower =
+        lower.windSpeedMps * Math.cos((lower.windDirectionDeg * Math.PI) / 180 - crossRidgeRad);
+      const uUpper =
+        upper.windSpeedMps * Math.cos((upper.windDirectionDeg * Math.PI) / 180 - crossRidgeRad);
+      // Critical level (sign reversal or zero cross-ridge component inside layer) absorbs wave energy.
+      coherent = uLower * uUpper > 0;
+      const signedMean = (uLower + uUpper) / 2;
+      meanWindSpeedMps = Math.abs(signedMean);
+      crossSign = coherent ? Math.sign(signedMean) : 0;
+    } else {
+      meanWindSpeedMps = vecMean.speedMps;
+      const intraLayerShift =
+        lower.windSpeedMps > 0 && upper.windSpeedMps > 0
+          ? circularDiffDeg(lower.windDirectionDeg, upper.windDirectionDeg)
+          : 0;
+      coherent = intraLayerShift <= maxDirectionShiftDeg;
+    }
 
     const scorerSquaredPerM2 =
-      bruntVaisalaSquaredS2 > 0 && meanWindSpeedMps >= minWindSpeedMps
+      coherent && bruntVaisalaSquaredS2 > 0 && meanWindSpeedMps >= minWindSpeedMps
         ? bruntVaisalaSquaredS2 / (meanWindSpeedMps * meanWindSpeedMps)
         : null;
     const naturalWavelengthM =
@@ -539,12 +591,16 @@ export function mountainWaveProfile(
       scorerSquaredPerM2,
       naturalWavelengthM,
     });
+    layerCoherent.push(coherent);
+    layerCrossSign.push(crossSign);
   }
 
   const trappedWaveLayers: TrappedWaveLayer[] = [];
   for (let i = 0; i + 1 < layers.length; i += 1) {
     const lower = layers[i];
     const upper = layers[i + 1];
+    if (!layerCoherent[i] || !layerCoherent[i + 1]) continue;
+    if (crossRidgeRad !== null && layerCrossSign[i] * layerCrossSign[i + 1] <= 0) continue;
     if (lower.scorerSquaredPerM2 === null || lower.scorerSquaredPerM2 <= 0) continue;
     if (upper.meanWindSpeedMps < minWindSpeedMps) continue;
     if (
@@ -552,7 +608,7 @@ export function mountainWaveProfile(
     ) {
       continue;
     }
-    // Upper layer either has much lower l² or turns neutral/unstable while wind remains strong.
+    // Upper layer either has much lower l² or turns neutral/unstable while coherent wind remains strong.
     const upperL2 = upper.scorerSquaredPerM2 ?? 0;
     const dropRatio = upperL2 / lower.scorerSquaredPerM2;
     if (dropRatio <= scorerDropRatio) {
@@ -697,6 +753,12 @@ export function assessEveningGlassOff(
     .filter((v): v is number => v !== null);
   const dayPeakThermalVelocityMps = dayWstars.length > 0 ? Math.max(...dayWstars) : null;
 
+  const priorDayWstars = dayHours
+    .filter((hour) => Date.parse(hour.validAt) < startMs)
+    .map((hour) => p50(hour.derived.thermalVelocityMps))
+    .filter((v): v is number => v !== null);
+  const priorPeakWstar = priorDayWstars.length > 0 ? Math.max(...priorDayWstars) : null;
+
   const windowWstars = windowHours
     .map((hour) => p50(hour.derived.thermalVelocityMps))
     .filter((v): v is number => v !== null);
@@ -716,11 +778,11 @@ export function assessEveningGlassOff(
   const dry = windowPrecips.every((rate) => rate <= maxPrecipMmHr);
 
   const convectionSettling =
-    dayPeakThermalVelocityMps !== null &&
+    priorPeakWstar !== null &&
     windowMaxThermalVelocityMps !== null &&
-    dayPeakThermalVelocityMps > 0.5 &&
+    priorPeakWstar > 0.5 &&
     windowMaxThermalVelocityMps <= maxThermalVelocityMps &&
-    windowMaxThermalVelocityMps <= dayPeakThermalVelocityMps;
+    windowMaxThermalVelocityMps < priorPeakWstar;
 
   const windSmooth =
     (windowMaxWindMps === null || windowMaxWindMps <= maxSurfaceWindMps) &&

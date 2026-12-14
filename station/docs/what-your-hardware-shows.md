@@ -13,18 +13,21 @@ placeholder data.
 | Vendor | `gustLull` | `temperature` | `conditions` | `history` | `live` | `battery` | `recentSummaries` |
 |---|---|---|---|---|---|---|---|
 | [WindNerd](/docs/station/adapters/windnerd/) | yes | if configured | pressure, if configured | **yes** | **yes** | if configured | **yes** |
-| [Tempest](/docs/station/adapters/tempest/) | yes | yes | yes | **no** | no | no | no |
-| [Campbell](/docs/station/adapters/campbell/) | yes | yes | no | **yes** | no | no | no |
-| [Ecowitt](/docs/station/adapters/ecowitt/) | yes | yes | yes | **no** | no | if configured | no |
+| [Tempest](/docs/station/adapters/tempest/) | yes | yes | yes | with `deviceId` or `archive` | with `deviceId` | if configured | no |
+| [Campbell](/docs/station/adapters/campbell/) | yes | unless `temperature: null` | no | **yes** | no | no | no |
+| [Ecowitt](/docs/station/adapters/ecowitt/) | yes | yes | yes | **yes** | no | if configured | no |
+| [Holfuy](/docs/station/adapters/holfuy/) | yes | if configured | if configured | with `archive` | no | if configured | no |
+| [OpenWindMap](/docs/station/adapters/openwindmap/) | yes | no | pressure, if configured | **yes** | no | no | no |
+| [METAR](/docs/station/adapters/metar/) | yes | yes | dew point & pressure | **yes** | no | no | no |
 
-A [custom adapter](/docs/station/adapters/) declares its own capabilities.
+A [custom adapter](/docs/station/adapters/) declares its own capabilities. Attaching a `StationArchive` (`archive`) to any station also turns `history` on.
 
 ## What each capability turns on
 
 | Capability | With it | Without it |
 |---|---|---|
 | `history` | `WindHistoryChart`, `TrendChart`, `Sparkline`, `DailyPattern` | Charts return hidden so `StationCard` omits the chart slot instead of drawing an empty frame; `Sparkline` requires at least two points and `DailyPattern` has nothing to aggregate |
-| `live` | `/live` SSE stream, `useStationLive` / `createStationLiveStore`, `WindSampleStrip`, `CompassFan` | `/live?station=` returns **404**, live hooks stay disconnected, and live-only components have no input |
+| `live` | `/live` SSE stream, `useStationLive` / `createStationLiveStore`, `WindSampleStrip`, `CompassFan` | `/live?station=` returns **404**, live stores transition cleanly to `"unsupported"` without retrying, and live-only components have no input |
 | `conditions` | `AirMatrix` columns, pressure and extended air readouts | Station adds no column and readouts stay hidden |
 | `temperature` | Temperature readouts and temperature trend series | Hidden |
 | `gustLull` | Gust and lull flanks on strips and current readouts | Hidden |
@@ -33,9 +36,10 @@ A [custom adapter](/docs/station/adapters/) declares its own capabilities.
 
 ## Layout notes
 
-- **Stations without `history` (Tempest, Ecowitt):** `StationCard` renders the
-  dial and readouts without a chart panel. Pair them with a history-capable
-  station if you want a full-width card, or plan for the compact layout.
-- **Stations without `live`:** Only WindNerd declares `live` today. Live
-  streaming applies per station, so mixed fleets can enable it selectively;
-  Tempest-only or Ecowitt-only pages should not call `useStationLive`.
+- **Stations without `history` (Tempest without `deviceId` or `archive`, Holfuy without `archive`):**
+  `StationCard` renders the dial and readouts without a chart panel. Attach a
+  `StationArchive` (or configure `deviceId` on Tempest) for rolling history, or
+  plan for the compact layout.
+- **Stations without `live`:** WindNerd and Tempest (with `deviceId`) declare
+  `live`. Live streaming applies per station, so mixed fleets can enable it
+  selectively without affecting polling-only stations.

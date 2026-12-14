@@ -72,13 +72,13 @@ describe("parseMetarObservations", () => {
     expect(observations[0]?.reading.windDirectionDeg).toBeNull();
 
     /* Variable wind ("VRB") carries speed with null direction. */
-    expect(observations[1]?.reading.windAvgMps).toBeCloseTo(speedToMps(4, "knots"), 5);
+    expect(observations[1]?.reading.windAvgMps).toBeCloseTo(speedToMps(4, "kt"), 5);
     expect(observations[1]?.reading.windDirectionDeg).toBeNull();
     expect(observations[1]?.reading.conditions?.seaLevelPressureHpa).toBe(1015.6);
 
     /* Latest: gusting from 290, prefers slp over altim. */
-    expect(observations[2]?.reading.windAvgMps).toBeCloseTo(speedToMps(12, "knots"), 5);
-    expect(observations[2]?.reading.windGustMps).toBeCloseTo(speedToMps(18, "knots"), 5);
+    expect(observations[2]?.reading.windAvgMps).toBeCloseTo(speedToMps(12, "kt"), 5);
+    expect(observations[2]?.reading.windGustMps).toBeCloseTo(speedToMps(18, "kt"), 5);
     expect(observations[2]?.reading.windLullMps).toBeNull();
     expect(observations[2]?.reading.windDirectionDeg).toBe(290);
     expect(observations[2]?.reading.temperatureC).toBe(22);
@@ -89,6 +89,18 @@ describe("parseMetarObservations", () => {
   it("handles empty 204 bodies cleanly", () => {
     expect(parseMetarObservations("", "CYCG")).toEqual([]);
     expect(parseMetarObservations("[]", "CYCG")).toEqual([]);
+  });
+
+  it("parses space-separated reportTime with existing Z or offset without double-appending Z", () => {
+    const payload = JSON.stringify([
+      { icaoId: "CYCG", reportTime: "2026-08-05 22:00:00Z", wspd: 10, wdir: 270 },
+      { icaoId: "CYCG", reportTime: "2026-08-05 16:00:00-07:00", wspd: 12, wdir: 280 },
+    ]);
+    const obs = parseMetarObservations(payload, "CYCG");
+    expect(obs.map((entry) => entry.reading.observedAt)).toEqual([
+      "2026-08-05T22:00:00.000Z",
+      "2026-08-05T23:00:00.000Z",
+    ]);
   });
 });
 

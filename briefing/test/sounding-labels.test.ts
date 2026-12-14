@@ -114,23 +114,29 @@ describe("scene label placement", () => {
     return built as SoundingScene;
   }
 
-  it("prints one identity label per trace at the surface end, rows apart when traces meet", () => {
+  it("places the inline trace legend cleanly above plotTop without crossing curves or launch line", () => {
     const built = scene();
     const labels = new Map(built.traces.map((trace) => [trace.key, trace.label]));
     expect(labels.get("temperature")?.text).toBe("Temperature");
     expect(labels.get("dewPoint")?.text).toBe("Dew point");
     expect(labels.get("parcel")?.text).toBe("Parcel");
-    const plotBottom = built.scales.plotTop + built.scales.plotHeight;
     for (const trace of built.traces) {
-      expect(trace.label.y).toBeLessThanOrEqual(plotBottom - 8);
-      expect(trace.label.y).toBeGreaterThan(plotBottom - 60);
+      expect(trace.label.y).toBeLessThan(built.scales.plotTop);
       // The chip sits before the word and wears the trace's own class.
       expect(trace.label.chip.x2).toBeLessThan(trace.label.x);
     }
-    // Parcel and temperature share their surface point, so their labels stack.
-    const temperature = labels.get("temperature");
-    const parcel = labels.get("parcel");
-    expect(Math.abs((temperature?.y ?? 0) - (parcel?.y ?? 0))).toBeGreaterThanOrEqual(13);
+    // Legend items never overlap each other horizontally or vertically.
+    const boxes: LabelBox[] = built.traces.map((trace) => ({
+      x1: trace.label.chip.x1,
+      x2: trace.label.x + Math.ceil(trace.label.text.length * 6.1),
+      y1: trace.label.y - 10,
+      y2: trace.label.y + 3,
+    }));
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        expect(boxesOverlap(boxes[i], boxes[j])).toBe(false);
+      }
+    }
   });
 
   it("solves every mark and LCL label apart, sides chosen away from the traces", () => {
@@ -247,6 +253,9 @@ describe("scene label placement", () => {
 
       const svg = renderSoundingSvg(built);
       expect(svg).toContain(`y="${Math.round(trig!.labelPlacement.y * 100) / 100}"`);
+      // Tc label stays near its triangle marker rather than stranding at the far opposite edge.
+      const distFromMarker = Math.min(Math.abs(tcBox.x1 - trig!.x), Math.abs(tcBox.x2 - trig!.x));
+      expect(distFromMarker).toBeLessThan(80);
     };
 
     // Cold winter profile: surface -4°C, dew point -6°C, tight near-surface spread where Tc
@@ -318,6 +327,54 @@ describe("scene label placement", () => {
       });
       expect(summerScene).not.toBeNull();
       assertTriggerLabelClear(summerScene!);
+    }
+  });
+
+  it("prevents LCL, cloud base, and usable lift mark labels from colliding even on a narrow 320px sounding", () => {
+    const base = dryNeutralProfile();
+    const hour = base.hours[0];
+    const probe = buildSoundingScene(
+      {
+        ...base,
+        hours: [{ ...hour, surface: { ...hour.surface, dewPointC: 16 } }],
+      },
+      { validAt: "2026-08-09T18:00:00Z", widthPx: 320 },
+    )!;
+    const lclM = probe.lcl!.altitudeM;
+    const built = buildSoundingScene(
+      {
+        ...base,
+        hours: [
+          {
+            ...hour,
+            surface: { ...hour.surface, dewPointC: 16 },
+            derived: {
+              ...hour.derived,
+              cloudBaseM: lclM - 8,
+              usableLiftTopM: lclM - 16,
+              boundaryLayerTopM: lclM + 10,
+            },
+          },
+        ],
+      },
+      { validAt: "2026-08-09T18:00:00Z", widthPx: 320, launch: { elevationM: 1200 } },
+    )!;
+    const boxes: LabelBox[] = built.markLabels.map((ml) => {
+      const mw = Math.ceil(ml.text.length * 6.0);
+      return {
+        x1: ml.anchor === "start" ? ml.x : ml.x - mw,
+        x2: ml.anchor === "start" ? ml.x + mw : ml.x,
+        y1: ml.y - 10,
+        y2: ml.y + 3,
+      };
+    });
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        expect(
+          boxesOverlap(boxes[i], boxes[j]),
+          `${built.markLabels[i].key} overlapped ${built.markLabels[j].key}`,
+        ).toBe(false);
+      }
     }
   });
 });

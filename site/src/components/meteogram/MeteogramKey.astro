@@ -15,7 +15,8 @@ const {
   class: className,
 } = Astro.props;
 const keyIdPrefix = `${chartIdPrefix}-key`;
-const svg = renderKeySvg(buildKeySpec(scene), { idPrefix: keyIdPrefix });
+const keyOptions = { labels: { "stability-title": "Lapse rate (°C/300 m)" } };
+const svg = renderKeySvg(buildKeySpec(scene, keyOptions), { idPrefix: keyIdPrefix });
 const keyWidth = Number(svg.match(/viewBox="0 0 ([\d.]+)/)?.[1]);
 if (!Number.isFinite(keyWidth)) throw new Error(`Unable to read the ${keyIdPrefix} key width`);
 ---
@@ -68,9 +69,12 @@ if (!Number.isFinite(keyWidth)) throw new Error(`Unable to read the ${keyIdPrefi
     figure.addEventListener("meteogram:scenechange", (event) => {
       const detail = (event as CustomEvent<SceneChangeDetail>).detail;
       if (!detail || detail.idPrefix !== chartIdPrefix) return;
-      mount.innerHTML = renderKeySvg(buildKeySpec(detail.scene), {
-        idPrefix: `${chartIdPrefix}-key`,
-      });
+      mount.innerHTML = renderKeySvg(
+        buildKeySpec(detail.scene, { labels: { "stability-title": "Lapse rate (°C/300 m)" } }),
+        {
+          idPrefix: `${chartIdPrefix}-key`,
+        },
+      );
       syncWidth();
       if (hasSynchronized && status) {
         status.textContent = "Key updated to match the visible Meteogram layers.";

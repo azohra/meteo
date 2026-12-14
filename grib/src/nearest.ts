@@ -111,7 +111,7 @@ function lambertGeometry(grid: LambertGrid, latitude: number, longitude: number)
   if ((grid.projectionCentreFlag & 0xc0) !== 0) {
     throw new Error(
       `Lambert projectionCentreFlag=${grid.projectionCentreFlag} is not supported ` +
-        "(north-pole, single-projection grids only — HRRR and NAM)",
+        "(north-pole, single-projection grids only — HRRR and RRFS)",
     );
   }
   const radius = grid.earthRadiusM;

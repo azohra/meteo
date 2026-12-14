@@ -1,6 +1,6 @@
-import { resolveStation } from "../../index.js";
+import { resolveStation } from "../../display.js";
 import { favorableShareScene, favorableShareSource } from "../../scene/index.js";
-import type { HistoryPoint } from "../../index.js";
+import type { HistoryPoint } from "../../contract.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { renderOptional } from "../lib/render.js";
 

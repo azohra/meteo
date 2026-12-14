@@ -4,11 +4,12 @@ description: "The Ecowitt adapter: application and API keys, the gateway MAC, th
 ---
 
 Ecowitt arrays (WS90 "Wittboy" and siblings) transmit to a GW2000/GW3000-class
-gateway or console, which uploads to Ecowitt's cloud roughly once per minute.
-The gateway houses the barometer; the outdoor array measures wind,
-temperature, humidity, rain, solar radiation, and UV. This adapter reads the
-cloud `real_time` endpoint and normalizes the latest report into a
-[wire document](/docs/station/wire-contract/).
+gateway or console, which uploads to Ecowitt's cloud roughly once per minute
+and can also push directly to a custom HTTP server. The gateway houses the
+barometer; the outdoor array measures wind, temperature, humidity, rain, solar
+radiation, and UV. This adapter reads the cloud `real_time` and `history`
+endpoints (and parses custom-server push webhooks via `parseEcowittPush`),
+normalizing them into [wire documents](/docs/station/wire-contract/).
 
 ## Configuration
 
@@ -48,16 +49,19 @@ export const yard: StationConfigInput = {
 
 ## Capabilities
 
-`{ gustLull: true, temperature: true, conditions: true, history: archive != null, battery: hasBattery }`
+`{ gustLull: true, temperature: true, conditions: true, history: true, battery: hasBattery }`
 (`live` and `recentSummaries` are undeclared and read as `false` per
 [evolution rules](/docs/station/wire-contract/#evolution-rules)).
 
 Ecowitt reports gusts without lulls, so `windLullMps` is always `null` while
 `gustLull` stays `true`. `conditions` includes humidity, dew point, pressure,
-rain, solar radiation, and UV. Attach a `StationArchive` (or feed gateway
-custom-server push webhooks through `parseEcowittPush` into an archive) for
-rolling feed history, or query Ecowitt's cloud archive directly via
-`loadEcowittHistory` and `parseEcowittHistory`. `samplingWindowSeconds` is
+rain, solar radiation, and UV. Full feed loads fetch native 5-minute cloud
+history in parallel with `real_time`, and `/history` queries pull from
+`/api/v3/device/history` (`loadEcowittHistory` / `parseEcowittHistory`),
+selecting the coarsest native cycle (`5min`, `30min`, `4hour`, or `1day`) at or
+below the requested period and aggregating intermediate periods cleanly. You
+can also attach a `StationArchive` (fed by polling or `parseEcowittPush`
+webhooks) for local history and `/climatology`. `samplingWindowSeconds` is
 `null` (the cloud does not document its wind averaging window), and
 `recommendedPollSeconds` is 60 to match the gateway upload interval. See
 [What your hardware shows](/docs/station/what-your-hardware-shows/) for how
@@ -82,7 +86,7 @@ shared caches. Multi-tenant hosts should review
   (−1, 45001) map to `rate_limited`, and other errors map to `upstream_error`.
 - **Stale devices:** `real_time` serves reports only from the last two hours;
   a success envelope missing the wind group indicates an offline device and
-  degrades as `upstream_error`.
+  degrades as `not_reporting`.
 - **Parsing and timestamps:** String-encoded numeric fields must parse to
   finite numbers, and `observedAt` uses the wind field's epoch rather than the
   envelope timestamp.

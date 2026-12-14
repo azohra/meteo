@@ -2,28 +2,34 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-/* The palettes are deliberately stated twice — the station package must
-   render with no site present, and the figure generators re-type specific
-   hexes at declared boundaries — but nothing else may keep them honest.
-   These tests hold every mirror to its source. Merging the palettes is
-   not the fix; see site/src/styles/theme.css's header. */
+/* The palettes are deliberately stated in three stylesheets — the station and
+   briefing packages must each render standalone with no site present, and the
+   figure generators re-type specific hexes at declared boundaries — so these
+   tests hold every mirror to its source. Merging the palettes is not the fix;
+   see site/src/styles/theme.css's header. */
 
 const ROOT = join(__dirname, "..");
 const themeCss = readFileSync(join(ROOT, "site", "src", "styles", "theme.css"), "utf-8");
 const stationCss = readFileSync(join(ROOT, "station", "styles.css"), "utf-8");
+const briefingCss = readFileSync(join(ROOT, "briefing", "styles.css"), "utf-8");
 
-/** station/styles.css's token block: full token name → normalized value. */
-function stationTokens(): Map<string, string> {
-  const marker = ":where(.meteo-root) {";
-  const start = stationCss.indexOf(marker);
-  expect(start, "station/styles.css token block").toBeGreaterThanOrEqual(0);
-  const block = stationCss.slice(start, stationCss.indexOf("\n}", start));
+/** `:where(... .meteo-root ...)` token block: full token name → normalized value. */
+function rootTokens(css: string, label: string): Map<string, string> {
+  const match = /:where\([^;{]*\.meteo-root[^;{]*\)\s*\{/.exec(css);
+  expect(match, `${label} .meteo-root token block`).not.toBeNull();
+  const openBrace = (match?.index ?? 0) + (match?.[0].length ?? 0) - 1;
+  const closeBrace = css.indexOf("\n}", openBrace);
+  expect(closeBrace, `${label} token block closing brace`).toBeGreaterThan(openBrace);
+  const block = css.slice(openBrace + 1, closeBrace);
   const tokens = new Map<string, string>();
-  for (const match of block.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)) {
-    tokens.set(match[1] as string, (match[2] as string).replace(/\s+/g, " ").trim());
+  for (const decl of block.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)) {
+    tokens.set(decl[1] as string, (decl[2] as string).replace(/\s+/g, " ").trim());
   }
   return tokens;
 }
+
+const stationTokens = () => rootTokens(stationCss, "station/styles.css");
+const briefingTokens = () => rootTokens(briefingCss, "briefing/styles.css");
 
 /** light-dark(a, b) → [a, b], splitting at the top-level comma only. */
 function lightDarkArms(value: string): [string, string] {
@@ -59,6 +65,35 @@ describe("theme.css mirrors of station/styles.css (/* = --meteo-* */ lines)", ()
     it(`${siteName} = ${stationName}`, () => {
       expect(tokens.get(stationName), `${stationName} exists in station/styles.css`).toBeDefined();
       expect(value.replace(/\s+/g, " ").trim()).toBe(tokens.get(stationName));
+    });
+  }
+});
+
+describe("briefing/styles.css mirrors of station/styles.css (shared --meteo-* base tokens)", () => {
+  const station = stationTokens();
+  const briefing = briefingTokens();
+  const sharedNames = [...station.keys()].filter((name) => briefing.has(name)).sort();
+
+  it("both stylesheets declare the shared --meteo-* base skin", () => {
+    expect(sharedNames).toContain("--meteo-surface");
+    expect(sharedNames).toContain("--meteo-surface-raised");
+    expect(sharedNames).toContain("--meteo-ink");
+    expect(sharedNames).toContain("--meteo-muted");
+    expect(sharedNames).toContain("--meteo-border");
+    expect(sharedNames).toContain("--meteo-grid");
+    expect(sharedNames).toContain("--meteo-accent");
+    expect(sharedNames).toContain("--meteo-cursor");
+    expect(sharedNames).toContain("--meteo-freshness-live");
+    expect(sharedNames).toContain("--meteo-freshness-aging");
+    expect(sharedNames).toContain("--meteo-freshness-stale");
+    expect(sharedNames).toContain("--meteo-font");
+    expect(sharedNames).toContain("--meteo-radius");
+    expect(sharedNames).toContain("--meteo-shadow");
+  });
+
+  for (const name of sharedNames) {
+    it(`${name} in briefing/styles.css matches station/styles.css`, () => {
+      expect(briefing.get(name)).toBe(station.get(name));
     });
   }
 });

@@ -35,9 +35,9 @@
   --meteo-grid: light-dark(#e5eaef, #28333e);
   --meteo-accent: light-dark(#0f7490, #45c3e0);
   --meteo-gap: light-dark(rgba(98, 113, 127, 0.5), rgba(149, 164, 179, 0.45));
-  --meteo-freshness-live: light-dark(#12813d, #34d399);
-  --meteo-freshness-aging: light-dark(#b45309, #fbbf24);
-  --meteo-freshness-stale: light-dark(#bb1d1d, #f87171);
+  --meteo-freshness-live: light-dark(#116e35, #34d399);
+  --meteo-freshness-aging: light-dark(#9a4706, #fbbf24);
+  --meteo-freshness-stale: light-dark(#b41c1c, #fb8a8a);
   --meteo-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --meteo-radius: 12px;
   /* The dark shadow is heavier: a dark card separates by depth, not tint. */
@@ -51,10 +51,10 @@
   --meteo-wind-compare: light-dark(#8a97a3, #6b7885);
   --meteo-wind-vane: light-dark(#3b4a58, #b8c6d3);
   --meteo-cursor: light-dark(#d97706, #f5a623);
-  /* The rose's judgment ring: green for a favorable direction sector, a
-   * muted red for the rest — quieter than the band ramp on purpose. */
-  --meteo-wind-favorable: light-dark(#2e9e63, #34d17b);
-  --meteo-wind-unfavorable: light-dark(#c98a80, #a06058);
+  /* The rose and dial judgment rings: green for a favorable direction sector,
+   * muted red for the rest — dark enough in light mode to pass AA as text too. */
+  --meteo-wind-favorable: light-dark(#157342, #34d17b);
+  --meteo-wind-unfavorable: light-dark(#a63a30, #e0847a);
   --meteo-band-0: light-dark(#56a2cc, #5fb2e0);
   --meteo-band-1: light-dark(#2e9e63, #34d17b);
   --meteo-band-2: light-dark(#d9a013, #eab308);
@@ -77,8 +77,12 @@
 .meteo-station-card,
 .meteo-current,
 .meteo-wind-chart,
+.meteo-sample-strip,
+.meteo-sample-strip-na,
 .meteo-daily-pattern,
 .meteo-daily-pattern-na,
+.meteo-climatology-daily-pattern,
+.meteo-climatology-daily-pattern-na,
 .meteo-trend,
 .meteo-station-table,
 .meteo-wind-rose,
@@ -126,13 +130,13 @@
 }
 
 .meteo-freshness[data-freshness="live"] {
-  color: var(--meteo-freshness-live, #12813d);
+  color: var(--meteo-freshness-live, #116e35);
 }
 .meteo-freshness[data-freshness="aging"] {
-  color: var(--meteo-freshness-aging, #b45309);
+  color: var(--meteo-freshness-aging, #9a4706);
 }
 .meteo-freshness[data-freshness="stale"] {
-  color: var(--meteo-freshness-stale, #bb1d1d);
+  color: var(--meteo-freshness-stale, #b41c1c);
 }
 
 /* ---------- text atoms ---------- */
@@ -159,11 +163,11 @@
 /* Verdict-tinted direction fragments, only when the consumer supplied
  * favorable arcs. */
 .meteo-direction-favorable {
-  color: var(--meteo-wind-favorable, #2e9e63);
+  color: var(--meteo-wind-favorable, #157342);
 }
 
 .meteo-direction-unfavorable {
-  color: var(--meteo-wind-unfavorable, #c98a80);
+  color: var(--meteo-wind-unfavorable, #a63a30);
 }
 
 /* The favorable-share stat: one caption-grade label and one number, sized
@@ -199,14 +203,13 @@
   color: var(--meteo-muted, #62717f);
 }
 
-/* Chip chrome mirrors the freshness badge: the band colour is the text and
- * the background is tinted from it, so themed bands stay paired. The em-dash
- * and calm chips (no data-band) keep the muted fallback; bands beyond 4 do
- * too — the default ramp defines five colours, a consumer with more bands
- * themes its own via [data-band] selectors. */
+/* Banded chips carry the band colour on a solid swatch dot, border, and soft
+ * tint while keeping ink text so every band (including light amber) holds AA
+ * contrast. Unbanded em-dash and calm chips keep the muted fallback. */
 .meteo-band-chip {
   display: inline-flex;
   align-items: center;
+  gap: 0.4em;
   padding: 0.15em 0.6em;
   border-radius: 999px;
   background: color-mix(in srgb, currentColor 12%, transparent);
@@ -218,11 +221,25 @@
   color: var(--meteo-muted, #62717f);
 }
 
-.meteo-band-chip[data-band="0"] { color: var(--meteo-band-0, #56a2cc); }
-.meteo-band-chip[data-band="1"] { color: var(--meteo-band-1, #2e9e63); }
-.meteo-band-chip[data-band="2"] { color: var(--meteo-band-2, #d9a013); }
-.meteo-band-chip[data-band="3"] { color: var(--meteo-band-3, #e2662c); }
-.meteo-band-chip[data-band="4"] { color: var(--meteo-band-4, #c22727); }
+.meteo-band-chip[data-band] {
+  color: var(--meteo-ink, #17232e);
+  background: color-mix(in srgb, var(--meteo-chip-band, var(--meteo-muted, #62717f)) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--meteo-chip-band, var(--meteo-muted, #62717f)) 45%, transparent);
+}
+
+.meteo-band-chip[data-band]::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--meteo-chip-band, var(--meteo-muted, #62717f));
+}
+
+.meteo-band-chip[data-band="0"] { --meteo-chip-band: var(--meteo-band-0, #56a2cc); }
+.meteo-band-chip[data-band="1"] { --meteo-chip-band: var(--meteo-band-1, #2e9e63); }
+.meteo-band-chip[data-band="2"] { --meteo-chip-band: var(--meteo-band-2, #d9a013); }
+.meteo-band-chip[data-band="3"] { --meteo-chip-band: var(--meteo-band-3, #e2662c); }
+.meteo-band-chip[data-band="4"] { --meteo-chip-band: var(--meteo-band-4, #c22727); }
 
 /* ---------- current conditions: the instrument ---------- */
 
@@ -285,19 +302,19 @@
   stroke-width: 1.5;
 }
 
-/* The dial's judgment ring, the rose's treatment on the bezel radius:
- * favorable arcs paint over the unfavorable circle. */
+/* The dial's judgment ring sits on the outer radius (matching the rose),
+ * clear of the thicker speed arc on the bezel radius. */
 .meteo-wind-dial-ring-unfavorable {
   fill: none;
-  stroke: var(--meteo-wind-unfavorable, #c98a80);
-  stroke-width: 3;
+  stroke: var(--meteo-wind-unfavorable, #a63a30);
+  stroke-width: 2.5;
   opacity: 0.55;
 }
 
 .meteo-wind-dial-ring-favorable {
   fill: none;
-  stroke: var(--meteo-wind-favorable, #2e9e63);
-  stroke-width: 3;
+  stroke: var(--meteo-wind-favorable, #157342);
+  stroke-width: 2.5;
   stroke-linecap: butt;
 }
 
@@ -511,16 +528,33 @@
 .meteo-wind-threshold.meteo-band-3 { stroke: var(--meteo-band-3, #e2662c); }
 .meteo-wind-threshold.meteo-band-4 { stroke: var(--meteo-band-4, #c22727); }
 
-.meteo-wind-chart-svg text.meteo-wind-threshold-label {
+.meteo-wind-threshold-pill {
+  fill: var(--meteo-surface, #ffffff);
+  fill-opacity: 0.9;
+  stroke: none;
+}
+
+.meteo-wind-chart-svg text.meteo-wind-threshold-label,
+.meteo-daily-pattern-svg text.meteo-wind-threshold-label {
   font-size: 9px;
   font-weight: 650;
 }
 
-.meteo-wind-threshold-label.meteo-band-0 { fill: var(--meteo-band-0, #56a2cc); }
-.meteo-wind-threshold-label.meteo-band-1 { fill: var(--meteo-band-1, #2e9e63); }
-.meteo-wind-threshold-label.meteo-band-2 { fill: var(--meteo-band-2, #d9a013); }
-.meteo-wind-threshold-label.meteo-band-3 { fill: var(--meteo-band-3, #e2662c); }
-.meteo-wind-threshold-label.meteo-band-4 { fill: var(--meteo-band-4, #c22727); }
+.meteo-wind-threshold-label.meteo-band-0 {
+  fill: color-mix(in srgb, var(--meteo-band-0, #56a2cc) 55%, var(--meteo-ink, #17232e));
+}
+.meteo-wind-threshold-label.meteo-band-1 {
+  fill: color-mix(in srgb, var(--meteo-band-1, #2e9e63) 55%, var(--meteo-ink, #17232e));
+}
+.meteo-wind-threshold-label.meteo-band-2 {
+  fill: color-mix(in srgb, var(--meteo-band-2, #d9a013) 55%, var(--meteo-ink, #17232e));
+}
+.meteo-wind-threshold-label.meteo-band-3 {
+  fill: color-mix(in srgb, var(--meteo-band-3, #e2662c) 55%, var(--meteo-ink, #17232e));
+}
+.meteo-wind-threshold-label.meteo-band-4 {
+  fill: color-mix(in srgb, var(--meteo-band-4, #c22727) 55%, var(--meteo-ink, #17232e));
+}
 
 .meteo-wind-guide {
   stroke: var(--meteo-grid, #e5eaef);
@@ -590,11 +624,11 @@
 /* Verdict-tinted vanes, drawn only when the consumer supplied favorable
  * arcs; a calm cell never gets one. */
 .meteo-wind-vane-favorable {
-  stroke: var(--meteo-wind-favorable, #2e9e63);
+  stroke: var(--meteo-wind-favorable, #157342);
 }
 
 .meteo-wind-vane-unfavorable {
-  stroke: var(--meteo-wind-unfavorable, #c98a80);
+  stroke: var(--meteo-wind-unfavorable, #a63a30);
 }
 
 /* The persistent compass letter above every vane, and the persistent Avg
@@ -757,14 +791,14 @@
  * ring judges direction; the petals report distribution. */
 .meteo-wind-rose-ring-unfavorable {
   fill: none;
-  stroke: var(--meteo-wind-unfavorable, #c98a80);
+  stroke: var(--meteo-wind-unfavorable, #a63a30);
   stroke-width: 3;
   opacity: 0.55;
 }
 
 .meteo-wind-rose-ring-favorable {
   fill: none;
-  stroke: var(--meteo-wind-favorable, #2e9e63);
+  stroke: var(--meteo-wind-favorable, #157342);
   stroke-width: 3;
   stroke-linecap: butt;
 }
@@ -974,7 +1008,7 @@
 }
 
 .meteo-climatology-caption-favorable {
-  color: var(--meteo-wind-favorable, #2e9e63);
+  color: var(--meteo-wind-favorable, #157342);
   font-weight: 600;
 }
 
@@ -1371,6 +1405,27 @@
 .meteo-strip-reason {
   color: var(--meteo-muted, #62717f);
   font-style: italic;
+}
+
+/* ---------- focus & reduced motion ---------- */
+
+.meteo-air-trigger:focus-visible,
+.meteo-station-card-name a:focus-visible,
+.meteo-station-table-station a:focus-visible,
+.meteo-strip-station a:focus-visible {
+  outline: 2px solid var(--meteo-accent, #0f7490);
+  outline-offset: 2px;
+}
+
+.meteo-hit:focus-visible {
+  outline: 2px solid var(--meteo-accent, #0f7490);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meteo-air-trigger::before {
+    transition: none;
+  }
 }
 
 } /* @layer meteo */

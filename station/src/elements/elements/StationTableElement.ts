@@ -1,4 +1,4 @@
-import { requireResolved } from "../../index.js";
+import { requireResolved } from "../../display.js";
 import {
   TABLE_BODY_CLASS,
   TABLE_ROW_CLASS,
@@ -7,7 +7,9 @@ import {
   stationTableRootAttrs,
   stationTableRowCells,
 } from "../../scene/index.js";
-import type { FormatTime, SpeedUnit, Station, StationStrings } from "../../index.js";
+import type { FormatTime, StationStrings } from "../../strings.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
 import { ELEMENTS_AMBIENT_HINT } from "../lib/ambient.js";
 import { MeteoStationElement } from "../lib/base.js";
 import { stationNameNode } from "../lib/fragments.js";

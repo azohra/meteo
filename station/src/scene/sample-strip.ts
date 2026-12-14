@@ -5,11 +5,12 @@ import { roundSpeed } from "../format.js";
 import { sampleRuns, samplePoints, sampleScales, thinSampleVanes } from "../samples.js";
 import type { ChartFrame, ChartScales } from "../geometry.js";
 import type { FavorableDirection } from "../instruments.js";
-import { EM_DASH } from "../strings.js";
+import { EM_DASH, withSecondsFormatTime } from "../strings.js";
 import type { FormatTime, StationStrings } from "../strings.js";
 import type { ReadoutPart } from "./chart.js";
 import {
   calmNoteText,
+  placeableVanes,
   speedGridLines,
   stretchedChartFrame,
   vaneCells,
@@ -86,7 +87,9 @@ export function sampleStripScene(input: {
     floorMps: speedToMps(10, unit),
   });
   const runs = sampleRuns(samples);
-  const vanes = thinSampleVanes(points);
+  const vanes = placeableVanes(thinSampleVanes(points), scales);
+  const tickFormatTime =
+    scales.durationMs < 10 * 60_000 ? withSecondsFormatTime(formatTime) : formatTime;
   const vaneCellList = vaneCells(
     vanes,
     frame,
@@ -138,17 +141,17 @@ export function sampleStripScene(input: {
         ),
         points.every((sample) => isCalm(sample.windMps)) ? calmNoteText(frame, words) : null,
         windRowLabels(frame, words)[0],
-        vaneCellList.map((vane) => ({ ...vane.mark, key: String(vane.key) })),
+        vaneCellList.map((vane) => ({ ...vane.mark, key: `vm-${vane.key}` })),
         vaneCellList.flatMap((vane) =>
-          vane.label == null ? [] : [{ ...vane.label, key: String(vane.key) }],
+          vane.label == null ? [] : [{ ...vane.label, key: `vl-${vane.key}` }],
         ),
         windRowLabels(frame, words)[1],
         vaneCellList.flatMap((vane) =>
-          vane.value == null ? [] : [{ ...vane.value, key: String(vane.key) }],
+          vane.value == null ? [] : [{ ...vane.value, key: `vv-${vane.key}` }],
         ),
-        vaneTickTexts(vanes, frame, scales, (timeMs) => formatTime(new Date(timeMs))),
+        vaneTickTexts(vanes, frame, scales, (timeMs) => tickFormatTime(new Date(timeMs))),
         cursor,
-        el("rect", {
+        keyed("hit", "rect", {
           class: "meteo-hit",
           fill: "transparent",
           height: frame.height,
@@ -163,7 +166,7 @@ export function sampleStripScene(input: {
       if (active == null) {
         return {
           readout: {
-            strong: `${formatTime(new Date(scales.startMs))}–${formatTime(new Date(scales.endMs))}`,
+            strong: `${tickFormatTime(new Date(scales.startMs))}–${tickFormatTime(new Date(scales.endMs))}`,
             span: [{ kind: "text", text: words.inspectHint }],
           },
           cursor: [],
@@ -184,10 +187,18 @@ export function sampleStripScene(input: {
             ];
       const x = scales.xAt(active.observedAt);
       return {
-        readout: { strong: formatTime(new Date(active.observedAt)), span },
+        readout: { strong: tickFormatTime(new Date(active.observedAt)), span },
         cursor: [
-          plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.vaneRow + 9),
-          el("circle", { class: "meteo-cursor-dot", cx: x, cy: scales.yAt(active.windMps), r: 3 }),
+          {
+            ...plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.vaneRow + 9),
+            key: "cursor-line",
+          },
+          keyed("cursor-dot", "circle", {
+            class: "meteo-cursor-dot",
+            cx: x,
+            cy: scales.yAt(active.windMps),
+            r: 3,
+          }),
         ],
       };
     },

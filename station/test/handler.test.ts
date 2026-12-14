@@ -484,7 +484,14 @@ describe("createStationFeedHandler routing", () => {
       new Request("https://example.test/wind/feed", { method: "POST" }),
     );
     expect(response.status).toBe(405);
-    expect(response.headers.get("Allow")).toBe("GET, HEAD, OPTIONS");
+    expect(response.headers.get("Allow")).toBe("GET, HEAD");
+
+    const { handler: corsHandler } = handlerWith(allUpstreamsHealthy, { cors: true });
+    const corsResponse = await corsHandler(
+      new Request("https://example.test/wind/feed", { method: "POST" }),
+    );
+    expect(corsResponse.status).toBe(405);
+    expect(corsResponse.headers.get("Allow")).toBe("GET, HEAD, OPTIONS");
   });
 
   it("pins routing to an exact mount when basePath is given", async () => {

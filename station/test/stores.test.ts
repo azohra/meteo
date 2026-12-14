@@ -46,6 +46,30 @@ describe("createStationFeedStore", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     store.stop();
   });
+
+  it("composes caller fetchInit.signal with the poller timeout signal", async () => {
+    let aborted = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              aborted = true;
+              reject(new DOMException("aborted", "AbortError"));
+            });
+          }),
+      ),
+    );
+    const caller = new AbortController();
+    const store = createStationFeedStore("/wind", {
+      fetchInit: { signal: caller.signal },
+    });
+    store.start();
+    caller.abort();
+    await vi.waitFor(() => expect(aborted).toBe(true));
+    store.stop();
+  });
 });
 
 describe("createStationCurrentStore", () => {

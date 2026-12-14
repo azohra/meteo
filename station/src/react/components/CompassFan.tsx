@@ -1,9 +1,10 @@
 "use client";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { compassFanScene, compassFanSource } from "../../scene/index.js";
 import { renderOptional } from "./SceneTree.js";
-import type { FavorableDirection, LiveSamples, Station } from "../../index.js";
-import type { StationStringOverrides } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { LiveSamples, Station } from "../../contract.js";
+import type { StationStringOverrides } from "../../strings.js";
 import { resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 
 /** The live compass: the newest sample as the solid needle, every sample of

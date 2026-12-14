@@ -484,28 +484,58 @@ export function triggerTemperature(
   }
   if (!Number.isFinite(requiredTempC)) return null;
 
+  const REACHED_TOLERANCE_C = 0.05;
+  const thresholdC = requiredTempC - REACHED_TOLERANCE_C;
+
   let triggerAt: string | null = null;
   if (input.dayHours && input.dayHours.length > 0) {
     const sortedHours = [...input.dayHours].sort(
       (a, b) => Date.parse(a.validAt) - Date.parse(b.validAt),
     );
-    if (sortedHours[0].temperatureC >= requiredTempC) {
-      triggerAt = sortedHours[0].validAt;
-    } else {
-      for (let i = 1; i < sortedHours.length; i += 1) {
-        const prev = sortedHours[i - 1];
-        const next = sortedHours[i];
-        if (next.temperatureC >= requiredTempC) {
-          const spanT = next.temperatureC - prev.temperatureC;
-          const fraction =
-            spanT <= 0 ? 1 : Math.min(1, Math.max(0, (requiredTempC - prev.temperatureC) / spanT));
-          const t0 = Date.parse(prev.validAt);
-          const t1 = Date.parse(next.validAt);
-          const crossMs = Math.round((t0 + fraction * (t1 - t0)) / 60_000) * 60_000;
-          triggerAt = new Date(crossMs).toISOString().replace(".000Z", "Z");
-          break;
+    // Locate the daytime warming leg (lowest trough to subsequent highest peak) so
+    // a warm pre-dawn midnight hour cooling toward dawn is never picked as triggerAt.
+    let bestMinIdx = 0;
+    let bestStart = 0;
+    let bestEnd = 0;
+    let bestGain = 0;
+    for (let i = 1; i < sortedHours.length; i += 1) {
+      if (sortedHours[i].temperatureC < sortedHours[bestMinIdx].temperatureC) {
+        bestMinIdx = i;
+      }
+      const gain = sortedHours[i].temperatureC - sortedHours[bestMinIdx].temperatureC;
+      if (gain > bestGain) {
+        bestGain = gain;
+        bestStart = bestMinIdx;
+        bestEnd = i;
+      }
+    }
+
+    if (bestGain > 0) {
+      if (sortedHours[bestStart].temperatureC >= thresholdC) {
+        triggerAt = sortedHours[bestStart].validAt;
+      } else {
+        for (let i = bestStart + 1; i <= bestEnd; i += 1) {
+          const prev = sortedHours[i - 1];
+          const next = sortedHours[i];
+          if (next.temperatureC >= thresholdC) {
+            const spanT = next.temperatureC - prev.temperatureC;
+            const fraction =
+              spanT <= 0
+                ? 1
+                : Math.min(1, Math.max(0, (requiredTempC - prev.temperatureC) / spanT));
+            const t0 = Date.parse(prev.validAt);
+            const t1 = Date.parse(next.validAt);
+            const crossMs = Math.round((t0 + fraction * (t1 - t0)) / 60_000) * 60_000;
+            triggerAt = new Date(crossMs).toISOString().replace(".000Z", "Z");
+            break;
+          }
         }
       }
+    } else if (
+      sortedHours[0].temperatureC === sortedHours[sortedHours.length - 1].temperatureC &&
+      sortedHours[0].temperatureC >= thresholdC
+    ) {
+      triggerAt = sortedHours[0].validAt;
     }
   }
 
@@ -513,7 +543,7 @@ export function triggerTemperature(
     temperatureC: Math.round(requiredTempC * 10) / 10,
     targetAltitudeM: Math.round(targetAltitudeM),
     cclM: cclM === null ? null : Math.round(cclM),
-    reached: input.surface.temperatureC >= requiredTempC - 0.05,
+    reached: input.surface.temperatureC >= thresholdC,
     triggerAt,
   };
 }

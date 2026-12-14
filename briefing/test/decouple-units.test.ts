@@ -1,3 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  compassDirection as coreCompassDirection,
+  convertSpeed as coreConvertSpeed,
+  speedToMps as coreSpeedToMps,
+  speedUnitLabel as coreSpeedUnitLabel,
+} from "@azohra/meteo.core";
 import { describe, expect, it } from "vitest";
 import { compareAnalyses } from "../src/compare.js";
 import {
@@ -9,7 +17,14 @@ import {
   DEFAULT_BOARD_STYLESHEET,
   renderCompareBoardSvg,
 } from "../src/compare-board/index.js";
-import { PALETTE } from "../src/palette.js";
+import { PALETTE, PALETTE_DARK, palettePair } from "../src/palette.js";
+import {
+  BRIEFING_STRINGS,
+  compareRowAriaLabel,
+  meteogramStageAriaLabel,
+  triggerHint,
+} from "../src/strings.js";
+import { compassDirection, convertSpeed, speedToMps, speedUnitLabel } from "../src/units.js";
 import {
   buildKeySpec,
   buildMeteogramScene,
@@ -231,16 +246,64 @@ describe("configurable DisplayUnits across charts", () => {
 });
 
 describe("unified tokens, key wrapping, and hit-test parity", () => {
-  it("keeps dewpoint hex unified between Meteogram, Sounding, and PALETTE", () => {
-    expect(TOKEN_DEFAULTS.dewpoint).toBe(PALETTE.dewpoint);
-    expect(SOUNDING_TOKEN_DEFAULTS.dewpoint).toBe(PALETTE.dewpoint);
-    expect(TOKEN_DEFAULTS.dewpoint).toBe("#3a7d4f");
+  it("keeps dewpoint light-dark pairs unified between Meteogram, Sounding, PALETTE, and PALETTE_DARK", () => {
+    const expectedDew = palettePair("dewpoint");
+    expect(PALETTE.dewpoint).toBe("#3a7d4f");
+    expect(PALETTE_DARK.dewpoint).toBe("#6bd48c");
+    expect(TOKEN_DEFAULTS.dewpoint).toBe(expectedDew);
+    expect(SOUNDING_TOKEN_DEFAULTS.dewpoint).toBe(expectedDew);
+    expect(TOKEN_DEFAULTS.dewpoint).toBe("light-dark(#3a7d4f, #6bd48c)");
     expect(DEFAULT_STYLESHEET).toContain("var(--meteo-surface,");
     expect(DEFAULT_SOUNDING_STYLESHEET).toContain("var(--meteo-surface,");
     expect(DEFAULT_BOARD_STYLESHEET).toContain("var(--meteo-surface,");
     expect(Object.keys(GRAM_BASE_TOKENS).length).toBeGreaterThan(0);
     expect(Object.keys(SOUNDING_BASE_TOKENS).length).toBeGreaterThan(0);
     expect(Object.keys(BOARD_BASE_TOKENS).length).toBeGreaterThan(0);
+  });
+
+  it("delegates speed/compass unit helpers to @azohra/meteo.core, exports touch-safe strings, and keeps Zod out of chart bundles", () => {
+    expect(convertSpeed).toBe(coreConvertSpeed);
+    expect(speedToMps).toBe(coreSpeedToMps);
+    expect(speedUnitLabel).toBe(coreSpeedUnitLabel);
+    expect(compassDirection).toBe(coreCompassDirection);
+
+    // Touch-safe Canadian-English UI copy in strings.ts.
+    expect(BRIEFING_STRINGS.meteogramHint).toContain("Hover or tap");
+    expect(BRIEFING_STRINGS.meteogramHint).toContain("select");
+    expect(BRIEFING_STRINGS.agreementWindow).toBe("Models agree: thermal window");
+    expect(BRIEFING_STRINGS.noAlerts).toBe("no alerts");
+    expect(triggerHint("14:00")).toContain("14:00");
+    expect(meteogramStageAriaLabel("Dundee")).toContain("Dundee");
+    expect(compareRowAriaLabel("HRDPS")).toBe("Select model HRDPS");
+
+    // Standalone chart & derivation entrypoints in dist/ never import zod or contract.js at runtime.
+    const distDir = join(__dirname, "..", "dist");
+    for (const rel of [
+      "meteogram.js",
+      "sounding.js",
+      "hodograph/index.js",
+      "compare-board/index.js",
+      "derive/index.js",
+      "analyze/index.js",
+      "scene/resolve.js",
+      "units.js",
+    ]) {
+      const code = readFileSync(join(distDir, rel), "utf8");
+      expect(code, `${rel} must not import zod`).not.toMatch(/from\s+["']zod["']/);
+      expect(code, `${rel} must not import contract.js at runtime`).not.toMatch(
+        /from\s+["'][^"']*contract\.js["']/,
+      );
+    }
+
+    // styles.css avoids 100% SVG upscaling, supports standalone cards, focus-visible compare rows, and reduced motion.
+    const css = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
+    expect(css).toContain(":not(.meteo-root *, .meteo-briefing-deck *)");
+    expect(css).toContain(".meteo-briefing-card");
+    expect(css).toContain("--meteo-accent-ink:");
+    expect(css).toContain("--meteo-cursor-ink:");
+    expect(css).toContain(".meteo-briefing-compare-row:focus-visible");
+    expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(css).not.toMatch(/\.meteo-briefing-stage\s+svg\s*\{[^}]*\bwidth:\s*100%/);
   });
 
   it("wraps renderKeySvg and renderSoundingKeySvg onto multiple rows when maxWidthPx is given", () => {

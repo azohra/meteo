@@ -38,6 +38,27 @@ export function parseUnitsFromAttributes(element: Element): DisplayUnits | undef
   return parsed;
 }
 
+export function resolveBooleanAttr(
+  element: Element,
+  name: string,
+  defaultValue: boolean,
+  negatedName?: string,
+): boolean {
+  if (negatedName && element.hasAttribute(negatedName)) {
+    const neg = element.getAttribute(negatedName);
+    if (neg !== "false") return false;
+  }
+  if (!element.hasAttribute(name)) return defaultValue;
+  return element.getAttribute(name) !== "false";
+}
+
+export function parseNumericAttr(element: Element, name: string): number | undefined {
+  const raw = element.getAttribute(name);
+  if (raw === null || raw.trim() === "") return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 export abstract class MeteoBriefingElement extends HTMLElement {
   #cleanups: Array<() => void> = [];
   #ambient: ContextProvision<AmbientBriefingContext> | null = null;

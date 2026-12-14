@@ -5,8 +5,14 @@ description: "Connect pointer, keyboard, and pinned selections to pure scene que
 
 An inspector tracks pointer previews, click/tap pins, and keyboard navigation
 over a Meteogram. `@azohra/meteo.briefing/meteogram` exports the pure geometry
-queries ([Hit-testing and selection](/docs/briefing/scene/)), while your
-application owns the small interaction state machine between events.
+queries ([Hit-testing and selection](/docs/briefing/scene/)), and
+[`@azohra/meteo.briefing/client`](/docs/briefing/client/) ships a ready-made
+framework-free selection reducer (`createMeteogramSelectionState`,
+`pointerMove`, `pointerLeave`, `pointerPin`, `clearPin`, `stepHour`,
+`stepLevel`, `reconcileSelection`, `activeSelection`, `activeValidAt`) used by
+both the [React](/docs/briefing/react/) and
+[custom-element](/docs/briefing/elements/) bindings. Use that reducer directly
+or wire the lower-level queries below when you need custom interaction rules.
 
 ![A rendered Meteogram built with a consumer selection: a tinted column with a centre hairline, a ring on the snapped wind barb, and the scene's best-hour highlight on another column.](figures/inspector-selection.svg)
 
@@ -55,19 +61,21 @@ also displays continuous interpolated values.
 
 ![A state diagram of the resting, previewing and pinned selection states, the pointer, tap and Escape transitions between them, and the model or day swap that resets or preserves the pinned selection.](figures/pointer-states.svg)
 
-A three-state reducer over `{ selection, preview, pinned }` covers typical
-interactions:
+The built-in reducer in
+[`@azohra/meteo.briefing/client`](/docs/briefing/client/#selection-state-reducer)
+implements this three-state machine directly (`{ hover, pin, validAt }`). If
+you wire your own reducer, follow the same transitions:
 
 - **Hover preview**: activate only for hover-capable pointers; for
   `pointerType === "touch"`, tap pins directly without a hover step. Leaving
-  the chart clears preview while keeping any pin.
-- **Pin and unpin**: clicking or tapping a new target moves the pin; clicking
-  the same pinned target (or pressing Escape) unpins.
-- **Initial state and keyboard**: initialize to a valid hour (such as the first
-  hour at launch elevation) so the readout starts populated; map left/right
-  arrows to hour columns and up/down arrows to `drawnBarbsForHour`. Enable
-  `aria-live` on the readout only when pinned so pointer motion does not flood
-  screen readers.
+  the chart clears preview while keeping any pin, and restores companion views
+  to the pinned hour (or default when unpinned).
+- **Pin and unpin**: selecting a new target moves the pin; selecting the same
+  pinned target (or pressing Escape) unpins.
+- **Initial state and keyboard**: map left/right arrows to hour columns and
+  up/down arrows to `drawnBarbsForHour` (`stepHour` / `stepLevel`). Enable
+  `aria-live="polite"` on the readout when pinned and `aria-live="off"` during
+  active hover so pointer motion does not flood screen readers.
 
 ## Render the pin and hover preview
 

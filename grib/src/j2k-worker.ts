@@ -3,32 +3,23 @@ import { parentPort, workerData } from "node:worker_threads";
 import {
   decodeCodeblockTask,
   decodeJ2k,
-  decodeRegionFromPlan,
   finishTile,
   placeCodeblock,
-  planDecode,
   probeSiz,
 } from "@azohra/meteo.j2k";
 import type { CodeblockTask, ResolutionInfo } from "@azohra/meteo.j2k";
-import type { DecodeJ2k } from "./decode.js";
+import type { DecodeJ2k, J2kScaling } from "./decode.js";
 
-// Keep relative imports type-only: Node spawns src/j2k-worker.ts directly
-// under Vitest using native type-stripping, which does not rewrite .js to .ts.
-function decodeSampledRegionSpec(codestream: Uint8Array, spec: J2kSampleSpec): Float64Array {
-  const plan = planDecode(codestream);
-  const samples = plan.header.width * plan.header.height;
-  if (samples !== spec.expectedCount) {
-    throw new Error(
-      `GRIB JPEG 2000 codestream decodes to ${samples} samples but section 5 declares ${spec.expectedCount}`,
-    );
-  }
-  const indices = new Uint32Array(spec.indices);
-  const region = decodeRegionFromPlan(codestream, plan, indices);
-  const out = new Float64Array(indices.length);
-  for (let i = 0; i < indices.length; i++) {
-    out[i] = (region.values[i]! * spec.binaryScale + spec.referenceValue) * spec.decimalScale;
-  }
-  return out;
+// Keep top-level relative imports type-only: Node spawns src/j2k-worker.ts
+// directly under Vitest using native type-stripping, which does not rewrite
+// .js to .ts. Load the shared region-decode helper dynamically using the
+// matching sibling extension once at worker boot.
+async function loadDecodeSampledRegion(): Promise<
+  (codestream: Uint8Array, scaling: J2kScaling, indices: ArrayLike<number>) => Float64Array
+> {
+  const sibling = import.meta.url.endsWith(".ts") ? "./j2k.ts" : "./j2k.js";
+  const mod = (await import(new URL(sibling, import.meta.url).href)) as typeof import("./j2k.js");
+  return mod.decodeSampledRegion;
 }
 
 const require = createRequire(import.meta.url);
@@ -107,8 +98,14 @@ function decodeWithCornerstone(
   // Samples are copied out: the codec reuses its decode buffer across calls.
   let values: Int16Array | Uint16Array;
   if (bytesPerSample === 1) {
-    values = new Uint16Array(sampleCount);
-    values.set(decoded);
+    if (frame.isSigned) {
+      const signed = new Int8Array(decoded.buffer, decoded.byteOffset, sampleCount);
+      values = new Int16Array(sampleCount);
+      values.set(signed);
+    } else {
+      values = new Uint16Array(sampleCount);
+      values.set(decoded);
+    }
   } else if (IS_LITTLE_ENDIAN && (decoded.byteOffset & 1) === 0) {
     values = frame.isSigned
       ? new Int16Array(decoded.buffer, decoded.byteOffset, sampleCount).slice()
@@ -151,12 +148,15 @@ function decodeSampledWithCornerstone(
   const { binaryScale, referenceValue, decimalScale } = spec;
 
   if (bytesPerSample === 1) {
+    const samples = frame.isSigned
+      ? new Int8Array(decoded.buffer, decoded.byteOffset, sampleCount)
+      : decoded;
     for (let i = 0; i < indices.length; i++) {
       const index = indices[i]!;
       if (index >= sampleCount) {
         throw new Error(`sample index ${index} is outside the ${sampleCount}-sample field`);
       }
-      out[i] = (decoded[index]! * binaryScale + referenceValue) * decimalScale;
+      out[i] = (samples[index]! * binaryScale + referenceValue) * decimalScale;
     }
     return out;
   }
@@ -211,27 +211,34 @@ interface WorkerCodec {
 
 async function createWorkerCodec(options: RawJ2kDecoderOptions = {}): Promise<WorkerCodec> {
   const codec = options.codec ?? DEFAULT_J2K_CODEC;
+  const decodeSampledRegion = await loadDecodeSampledRegion();
+  const decodeSampledSpec = (codestream: Uint8Array, spec: J2kSampleSpec): Float64Array =>
+    decodeSampledRegion(codestream, spec, new Uint32Array(spec.indices));
   if (codec === "j2k") {
     return {
       decode: (codestream) => decodeJ2k(codestream),
-      decodeSampled: (codestream, spec) => decodeSampledRegionSpec(codestream, spec),
+      decodeSampled: decodeSampledSpec,
     };
   }
   const cornerstoneDecoder = await instantiateCornerstone();
+  // The WASM codec clamps >16-bit samples to uint16 and clamps negative <=8-bit
+  // signed samples to 0, so route both shapes through @azohra/meteo.j2k.
+  const canUseCornerstone = (codestream: Uint8Array): boolean => {
+    const siz = probeSiz(codestream);
+    return siz.bitsPerSample <= 16 && !(siz.bitsPerSample <= 8 && siz.isSigned);
+  };
   return {
     decode: (codestream) => {
-      if (probeSiz(codestream).bitsPerSample <= 16) {
+      if (canUseCornerstone(codestream)) {
         return decodeWithCornerstone(cornerstoneDecoder, codestream);
       }
-      // The WASM codec clamps its output to uint16, so deeper samples always
-      // decode through @azohra/meteo.j2k.
       return decodeJ2k(codestream);
     },
     decodeSampled: (codestream, spec) => {
-      if (probeSiz(codestream).bitsPerSample <= 16) {
+      if (canUseCornerstone(codestream)) {
         return decodeSampledWithCornerstone(cornerstoneDecoder, codestream, spec);
       }
-      return decodeSampledRegionSpec(codestream, spec);
+      return decodeSampledSpec(codestream, spec);
     },
   };
 }
@@ -317,48 +324,6 @@ export type J2kWorkerResponse =
   | { type: "sampled"; id: number; samples: ArrayBuffer }
   | { type: "done"; id: number }
   | { type: "decode-error"; id: number; error: string };
-
-/** Validates decoded raw samples against the spec, then scales and
- * gathers them at the spec's indexes. */
-export function scaleAndGather(
-  raw: { values: ArrayLike<number>; bitsPerSample: number },
-  spec: J2kSampleSpec,
-): Float64Array {
-  if (raw.values.length !== spec.expectedCount) {
-    throw new Error(
-      `GRIB JPEG 2000 codestream decoded to ${raw.values.length} samples but section 5 declares ${spec.expectedCount}`,
-    );
-  }
-  const indices = new Uint32Array(spec.indices);
-  const out = new Float64Array(indices.length);
-  for (let i = 0; i < indices.length; i++) {
-    const index = indices[i]!;
-    if (index >= raw.values.length) {
-      throw new Error(`sample index ${index} is outside the ${raw.values.length}-sample field`);
-    }
-    out[i] = (raw.values[index]! * spec.binaryScale + spec.referenceValue) * spec.decimalScale;
-  }
-  return out;
-}
-
-/**
- * One sampled decode, routed like createRawJ2kDecoder routes full decodes:
- * region decode wherever @azohra/meteo.j2k carries the codestream — codec
- * "j2k" always, and >16-bit codestreams under any codec — and a whole-image
- * WASM decode plus gather under codec "wasm" for <=16-bit codestreams (the
- * WASM build cannot decode a region).
- */
-export function decodeSampled(
-  codestream: Uint8Array,
-  spec: J2kSampleSpec,
-  codec: J2kCodec,
-  decode: DecodeJ2k,
-): Float64Array {
-  if (codec === "wasm" && probeSiz(codestream).bitsPerSample <= 16) {
-    return scaleAndGather(decode(codestream), spec);
-  }
-  return decodeSampledRegionSpec(codestream, spec);
-}
 
 /** Tier-1 over one batch of tasks, coefficients placed straight into the
  * shared tile. */

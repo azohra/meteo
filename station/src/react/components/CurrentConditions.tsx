@@ -1,11 +1,14 @@
 "use client";
 import { useId } from "react";
-import { resolveDisplay, stationFreshnessThresholds } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
+import { stationFreshnessThresholds } from "../../derive.js";
 import { currentConditionsScene } from "../../scene/index.js";
-import type { FavorableDirection, SpeedUnit, Station } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
 import { useFreshness } from "../hooks/useFreshness.js";
-import type { FormatTime, StationStringOverrides } from "../../index.js";
-import type { SpeedThresholds } from "../../index.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
 import { renderScene } from "./SceneTree.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 
@@ -37,7 +40,7 @@ export function CurrentConditions({
     "station",
     stationProp ?? resolveStation(context, stationId),
   );
-  const servedAt = servedAtProp ?? context?.feed?.servedAt ?? null;
+  const servedAt = servedAtProp !== undefined ? servedAtProp : (context?.feed?.servedAt ?? null);
   const receivedAtMs =
     receivedAtMsProp !== undefined ? receivedAtMsProp : (context?.receivedAtMs ?? null);
   const { favorableDirections, formatTime, thresholds, unit, words } = resolveDisplay(context, {

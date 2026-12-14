@@ -4,14 +4,10 @@ import {
   windChartGate,
   windChartScene,
 } from "../../scene/index.js";
-import type {
-  FavorableDirection,
-  FormatTime,
-  History,
-  SpeedThresholds,
-  SpeedUnit,
-  StationStrings,
-} from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { FormatTime, StationStrings } from "../../strings.js";
+import type { History } from "../../contract.js";
+import type { SpeedThresholds, SpeedUnit } from "../../derive.js";
 import type { WindChartScene } from "../../scene/index.js";
 import { numberAttribute } from "../lib/attributes.js";
 import { MeteoStationElement } from "../lib/base.js";
@@ -138,8 +134,10 @@ export class WindHistoryChartElement extends MeteoStationElement {
     return renderScene(
       scene.draw([], {
         onClick: (event: Event) => this.#cursor.handleClick(event as MouseEvent),
+        onKeyDown: (event: Event) => this.#cursor.handleKeyDown(event as KeyboardEvent),
         onPointerLeave: () => this.#cursor.handlePointerLeave(),
         onPointerMove: (event: Event) => this.#cursor.handlePointerMove(event as PointerEvent),
+        tabindex: 0,
       }),
     );
   }

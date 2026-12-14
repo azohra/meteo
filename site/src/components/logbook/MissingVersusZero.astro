@@ -15,15 +15,15 @@ const allPrecipitationZero = precipitation.every((value) => value === 0);
 const allGustsAbsent = scenario.profile.hours.every((hour) => !("windGustMps" in hour.surface));
 
 if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== false) {
-  throw new Error("missing-versus-zero scenario no longer demonstrates explicit zero and declared absence");
+  throw new Error("missing-versus-zero scenario no longer demonstrates published zero and declared absence");
 }
 ---
 
 <Figure
   id="missing-versus-zero"
-  title="Zero is a value; absence is a capability statement"
+  title="Zero versus an unpublished field"
   lesson="A decoder must preserve the difference between a supported field that reports zero and a field the source does not publish."
-  description={`${scenario.accessibilityDescription} All ${precipitation.length} hours explicitly publish precipitationMmHr as zero. No hour includes windGustMps, and the scenario capability declares gust false.`}
+  description={`${scenario.accessibilityDescription} All ${precipitation.length} hours publish precipitationMmHr as zero. No hour includes windGustMps, and the scenario capability declares gust false.`}
   caption="Rendered from the sample profile: a missing windGustMps field stays absent rather than defaulting to 0 m/s."
   units="precipitation mm/h · gust m/s when published"
   {scenario}
@@ -32,7 +32,7 @@ if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== f
     <section class="state-card state-card--present" aria-labelledby="zero-present-title">
       <p class="state-card__eyebrow">Field present</p>
       <h4 id="zero-present-title"><code>precipitationMmHr: 0</code></h4>
-      <div class="hour-cells" aria-label={`${precipitation.length} hours, each explicitly zero`}>
+      <div class="hour-cells" aria-label={`${precipitation.length} hours, each zero`}>
         {precipitation.map((value, index) => (
           <span><small>{hourLabels[index]}</small><strong>{value.toFixed(1)}</strong></span>
         ))}

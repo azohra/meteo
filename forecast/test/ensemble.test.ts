@@ -82,6 +82,21 @@ describe("ensemble aggregation", () => {
     expect(() => circularMedian([])).toThrowError(/no bearings/);
   });
 
+  it("circular median handles antipodal and cancelling bearings deterministically", () => {
+    expect(circularMedian([0, 180])).toBe(circularMedian([180, 0]));
+    expect(circularMedian([90, 270])).toBe(circularMedian([270, 90]));
+    expect(circularMedian([0, 120, 240])).toBe(circularMedian([240, 0, 120]));
+    for (const bearings of [
+      [0, 180],
+      [90, 270],
+      [0, 120, 240],
+    ]) {
+      const value = circularMedian(bearings);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(360);
+    }
+  });
+
   it("percentile block counts only defined members", () => {
     expect(percentileBlock([null, 10.0, 20.0])).toEqual({
       members: 2,

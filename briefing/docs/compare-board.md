@@ -62,8 +62,11 @@ when printing text labels so captions match `analyze` findings.
 ## Row fields
 
 Each `CompareBoardRow` maps one member's findings for the day. Render `null`
-cells as a dash rather than blank space so unpublished data never reads as
-calm. All wind speeds stay in SI (`m/s`).
+cells as a dash instead of blank space so unpublished data never reads as calm.
+Scene fields remain in SI (`m/s` and `m`). Pass `units?: DisplayUnits` to
+`buildCompareBoardScene` or `renderCompareBoardSvg` to format speeds (`kmh`,
+`kt`, `mph`, or `mps`) and altitudes (`m` or `ft`) in column headings, cells,
+and `<title>` text (defaulting to `mps` and `m` when omitted).
 
 | Row field | Source finding | Notes |
 | --- | --- | --- |
@@ -80,11 +83,30 @@ calm. All wind speeds stay in SI (`m/s`).
 Ensemble rows set `kind: "ensemble"` and leave unsupported cells (`storms`,
 `launch`, unpublished wind series) null.
 
+## Hit-testing and layout geometry
+
+The reference SVG layout constants live in `COMPARE_BOARD_LAYOUT` (width,
+header height, row height, lane geometry, and column x/width bounds), and
+`compareBoardDimensions(scene)` computes the total `{ width, height }` for a
+scene's row count.
+
+To wire pointer tooltips or row clicks on a rendered board:
+
+- `compareBoardClientPointToScene(scene, rect, clientX, clientY)` maps client
+  pixels into board coordinates (returning `null` on zero-area rects).
+- `compareBoardHitTest(scene, x, y)` returns `{ rowIndex, row, column, laneFraction, timeMs }`
+  for points inside the body rows, with `laneFraction` (`0..1`) and interpolated
+  UTC `timeMs` populated when `column === "lane"`.
+
 ## Reference SVG and theming
 
-`renderCompareBoardSvg(scene, { idPrefix })` outputs accessible SVG pairing
-colour with lane position, shape, clipped-edge chevrons, and `<title>` text per
-row and cell. Pass a unique `idPrefix` per board on the page.
+`renderCompareBoardSvg(scene, options)` outputs accessible SVG pairing colour
+with lane position, shape, clipped-edge chevrons, and `<title>` text per row
+and cell. Pass a unique `idPrefix` per board on the page. Optional
+`units`, `selectedModel`, `modelLabels`, `selectableModels`, and
+`onSelectModel` configure display units, display names, active-row
+highlighting, and interactive row selection (when rows are interactive, the
+root `<svg>` switches from `role="img"` to `role="group"`).
 
 Styling uses `--meteo-board-*` CSS custom properties (matching
 [`--meteo-gram-*`](/docs/briefing/svg/) and

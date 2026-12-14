@@ -2,7 +2,7 @@
 
 ![meteo by Azohra: six TypeScript packages for forecasts, live stations, and provider-byte decoding](readme-hero.svg)
 
-<p align="center"><strong>Open meteorology for mountain flying.</strong><br>
+<p align="center"><strong>Open meteorology for free flight.</strong><br>
 <sub>An engine you point at your launches, and packages that read, analyze, and draw what it publishes.</sub></p>
 
 <p align="center">
@@ -34,10 +34,10 @@ for an existing dataset or frontend.
 | Package | Home | What it does |
 | --- | --- | --- |
 | **`@azohra/meteo.forecast`** | [`forecast/`](forecast/) | The forecast engine and the `meteo` CLI. It fetches ECCC and NOAA model fields, samples them at each site you list, derives soaring quantities, and publishes versioned documents with an append-only history. |
-| **`@azohra/meteo.briefing`** | [`briefing/`](briefing/) | Reads a published forecast and describes the day. Ships a browser-safe root barrel, zod contracts (`safeParse*`), pure derivations, typed findings (including launch-arc alignment and ridge windows), multi-model and multi-site comparison (`compareSites`), verification scorecards, transport loaders, history archives, Meteogram/sounding/hodograph/compare-board scene graphs and SVG renderers, a live client store, and React and custom-element display bindings (`<meteo-forecast-deck>`). |
-| **`@azohra/meteo.station`** | [`station/`](station/) | Live weather stations. Defines one wire contract, ships seven vendor adapters (WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, METAR) plus custom adapters and pluggable `StationArchive` persistence, and provides a mountable feed handler, a framework-free client layer, and byte-identical React and custom-element components. |
+| **`@azohra/meteo.briefing`** | [`briefing/`](briefing/) | Reads published forecast documents and builds charts or briefings from them. Includes Zod contracts (`safeParse*`), pure soaring derivations, typed findings (such as launch-arc alignment and ridge windows), multi-model and multi-site comparisons (`compareSites`), verification scorecards, and history-archive loaders. Ships scene graphs and SVG renderers for Meteograms, soundings, hodographs, and compare boards, along with a client store and React and custom-element bindings (`<meteo-forecast-deck>`). |
+| **`@azohra/meteo.station`** | [`station/`](station/) | Reads and renders live weather stations through one wire contract. Ships seven vendor adapters (WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, METAR), custom-adapter and `StationArchive` persistence hooks, a mountable feed handler, a framework-free client layer, and byte-identical React and custom-element components. |
 | **`@azohra/meteo.core`** | [`core/`](core/) | Shared building blocks: units, angle and wind-vector math with one sign convention for the whole platform, zod primitives, the transport failure vocabulary, and schema-artifact tooling. |
-| **`@azohra/meteo.grib`** | [`grib/`](grib/) | A GRIB2 decoder in pure TypeScript. Handles rotated and Lambert grids, streaming sampled DRT 5.3 complex packing, bitmapped JPEG 2000 region decode, browser-safe pure-TS J2K sampling (`createPureJ2kSampledDecoder`), multi-field messages, and `.idx` batch range coalescing, matching ecCodes golden fixtures bit for bit. |
+| **`@azohra/meteo.grib`** | [`grib/`](grib/) | A GRIB2 decoder in pure TypeScript verified bit for bit against ecCodes golden fixtures. Handles rotated and Lambert grids, complex and JPEG 2000 data packing (including bitmapped region decode and browser-safe sampling), multi-field messages, and coalesced `.idx` byte-range fetches. |
 | **`@azohra/meteo.j2k`** | [`j2k/`](j2k/) | A JPEG 2000 decoder in pure TypeScript, limited to the codestream subset ECCC ships. `@azohra/meteo.grib` uses it in production. |
 
 ## Install
@@ -97,8 +97,7 @@ inside its grid cell, and you pass the launch marker and its measured
 elevation when you render. To start in TypeScript, follow
 [Render a first Meteogram](https://meteo.azohra.com/docs/briefing/render-first-meteogram/).
 The [reading guide](https://meteo.azohra.com/docs/briefing/reading-a-meteogram/)
-explains every mark on the chart, using the committed
-[synthetic scenarios](scenarios/).
+uses the committed [synthetic scenarios](scenarios/) to explain every mark on the chart.
 
 ## Live stations
 

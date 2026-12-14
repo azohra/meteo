@@ -19,9 +19,9 @@ function hazeTintOpacity(aot: number): number {
   return Number(Math.min(1, aot / 3).toFixed(2));
 }
 
-export const METRIC_TOP = 20;
-export const METRIC_BAND_HEIGHT = 25;
-export const METRIC_BAND_GAP = 5;
+export const METRIC_TOP = 14;
+export const METRIC_BAND_HEIGHT = 21;
+export const METRIC_BAND_GAP = 4;
 
 /** The horizontal frame both strip passes share. */
 export interface StripGeometry {

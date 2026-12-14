@@ -111,5 +111,5 @@ export function buildClubScene(profile: SiteForecast) {
 }
 ```
 
-Identical scene inputs and options always emit identical SVG bytes, supporting
-static builds, caching, and reproducible figures.
+Identical scene inputs and options always emit identical SVG bytes, so static
+builds, caches, and reproducible figures stay deterministic.

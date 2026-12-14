@@ -143,7 +143,7 @@ export interface MeteogramLayoutOptions {
   maxColumnWidthPx?: number;
   /** Fit as if the window had at least this many columns; only the `widthPx` fit reads it. Default 1. */
   fitMinColumns?: number;
-  /** Height of the time-height profile panel in px. Default 340. */
+  /** Height of the time-height profile panel in px. Default 290. */
   plotHeightPx?: number;
   /** Target total scene height in px; the plot-panel height is solved from the scene's own strip-stack and label geometry so `scene.height` equals the target exactly, and it wins over `plotHeightPx` — the total is the statement of intent, exactly as `widthPx` wins over `columnWidthPx`. The panel never solves below 1 px, so a target smaller than the fixed chrome overflows rather than inverting. */
   svgHeightPx?: number;
@@ -385,7 +385,7 @@ export interface SurfaceTemperatureMark {
   label: string;
 }
 
-/** One observed surface-station mark placed along the Meteogram timeline. */
+/** One observed surface-station mark placed in the dedicated observed comparison lane. */
 export interface StationObservationMark {
   observedAt: string;
   x: number;
@@ -397,6 +397,10 @@ export interface StationObservationMark {
   windGustKmh: number | null;
   windDirectionDeg: number | null;
   temperatureC: number | null;
+  /** Formatted observed mean/gust speed readout (e.g. "16/22" or "16"), or null when wind speed is absent. */
+  windLabel?: string | null;
+  /** Formatted observed temperature readout (e.g. "21°"), or null when temperature is absent. */
+  tempLabel?: string | null;
   /** Observed wind barb geometry when wind speed is present (calm circle or rotated shaft/pennants). */
   barb: {
     calm: boolean;
@@ -407,13 +411,22 @@ export interface StationObservationMark {
   } | null;
 }
 
-/** Live or historical surface-station overlay placed on the Meteogram plot, with explicit provenance. */
+/** Dedicated observed-comparison lane placed below the Meteogram plot, with explicit provenance. */
 export interface StationOverlay {
   stationName: string;
   stationId: string | null;
   elevationM: number | null;
   lastObservedAt: string;
   provenanceLabel: string;
+  /** Dedicated comparison-lane frame geometry below the forecast hour/temperature rows. */
+  lane: {
+    top: number;
+    height: number;
+    dividerY: number;
+    unitLabel: string;
+    windLabelY: number;
+    tempLabelY: number;
+  };
   marks: ReadonlyArray<StationObservationMark>;
 }
 

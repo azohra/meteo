@@ -117,6 +117,19 @@ export function parseCycleStamp(
       `referenceTime ${referenceTime} is not a ${name} cycle stamp (YYYY-MM-DDTHH:00:00Z)`,
     );
   }
+  const year = Number.parseInt(match[1]!, 10);
+  const month = Number.parseInt(match[2]!, 10);
+  const day = Number.parseInt(match[3]!, 10);
+  const hourNum = Number.parseInt(match[4]!, 10);
+  const check = new Date(Date.UTC(year, month - 1, day, hourNum, 0, 0));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hourNum
+  ) {
+    throw new Error(`referenceTime ${referenceTime} is not a valid calendar UTC date`);
+  }
   const hour = match[4]!;
   if (!runHours.includes(hour)) {
     throw new Error(`referenceTime hour ${hour} is not a ${name} cycle (${runHours.join("/")})`);

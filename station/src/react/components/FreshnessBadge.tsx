@@ -1,8 +1,8 @@
 "use client";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { freshnessBadgeNode } from "../../scene/index.js";
-import type { FreshnessStatus } from "../../index.js";
-import type { StationStringOverrides } from "../../index.js";
+import type { FreshnessStatus } from "../../derive.js";
+import type { StationStringOverrides } from "../../strings.js";
 import { renderScene } from "./SceneTree.js";
 import { useStationFeedContext } from "./StationFeedProvider.js";
 

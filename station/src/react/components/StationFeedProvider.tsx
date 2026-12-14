@@ -4,11 +4,13 @@ import type { ReactNode } from "react";
 import {
   requireResolved as requireResolvedWith,
   resolveStation as resolveFeedStation,
-} from "../../index.js";
-import type { SpeedUnit, Station, StationFeed } from "../../index.js";
-import { localeFormatTime } from "../../index.js";
-import type { FormatTime, StationStringOverrides } from "../../index.js";
-import type { FavorableDirection, SpeedThresholds } from "../../index.js";
+} from "../../display.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station, StationFeed } from "../../contract.js";
+import { localeFormatTime } from "../../strings.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedThresholds } from "../../derive.js";
 
 export type StationFeedContextValue = {
   feed: StationFeed | null;
@@ -43,7 +45,10 @@ export function StationFeedProvider({
   locale?: string;
   children?: ReactNode;
 }) {
-  const resolvedFormatTime = formatTime ?? (locale == null ? undefined : localeFormatTime(locale));
+  const resolvedFormatTime = useMemo(
+    () => formatTime ?? (locale == null ? undefined : localeFormatTime(locale)),
+    [formatTime, locale],
+  );
   const value = useMemo<StationFeedContextValue>(
     () => ({
       feed,

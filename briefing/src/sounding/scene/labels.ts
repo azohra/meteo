@@ -192,24 +192,9 @@ export function solveTriggerLabel(
   ).placement;
   let bestOverlapArea = Number.POSITIVE_INFINITY;
 
-  for (let row = 0; ; row += 1) {
-    const y = options.plotBottom - options.baseOffsetPx - row * options.rowHeightPx;
-    if (y < minY) break;
-
-    const candidates = preferEnd
-      ? [
-          makeCandidate(tx - 6, y, "end"),
-          makeCandidate(tx + 6, y, "start"),
-          makeCandidate(maxX, y, "end"),
-          makeCandidate(minX, y, "start"),
-        ]
-      : [
-          makeCandidate(tx + 6, y, "start"),
-          makeCandidate(tx - 6, y, "end"),
-          makeCandidate(maxX, y, "end"),
-          makeCandidate(minX, y, "start"),
-        ];
-
+  const testCandidates = (
+    candidates: ReadonlyArray<{ placement: TriggerLabelPlacement; box: LabelBox }>,
+  ): TriggerLabelPlacement | null => {
     for (const candidate of candidates) {
       const collides = obstacles.some((obstacle) =>
         boxesOverlap(candidate.box, obstacle, gapX, gapY),
@@ -235,6 +220,42 @@ export function solveTriggerLabel(
         fallback = candidate.placement;
       }
     }
+    return null;
+  };
+
+  // Pass 1: test near-marker candidates (tx ± 6) across rows 0..2 BEFORE
+  // falling back to opposite-edge minX/maxX so Tc stays beside its triangle.
+  for (let row = 0; row <= 2; row += 1) {
+    const y = options.plotBottom - options.baseOffsetPx - row * options.rowHeightPx;
+    if (y < minY) break;
+    const near = preferEnd
+      ? [makeCandidate(tx - 6, y, "end"), makeCandidate(tx + 6, y, "start")]
+      : [makeCandidate(tx + 6, y, "start"), makeCandidate(tx - 6, y, "end")];
+    const hit = testCandidates(near);
+    if (hit !== null) return hit;
+  }
+
+  // Pass 2: full search across all rows including opposite-edge fallbacks.
+  for (let row = 0; ; row += 1) {
+    const y = options.plotBottom - options.baseOffsetPx - row * options.rowHeightPx;
+    if (y < minY) break;
+
+    const candidates = preferEnd
+      ? [
+          makeCandidate(tx - 6, y, "end"),
+          makeCandidate(tx + 6, y, "start"),
+          makeCandidate(maxX, y, "end"),
+          makeCandidate(minX, y, "start"),
+        ]
+      : [
+          makeCandidate(tx + 6, y, "start"),
+          makeCandidate(tx - 6, y, "end"),
+          makeCandidate(maxX, y, "end"),
+          makeCandidate(minX, y, "start"),
+        ];
+
+    const hit = testCandidates(candidates);
+    if (hit !== null) return hit;
   }
 
   return fallback;

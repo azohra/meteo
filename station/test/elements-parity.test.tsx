@@ -180,12 +180,12 @@ describe("parity: visual atoms", () => {
       el.station = okStation();
     });
     expectParity(
-      <Dial station={okStation()} thresholds={thresholds} unit="knots" />,
+      <Dial station={okStation()} thresholds={thresholds} unit="kt" />,
       "meteo-dial",
       (el) => {
         el.station = okStation();
         el.setAttribute("thresholds", JSON.stringify(thresholds));
-        el.setAttribute("unit", "knots");
+        el.setAttribute("unit", "kt");
       },
     );
     expectParity(<Dial station={calmStation()} />, "meteo-dial", (el) => {
@@ -301,9 +301,9 @@ describe("parity: text atoms", () => {
       expectParity(<Speed station={make()} />, "meteo-speed", (el) => {
         el.station = make();
       });
-      expectParity(<Gust station={make()} unit="knots" />, "meteo-gust", (el) => {
+      expectParity(<Gust station={make()} unit="kt" />, "meteo-gust", (el) => {
         el.station = make();
-        el.setAttribute("unit", "knots");
+        el.setAttribute("unit", "kt");
       });
       expectParity(<Lull station={make()} />, "meteo-lull", (el) => {
         el.station = make();
@@ -393,7 +393,7 @@ describe("parity: composites", () => {
           servedAt={servedAt}
           station={make()}
           thresholds={thresholds}
-          unit="knots"
+          unit="kt"
         />,
         "meteo-current-conditions",
         (el) => {
@@ -401,7 +401,7 @@ describe("parity: composites", () => {
           el.setAttribute("served-at", servedAt);
           el.setAttribute("received-at-ms", String(receivedAtMs));
           el.setAttribute("thresholds", JSON.stringify(thresholds));
-          el.setAttribute("unit", "knots");
+          el.setAttribute("unit", "kt");
         },
       );
     }
@@ -495,12 +495,12 @@ describe("parity: charts (fallback width, initial render)", () => {
     expect(plain.reactDom).toContain("meteo-wind-vane-label");
     expect(plain.reactDom).toContain("meteo-wind-vane-value");
     expectParity(
-      <WindHistoryChart station={okStation()} thresholds={thresholds} unit="knots" />,
+      <WindHistoryChart station={okStation()} thresholds={thresholds} unit="kt" />,
       "meteo-wind-history-chart",
       (el) => {
         el.station = okStation();
         el.setAttribute("thresholds", JSON.stringify(thresholds));
-        el.setAttribute("unit", "knots");
+        el.setAttribute("unit", "kt");
       },
     );
     expectParity(
@@ -674,14 +674,14 @@ describe("parity: charts (fallback width, initial render)", () => {
         slotMinutes={60}
         station={dailyPatternStation()}
         thresholds={thresholds}
-        unit="knots"
+        unit="kt"
       />,
       "meteo-daily-pattern",
       (el) => {
         el.station = dailyPatternStation();
         el.setAttribute("slot-minutes", "60");
         el.setAttribute("thresholds", JSON.stringify(thresholds));
-        el.setAttribute("unit", "knots");
+        el.setAttribute("unit", "kt");
       },
     );
     expectParity(<DailyPattern points={makePoints(20)} />, "meteo-daily-pattern", (el) => {
@@ -722,14 +722,14 @@ describe("parity: charts (fallback width, initial render)", () => {
         favorableDirections={favorable}
         samples={ring}
         stationName="Bluff Launch"
-        unit="knots"
+        unit="kt"
       />,
       "meteo-wind-sample-strip",
       (el) => {
         el.samples = ring;
         el.favorableDirections = favorable;
         el.setAttribute("station-name", "Bluff Launch");
-        el.setAttribute("unit", "knots");
+        el.setAttribute("unit", "kt");
       },
     );
     expectParity(
@@ -746,12 +746,12 @@ describe("parity: charts (fallback width, initial render)", () => {
       { windowMinutes: 60, stepMinutes: 5, points: makePoints(12) },
     ];
     expectParity(
-      <RecentSummaries favorableDirections={favorable} summaries={blocks} unit="knots" />,
+      <RecentSummaries favorableDirections={favorable} summaries={blocks} unit="kt" />,
       "meteo-recent-summaries",
       (el) => {
         el.summaries = blocks;
         el.favorableDirections = favorable;
-        el.setAttribute("unit", "knots");
+        el.setAttribute("unit", "kt");
       },
     );
 
@@ -833,12 +833,12 @@ describe("parity: charts (fallback width, initial render)", () => {
     });
 
     expectParity(
-      <ClimatologyDailyPattern document={doc} thresholds={thresholds} unit="knots" />,
+      <ClimatologyDailyPattern document={doc} thresholds={thresholds} unit="kt" />,
       "meteo-climatology-daily-pattern",
       (el) => {
         el.document = doc;
         el.setAttribute("thresholds", JSON.stringify(thresholds));
-        el.setAttribute("unit", "knots");
+        el.setAttribute("unit", "kt");
       },
     );
     expectParity(
@@ -912,7 +912,7 @@ describe("parity: the StationCard compound", () => {
           servedAt={servedAt}
           station={make()}
           thresholds={thresholds}
-          unit="knots"
+          unit="kt"
         />,
         "meteo-station-card",
         (el) => {
@@ -921,7 +921,7 @@ describe("parity: the StationCard compound", () => {
           el.setAttribute("received-at-ms", String(receivedAtMs));
           el.setAttribute("thresholds", JSON.stringify(thresholds));
           el.setAttribute("favorable-directions", JSON.stringify(favorable));
-          el.setAttribute("unit", "knots");
+          el.setAttribute("unit", "kt");
         },
       );
     }
@@ -978,7 +978,7 @@ describe("parity: ambient defaults flow alike", () => {
         feed={feed}
         receivedAtMs={BASE_MS + 60_000}
         thresholds={thresholds}
-        unit="knots"
+        unit="kt"
       >
         <Speed />
         <BandChip />
@@ -989,7 +989,7 @@ describe("parity: ambient defaults flow alike", () => {
     provider.feed = feed;
     provider.receivedAtMs = BASE_MS + 60_000;
     provider.thresholds = thresholds;
-    provider.setAttribute("unit", "knots");
+    provider.setAttribute("unit", "kt");
     provider.innerHTML = "<meteo-speed></meteo-speed><meteo-band-chip></meteo-band-chip>";
     document.body.appendChild(provider);
 

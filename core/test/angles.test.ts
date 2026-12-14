@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { degreesToRadians, normalizeDegrees, radiansToDegrees } from "../src/angles.js";
+import {
+  compassDirection,
+  degreesToRadians,
+  normalizeDegrees,
+  radiansToDegrees,
+} from "../src/angles.js";
 
 describe("degreesToRadians / radiansToDegrees", () => {
   it("agree with the half-turn", () => {
@@ -19,5 +24,15 @@ describe("normalizeDegrees", () => {
     expect(normalizeDegrees(360)).toBe(0);
     expect(normalizeDegrees(359.5)).toBe(359.5);
     expect(normalizeDegrees(-360)).toBe(0);
+  });
+});
+
+describe("compassDirection", () => {
+  it("maps bearings to 16-point compass labels across the north wrap", () => {
+    expect(compassDirection(0)).toBe("N");
+    expect(compassDirection(359)).toBe("N");
+    expect(compassDirection(90)).toBe("E");
+    expect(compassDirection(225)).toBe("SW");
+    expect(compassDirection(-45)).toBe("NW");
   });
 });

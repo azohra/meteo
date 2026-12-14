@@ -100,9 +100,22 @@ function abortError(signal: AbortSignal): Error {
   return reason instanceof Error ? reason : new Error(String(reason ?? "request aborted"));
 }
 
-export function keepAliveFetch(url: string, init: TransportInit = {}): Promise<TransportResponse> {
-  return new Promise<TransportResponse>((resolve, reject) => {
-    const target = new URL(url);
+/** Cancels an unconsumed WHATWG Response body so undici/Node releases the socket. */
+export async function cancelResponseBody(response: TransportResponse): Promise<void> {
+  const body = (response as { body?: { cancel?: () => Promise<unknown> } | null }).body;
+  if (body !== null && body !== undefined && typeof body.cancel === "function") {
+    await body.cancel().catch(() => undefined);
+  }
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 307, 308]);
+const MAX_REDIRECT_HOPS = 5;
+
+function singleKeepAliveRequest(
+  target: URL,
+  init: TransportInit,
+): Promise<{ response: IncomingMessage; cleanup: () => void }> {
+  return new Promise((resolve, reject) => {
     const signal = init.signal;
     if (signal?.aborted) {
       reject(abortError(signal));
@@ -117,19 +130,7 @@ export function keepAliveFetch(url: string, init: TransportInit = {}): Promise<T
         agent: agentFor(target.protocol),
       },
       (response) => {
-        const body = bufferBody(response, signal);
-        body.catch(() => undefined);
-        body.finally(cleanup).catch(() => undefined);
-        resolve({
-          status: response.statusCode ?? 0,
-          headers: {
-            get: (name: string): string | null => {
-              const value = response.headers[name.toLowerCase()];
-              return value === undefined ? null : Array.isArray(value) ? value.join(", ") : value;
-            },
-          },
-          arrayBuffer: () => body,
-        });
+        resolve({ response, cleanup });
       },
     );
     const onAbort = (): void => {
@@ -143,8 +144,71 @@ export function keepAliveFetch(url: string, init: TransportInit = {}): Promise<T
       cleanup();
       reject(signal?.aborted ? abortError(signal) : error);
     });
-    clientRequest.end();
+    if (init.body !== undefined) {
+      clientRequest.end(init.body);
+    } else {
+      clientRequest.end();
+    }
   });
+}
+
+export async function keepAliveFetch(
+  url: string,
+  init: TransportInit = {},
+): Promise<TransportResponse> {
+  let currentUrl = new URL(url);
+  let currentHeaders: Record<string, string> = { ...(init.headers ?? {}) };
+  const signal = init.signal;
+
+  for (let hop = 0; ; hop += 1) {
+    const { response, cleanup } = await singleKeepAliveRequest(currentUrl, {
+      ...init,
+      headers: currentHeaders,
+    });
+    const status = response.statusCode ?? 0;
+    const rawLocation = response.headers["location"];
+    const location = Array.isArray(rawLocation) ? rawLocation[0] : rawLocation;
+
+    if (REDIRECT_STATUSES.has(status) && location !== undefined && location !== "") {
+      response.resume();
+      cleanup();
+      if (hop >= MAX_REDIRECT_HOPS) {
+        throw new Error(`too many redirects (>${MAX_REDIRECT_HOPS}) following ${currentUrl.href}`);
+      }
+      const nextUrl = new URL(location, currentUrl);
+      if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
+        throw new Error(
+          `unsupported redirect protocol ${nextUrl.protocol} from ${currentUrl.href}`,
+        );
+      }
+      if (nextUrl.origin !== currentUrl.origin) {
+        const filtered: Record<string, string> = {};
+        for (const [key, value] of Object.entries(currentHeaders)) {
+          const lower = key.toLowerCase();
+          if (lower !== "authorization" && lower !== "cookie") {
+            filtered[key] = value;
+          }
+        }
+        currentHeaders = filtered;
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    const body = bufferBody(response, signal);
+    body.catch(() => undefined);
+    body.finally(cleanup).catch(() => undefined);
+    return {
+      status,
+      headers: {
+        get: (name: string): string | null => {
+          const value = response.headers[name.toLowerCase()];
+          return value === undefined ? null : Array.isArray(value) ? value.join(", ") : value;
+        },
+      },
+      arrayBuffer: () => body,
+    };
+  }
 }
 
 export const REQUEST_TIMEOUT_S = 60;
@@ -293,6 +357,7 @@ export async function exists(
         headers: { "user-agent": USER_AGENT },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000),
       });
+      await cancelResponseBody(response);
       if (response.status !== 429 && response.status < 500) {
         return response.status === 200;
       }

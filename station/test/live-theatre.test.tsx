@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { AirExtremes, CompassFan, RecentSummaries } from "../src/react/index.js";
 import { defaultStrings, lastNightLowC, pressureDeltaHpa, pressureTendency } from "../src/index.js";
 import type { LiveSamples, RecentSummary } from "../src/index.js";
-import { iso, makePoints, okStation } from "./fixtures.js";
+import { BASE_MS, iso, makePoints, okStation } from "./fixtures.js";
 
 describe("pressureDeltaHpa", () => {
   const points = (deltas: number[]) =>
@@ -215,5 +215,27 @@ describe("AirExtremes", () => {
       <AirExtremes nowMs={Date.parse("2026-06-21T20:00:00Z")} station={coordless} />,
     );
     expect(container.innerHTML).toBe("");
+  });
+
+  it("keeps CompassFan ghost arrows clear of cardinal ticks (r < 58)", () => {
+    const samples: LiveSamples = {
+      intervalSeconds: 3,
+      points: [
+        { observedAt: iso(BASE_MS), windMps: 5, windDirectionDeg: 0 },
+        { observedAt: iso(BASE_MS + 3_000), windMps: 5, windDirectionDeg: 90 },
+        { observedAt: iso(BASE_MS + 6_000), windMps: 5, windDirectionDeg: 180 },
+      ],
+    };
+    const { container } = render(<CompassFan samples={samples} />);
+    const ghosts = Array.from(container.querySelectorAll("[class^='meteo-fan-ghost-']"));
+    expect(ghosts.length).toBe(2);
+    for (const ghost of ghosts) {
+      const nums = (ghost.getAttribute("d") ?? "").match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+      for (let i = 0; i < nums.length; i += 2) {
+        const dx = (nums[i] as number) - 80;
+        const dy = (nums[i + 1] as number) - 80;
+        expect(Math.hypot(dx, dy)).toBeLessThan(58);
+      }
+    }
   });
 });

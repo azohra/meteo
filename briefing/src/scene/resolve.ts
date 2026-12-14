@@ -1,4 +1,5 @@
-import { isEnsembleValue, type Scalar, type ForecastHour, type SiteForecast } from "../contract.js";
+import type { ForecastHour, Scalar, SiteForecast } from "../contract.js";
+import { isEnsembleValue } from "../ensemble-guard.js";
 import { localDateKey, p50 } from "../derive/index.js";
 import { meteogramDisplayHours } from "./display-window.js";
 import type { MeteogramDataOptions } from "./types.js";

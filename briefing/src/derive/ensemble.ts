@@ -1,4 +1,5 @@
-import { isEnsembleValue, type Scalar } from "../contract.js";
+import type { Scalar } from "../contract.js";
+import { isEnsembleValue } from "../ensemble-guard.js";
 
 /**
  * Selects the median from a Scalar: plain numbers pass through, ensemble

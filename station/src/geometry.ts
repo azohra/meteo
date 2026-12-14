@@ -23,6 +23,7 @@ export type ChartFrame = {
 
 export const CHART_FALLBACK_WIDTH = 360;
 const CHART_AXIS_GUTTER = 46;
+const CHART_RIGHT_GUTTER = 14;
 export const VANE_TARGET = 13;
 
 /* The measure-before-framing rule: build the frame at the container's
@@ -49,7 +50,7 @@ export function chartFrame(width: number): ChartFrame {
     left: CHART_AXIS_GUTTER,
     plotBottom,
     plotTop,
-    right: Math.max(CHART_AXIS_GUTTER + 40, width - 6),
+    right: Math.max(CHART_AXIS_GUTTER + 40, width - CHART_RIGHT_GUTTER),
     vaneLabelRow: plotBottom + 12,
     vaneRow: plotBottom + 26,
     valueRow: plotBottom + 40,

@@ -27,7 +27,7 @@ describe("server rendering", () => {
           servedAt={feed.servedAt}
           station={okStation()}
           thresholds={{ unit: "kmh", values: [12, 20, 28] }}
-          unit="knots"
+          unit="kt"
         />
         <AirMatrix formatTime={isoTime} stations={feed.stations} />
         <StationTable
@@ -55,7 +55,7 @@ describe("server rendering", () => {
           formatTime={isoTime}
           receivedAtMs={BASE_MS + 30_000}
           thresholds={{ unit: "kmh", values: [12, 20, 28] }}
-          unit="knots"
+          unit="kt"
         >
           <StationCard />
           <StationTable />

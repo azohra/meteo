@@ -173,12 +173,12 @@ export function parseMetarObservations(value: string, expectedIcao: string): Met
     if (typeof entry.wspd !== "number" || !Number.isFinite(entry.wspd)) {
       throw new Error(`METAR ${expectedIcao} returned an invalid wind speed`);
     }
-    const windAvgMps = plausibleWindMps(speedToMps(entry.wspd, "knots"), `METAR ${expectedIcao}`);
+    const windAvgMps = plausibleWindMps(speedToMps(entry.wspd, "kt"), `METAR ${expectedIcao}`);
     const windGustMps =
       entry.wgst == null
         ? null
         : typeof entry.wgst === "number" && Number.isFinite(entry.wgst)
-          ? plausibleWindMps(speedToMps(entry.wgst, "knots"), `METAR ${expectedIcao}`)
+          ? plausibleWindMps(speedToMps(entry.wgst, "kt"), `METAR ${expectedIcao}`)
           : (() => {
               throw new Error(`METAR ${expectedIcao} returned an invalid wind gust`);
             })();
@@ -256,12 +256,13 @@ function parseMetarTime(entry: Record<string, unknown>, expectedIcao: string): s
     return new Date(entry.obsTime * 1_000).toISOString();
   }
   if (typeof entry.reportTime === "string" && entry.reportTime.trim() !== "") {
-    const trimmed = entry.reportTime.trim();
-    const isoCandidate = trimmed.includes("T")
-      ? /(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed)
-        ? trimmed
-        : `${trimmed}Z`
-      : `${trimmed.replace(" ", "T")}Z`;
+    const normalized = entry.reportTime
+      .trim()
+      .replace(/^(\d{4}-\d{2}-\d{2})\s+/, "$1T")
+      .replace(/\s+(?=(?:Z|[+-]\d{2}:?\d{2})$)/i, "");
+    const isoCandidate = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized)
+      ? normalized
+      : `${normalized}Z`;
     const parsed = Date.parse(isoCandidate);
     if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
   }

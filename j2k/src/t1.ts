@@ -1,3 +1,4 @@
+import { J2kFormatError } from "./errors.js";
 import { MqDecoder, NLPS94, NMPS94, QE94 } from "./mq.js";
 import type { BandKind } from "./packets.js";
 
@@ -782,6 +783,11 @@ function decodeCodeblockCore(
   numbps: number,
   passes: number,
 ): number {
+  if (start < 0 || length < 0 || start + length > data.length) {
+    throw new J2kFormatError(
+      `codeblock slice [${start}, ${start + length}) exceeds buffer length ${data.length}`,
+    );
+  }
   if (passes <= 0 || numbps <= 0) return 0;
 
   const numStripes = (height + 3) >> 2;
@@ -857,6 +863,11 @@ function decodeCodeblockCore(
   return stripeStride;
 }
 
+export function releaseScratch(): void {
+  activeState = STATE;
+  activeValues = VALUES;
+}
+
 export function decodeCodeblock(
   data: Uint8Array,
   start: number,
@@ -868,37 +879,41 @@ export function decodeCodeblock(
   passes: number,
 ): Int32Array {
   const out = new Int32Array(width * height);
-  const stripeStride = decodeCodeblockCore(
-    data,
-    start,
-    length,
-    width,
-    height,
-    band,
-    numbps,
-    passes,
-  );
-  if (stripeStride === 0) return out;
-  const state = activeState;
-  const values = activeValues;
-  for (
-    let stripe = 0, stripeBase = stripeStride + 4;
-    stripe < height;
-    stripe += 4, stripeBase += stripeStride
-  ) {
-    const stripeHeight = height - stripe < 4 ? height - stripe : 4;
-    for (let dy = 0; dy < stripeHeight; dy++) {
-      const dstRow = (stripe + dy) * width;
-      for (let x = 0, idx = stripeBase + dy; x < width; x++, idx += 4) {
-        const f = state[idx]!;
-        if ((f & SIG) !== 0) {
-          const v = values[idx]! >> 1;
-          out[dstRow + x] = (f & SIGN) !== 0 ? -v : v;
+  try {
+    const stripeStride = decodeCodeblockCore(
+      data,
+      start,
+      length,
+      width,
+      height,
+      band,
+      numbps,
+      passes,
+    );
+    if (stripeStride === 0) return out;
+    const state = activeState;
+    const values = activeValues;
+    for (
+      let stripe = 0, stripeBase = stripeStride + 4;
+      stripe < height;
+      stripe += 4, stripeBase += stripeStride
+    ) {
+      const stripeHeight = height - stripe < 4 ? height - stripe : 4;
+      for (let dy = 0; dy < stripeHeight; dy++) {
+        const dstRow = (stripe + dy) * width;
+        for (let x = 0, idx = stripeBase + dy; x < width; x++, idx += 4) {
+          const f = state[idx]!;
+          if ((f & SIG) !== 0) {
+            const v = values[idx]! >> 1;
+            out[dstRow + x] = (f & SIGN) !== 0 ? -v : v;
+          }
         }
       }
     }
+    return out;
+  } finally {
+    releaseScratch();
   }
-  return out;
 }
 
 export function decodeCodeblockInto(
@@ -915,35 +930,39 @@ export function decodeCodeblockInto(
   destX: number,
   destY: number,
 ): void {
-  const stripeStride = decodeCodeblockCore(
-    data,
-    start,
-    length,
-    width,
-    height,
-    band,
-    numbps,
-    passes,
-  );
-  if (stripeStride === 0) return;
-  const state = activeState;
-  const values = activeValues;
-  for (
-    let stripe = 0, stripeBase = stripeStride + 4;
-    stripe < height;
-    stripe += 4, stripeBase += stripeStride
-  ) {
-    const stripeHeight = height - stripe < 4 ? height - stripe : 4;
-    for (let dy = 0; dy < stripeHeight; dy++) {
-      const dstRow = (destY + stripe + dy) * destStride + destX;
-      for (let x = 0, idx = stripeBase + dy; x < width; x++, idx += 4) {
-        const f = state[idx]!;
-        if ((f & SIG) !== 0) {
-          const v = values[idx]! >> 1;
-          dest[dstRow + x] = (f & SIGN) !== 0 ? -v : v;
+  try {
+    const stripeStride = decodeCodeblockCore(
+      data,
+      start,
+      length,
+      width,
+      height,
+      band,
+      numbps,
+      passes,
+    );
+    if (stripeStride === 0) return;
+    const state = activeState;
+    const values = activeValues;
+    for (
+      let stripe = 0, stripeBase = stripeStride + 4;
+      stripe < height;
+      stripe += 4, stripeBase += stripeStride
+    ) {
+      const stripeHeight = height - stripe < 4 ? height - stripe : 4;
+      for (let dy = 0; dy < stripeHeight; dy++) {
+        const dstRow = (destY + stripe + dy) * destStride + destX;
+        for (let x = 0, idx = stripeBase + dy; x < width; x++, idx += 4) {
+          const f = state[idx]!;
+          if ((f & SIG) !== 0) {
+            const v = values[idx]! >> 1;
+            dest[dstRow + x] = (f & SIGN) !== 0 ? -v : v;
+          }
         }
       }
     }
+  } finally {
+    releaseScratch();
   }
 }
 

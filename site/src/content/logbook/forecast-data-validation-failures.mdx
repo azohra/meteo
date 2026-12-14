@@ -1,6 +1,6 @@
 ---
 title: "Seven forecast-data failures that passed parsing"
-summary: "Seven production failures where provider files returned HTTP 200 and decoded cleanly, and the cross-checks that caught them"
+summary: "Seven production failures where provider files returned HTTP 200 and decoded without error, and the checks that caught them"
 section: "Data validation"
 kind: "case-study"
 published: 2026-08-08
@@ -29,7 +29,7 @@ Each incident below lists what arrived, the independent check that caught the er
 
 <Incident
   arrived={'A correctly shaped terrain crop at the requested "native" resolution. The sampled RDPS elevation, 1,426 geopotential metres, looked plausible for a mountain site.'}
-  witness="GeoMet's point query reported 1,168 gpm for the same model cell, and 2 m temperatures differed by up to 2.5 °C at half the test sites. A finely oversampled crop reproduced the point values, confirming the error was in the crop sampling rather than the model."
+  witness="GeoMet's point query reported 1,168 gpm for the same model cell, and 2 m temperatures differed by up to 2.5 °C at half the test sites. A finely oversampled crop reproduced the point values, which showed that the error came from crop sampling rather than the model."
   rule="Verify nearest-cell sampling against an independent point query instead of trusting crop georeferencing."
 >
   While the pipeline read WCS, builders compared sample crop values against GeoMet point queries before trusting the alignment. The WCS transport is retired, but the cross-check pattern stayed.
@@ -39,10 +39,10 @@ Each incident below lists what arrived, the independent check that caught the er
 
 <Incident
   arrived="DescribeCoverage advertised `long` and `lat` axes. Subsetting with those names returned HTTP 200 and a valid GeoTIFF filled with zeros."
-  witness="Zero sensible heat flux across the whole crop on a sunny afternoon is physically impossible. The endpoint required undocumented `x`/`y` axes and an explicit `SUBSETTINGCRS=EPSG:4326` parameter."
+  witness="Zero sensible heat flux across the whole crop on a sunny afternoon is physically impossible. The endpoint required undocumented `x`/`y` axes and the `SUBSETTINGCRS=EPSG:4326` parameter."
   rule="Check physical plausibility wherever zero can mean either a real reading or a failed request."
 >
-  The same distinction applies to decoded GRIB fields and wire contracts, where missing data must never silently become zero:
+  The same distinction applies to decoded GRIB fields and wire contracts, where missing data must never be replaced by zero:
 
   <MissingVersusZero />
 </Incident>
@@ -50,7 +50,7 @@ Each incident below lists what arrived, the independent check that caught the er
 ## Grid-relative winds were not rotated
 
 <Incident
-  arrived="U and V components decoded cleanly and produced realistic wind speeds."
+  arrived="U and V components decoded without error and produced realistic wind speeds."
   witness="Rotation leaves wind speed unchanged, so plausible speeds hide missing rotation. In one REPS check, an unrotated member read 261° where the rotated value was 236.6°, bracketed by deterministic models at 250° and 238°. HRRR errors at these longitudes ran 10–15°."
   rule="Verify wind direction against grid projection metadata and sibling models; speed alone cannot catch unrotated vectors."
 >
@@ -84,7 +84,7 @@ Each incident below lists what arrived, the independent check that caught the er
 ## A model run was only partly published
 
 <Incident
-  arrived="Early forecast hours for a new cycle downloaded cleanly while later hours were still publishing."
+  arrived="Early forecast hours for a new cycle downloaded without error while later hours were still publishing."
   witness="The final scheduled forecast hour was still missing. Starting a build early caused it to fail after thousands of requests."
   rule="Probe the final required forecast hour before starting a build so partial runs are skipped."
 >
@@ -101,8 +101,8 @@ Each incident below lists what arrived, the independent check that caught the er
   The [forecast model feed reference](/docs/forecast/forecast-model-feeds/) records each live-verified path and when it was checked.
 </Incident>
 
-## Beyond parsing
+## Where the checks live
 
-Schema validation checks structure, not meaning. At each external boundary, the pipeline pairs parsing with an independent check on identity, location, projection, or time semantics alongside the code that reads that boundary.
+Each check above sits next to the boundary it guards inside the model builders and shared download clients: projection checks at wind decode, time-range checks on flux records, response-length checks in the HTTP client, and final-hour probes before a build starts.
 
-ECCC documents the grid-relative vector requirement explicitly in the [ECCC RDPS data specification](https://eccc-msc.github.io/open-data/msc-data/nwp_rdps/readme_rdps-datamart_en/). The checks for each incident above are implemented in the model builders and shared download clients.
+ECCC documents the grid-relative vector requirement in the [ECCC RDPS data specification](https://eccc-msc.github.io/open-data/msc-data/nwp_rdps/readme_rdps-datamart_en/).

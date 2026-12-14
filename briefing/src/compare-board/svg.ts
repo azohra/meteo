@@ -1,4 +1,3 @@
-import { el, escapeXml, text } from "../xml.js";
 import {
   altitudeUnitLabel,
   convertAltitude,
@@ -8,6 +7,16 @@ import {
   type DisplayUnits,
   type SpeedUnit,
 } from "../units.js";
+import {
+  renderSvgString,
+  svgEl,
+  svgKeyed,
+  svgStyle,
+  svgText,
+  type SvgAttrValue,
+  type SvgChild,
+  type SvgNode,
+} from "../svg/node.js";
 import { COMPARE_BOARD_LAYOUT } from "./hit-test.js";
 import type { CompareBoardRow, CompareBoardScene, CompareBoardVote } from "./types.js";
 import { DEFAULT_BOARD_STYLESHEET } from "./theme.js";
@@ -23,6 +32,10 @@ export interface RenderCompareBoardSvgOptions {
   selectedModel?: string | null;
   /** Optional display-label overrides keyed by model slug (e.g. `{ "hrdps-continental": "HRDPS 2.5k" }`). */
   modelLabels?: Readonly<Record<string, string>>;
+  /** Optional restriction on which rows are interactive when `onSelectModel` is supplied. */
+  selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
+  /** Optional row selection handler; enables interactive `role="button"` rows and switches root `<svg>` from `role="img"` to `role="group"`. */
+  onSelectModel?: (model: string, row: CompareBoardRow) => void;
 }
 
 /** Short numeric attribute value (two decimals, no trailing zeros). */
@@ -43,6 +56,13 @@ function fmtAlt(altitudeM: number, unit: AltitudeUnit): string {
 /** The cited instant's local clock, "HH:MM". */
 function clock(at: { local: string }): string {
   return at.local.slice(11);
+}
+
+/** Graceful ellipsis truncation keeping text within column budget while full copy stays in `<title>`. */
+function fitColumnText(value: string, maxPx: number, charPx: number): string {
+  const maxChars = Math.max(3, Math.floor(maxPx / charPx));
+  if (value.length <= maxChars) return value;
+  return `${value.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
 /* The lane's fixed vertical anatomy inside a row (row-relative y), from shared layout. */
@@ -82,8 +102,6 @@ function rowWords(row: CompareBoardRow, speedUnit: SpeedUnit, altUnit: AltitudeU
   const note = voteWords(row.vote, altUnit);
   if (note) parts.push(note);
   for (const window of row.windows) {
-    /* Clip flags keep a horizon from reading as a forecast: an edge at
-       the document's own first/last hour is a data boundary. */
     const opens = window.clippedAtStart
       ? `open since at least ${clock(window.start)}`
       : `opens ${clock(window.start)}`;
@@ -114,13 +132,17 @@ function rowWords(row: CompareBoardRow, speedUnit: SpeedUnit, altUnit: AltitudeU
   return parts.join(" · ");
 }
 
-function laneMarks(row: CompareBoardRow, rowY: number, laneX: (x: number) => number): string {
-  const parts: string[] = [];
-  for (const window of row.windows) {
+function laneMarkNodes(
+  row: CompareBoardRow,
+  rowY: number,
+  laneX: (x: number) => number,
+): SvgNode[] {
+  const parts: SvgNode[] = [];
+  row.windows.forEach((window, wIdx) => {
     const x0 = laneX(window.x0);
     const x1 = laneX(window.x1);
     parts.push(
-      el("rect", {
+      svgKeyed(`w-${wIdx}`, "rect", {
         x: sh(x0),
         y: rowY + BAR_TOP,
         width: sh(Math.max(1, x1 - x0)),
@@ -128,23 +150,21 @@ function laneMarks(row: CompareBoardRow, rowY: number, laneX: (x: number) => num
         class: "meteo-board-window",
       }),
     );
-    /* A clipped edge is a data boundary, not an opening or a decay — it
-       wears an open chevron instead of ending like a forecast edge. */
-    const chevron = (x: number, direction: 1 | -1) =>
-      el("path", {
+    const chevron = (x: number, direction: 1 | -1, key: string) =>
+      svgKeyed(key, "path", {
         d: `M${sh(x + 4 * direction)} ${rowY + BAR_TOP - 2} L${sh(x)} ${rowY + BAR_TOP + BAR_H / 2} L${sh(x + 4 * direction)} ${rowY + BAR_TOP + BAR_H + 2}`,
         class: "meteo-board-window-clip",
       });
-    if (window.clippedAtStart) parts.push(chevron(x0 - 2, 1));
-    if (window.clippedAtEnd) parts.push(chevron(x1 + 2, -1));
-  }
-  for (const exceedance of row.exceedances) {
+    if (window.clippedAtStart) parts.push(chevron(x0 - 2, 1, `ws-${wIdx}`));
+    if (window.clippedAtEnd) parts.push(chevron(x1 + 2, -1, `we-${wIdx}`));
+  });
+  row.exceedances.forEach((exceedance) => {
     const top = rowY + LIMIT_TOPS[exceedance.quantity];
-    for (const run of exceedance.runs) {
+    exceedance.runs.forEach((run, rIdx) => {
       const x0 = laneX(run.x0);
       const x1 = laneX(run.x1);
       parts.push(
-        el("rect", {
+        svgKeyed(`ex-${exceedance.quantity}-${rIdx}`, "rect", {
           x: sh(x0),
           y: top,
           width: sh(Math.max(1, x1 - x0)),
@@ -152,15 +172,15 @@ function laneMarks(row: CompareBoardRow, rowY: number, laneX: (x: number) => num
           class: `meteo-board-limit meteo-board-limit-${exceedance.quantity}`,
         }),
       );
-    }
-  }
+    });
+  });
   if (row.storms?.capBreak) {
     const capBreak = row.storms.capBreak;
     const x0 = laneX(capBreak.x0);
     const x1 = laneX(capBreak.x1);
     if (capBreak.kind === "between") {
       parts.push(
-        el("rect", {
+        svgKeyed("cap-span", "rect", {
           x: sh(x0),
           y: rowY + LANE_TOP,
           width: sh(Math.max(1, x1 - x0)),
@@ -170,7 +190,7 @@ function laneMarks(row: CompareBoardRow, rowY: number, laneX: (x: number) => num
       );
     }
     parts.push(
-      el("path", {
+      svgKeyed("cap", "path", {
         d: `M${sh(x0)} ${rowY + LANE_TOP} l3.5 0 l-2 4 l3 0 l-5 6 l1.5 -4.5 l-3 0 z`,
         class: "meteo-board-cap",
       }),
@@ -179,13 +199,13 @@ function laneMarks(row: CompareBoardRow, rowY: number, laneX: (x: number) => num
   if (row.rainStart) {
     const x = laneX(row.rainStart.x);
     parts.push(
-      el("path", {
+      svgKeyed("rain", "path", {
         d: `M${sh(x)} ${rowY + LANE_TOP + LANE_H - 8} l2.4 4 a2.8 2.8 0 1 1 -4.8 0 z`,
         class: "meteo-board-rain",
       }),
     );
   }
-  return parts.join("");
+  return parts;
 }
 
 interface Cell {
@@ -212,9 +232,10 @@ function launchCell(row: CompareBoardRow, speedUnit: SpeedUnit): Cell {
   if (row.overCeiling.surfaceWind) {
     notes.push("Hours at or above the surface wind limit are marked on the timeline.");
   }
+  const line0 = `${sample(row.launch.start)} → ${sample(row.launch.end)} ${sUnit}`;
   return {
     lines: [
-      `${sample(row.launch.start)} → ${sample(row.launch.end)} ${sUnit}`,
+      fitColumnText(line0, COLS.launch.w + 4, 5.6),
       row.launch.netVeerDeg === null ? "" : `veer ${Math.round(row.launch.netVeerDeg)}°`,
     ].filter(Boolean),
     class: row.overCeiling.surfaceWind ? "meteo-board-cell-over" : "meteo-board-cell",
@@ -331,11 +352,235 @@ function stormsCell(row: CompareBoardRow): Cell {
   };
 }
 
-function cellText(cell: Cell, x: number, rowY: number): string {
-  const body = cell.lines
-    .map((line, index) => text({ x, y: rowY + 24 + index * 13, class: cell.class }, line))
-    .join("");
-  return cell.title ? el("g", {}, el("title", {}, escapeXml(cell.title)) + body) : body;
+function cellNode(cell: Cell, x: number, rowY: number, key: string, clipPathId?: string): SvgNode {
+  const texts = cell.lines.map((line, index) =>
+    svgText({ x, y: rowY + 24 + index * 13, class: cell.class }, line, `l-${index}`),
+  );
+  const children: SvgChild[] = cell.title
+    ? [svgEl("title", undefined, cell.title), ...texts]
+    : texts;
+  const attrs: Record<string, SvgAttrValue> | undefined = clipPathId
+    ? { "clip-path": `url(#${clipPathId})` }
+    : undefined;
+  return svgKeyed(key, "g", attrs, children);
+}
+
+/**
+ * Builds the canonical renderer-independent `SvgNode` tree for a CompareBoard scene.
+ * Shared across `renderCompareBoardSvg`, React `<CompareBoardSvg />`, and
+ * custom-element `buildCompareBoardSvgDom`.
+ */
+export function buildCompareBoardSvgNode(
+  scene: CompareBoardScene,
+  options: RenderCompareBoardSvgOptions = {},
+): SvgNode {
+  const idPrefix = options.idPrefix ?? "meteo-board";
+  const stylesheet =
+    options.stylesheet === undefined ? DEFAULT_BOARD_STYLESHEET : options.stylesheet;
+  const speedUnit: SpeedUnit = options.units?.speed ?? scene.units?.speed ?? "mps";
+  const altUnit: AltitudeUnit = options.units?.altitude ?? scene.units?.altitude ?? "m";
+  const sUnit = speedUnitLabel(speedUnit);
+  const aUnit = altitudeUnitLabel(altUnit);
+  const height = HEAD_H + scene.rows.length * ROW_H + COLS.pad;
+  const laneX = (fraction: number) => COLS.lane.x + fraction * COLS.lane.w;
+  const titleId = `${idPrefix}-title`;
+  const modelClipId = `${idPrefix}-col-model-clip`;
+  const launchClipId = `${idPrefix}-col-launch-clip`;
+
+  const isRowSelectable = (row: CompareBoardRow): boolean => {
+    if (!options.onSelectModel) return false;
+    if (options.selectableModels === undefined) return true;
+    if (typeof options.selectableModels === "function") {
+      return options.selectableModels(row.model, row);
+    }
+    return options.selectableModels.has(row.model);
+  };
+  const anySelectable = scene.rows.some(isRowSelectable);
+
+  const body: SvgChild[] = [
+    svgKeyed(
+      "title",
+      "title",
+      { id: titleId },
+      `Compare board — ${scene.dateKey} (${scene.timeZone}), ${scene.rows.length} member${scene.rows.length === 1 ? "" : "s"}`,
+    ),
+  ];
+  if (stylesheet) body.push(svgStyle(stylesheet));
+
+  body.push(
+    svgKeyed(
+      "defs",
+      "defs",
+      undefined,
+      svgKeyed(
+        "clip-model",
+        "clipPath",
+        { id: modelClipId },
+        svgEl("rect", { x: COLS.model.x - 1, y: 0, width: COLS.model.w + 4, height }),
+      ),
+      svgKeyed(
+        "clip-launch",
+        "clipPath",
+        { id: launchClipId },
+        svgEl("rect", { x: COLS.launch.x - 1, y: 0, width: COLS.launch.w + 6, height }),
+      ),
+    ),
+    svgKeyed("frame", "rect", {
+      x: 0.5,
+      y: 0.5,
+      width: WIDTH - 1,
+      height: height - 1,
+      class: "meteo-board-frame",
+    }),
+  );
+
+  const headY = 19;
+  body.push(
+    svgText({ x: COLS.model.x, y: headY, class: "meteo-board-head" }, "MODEL", "h-model"),
+    svgText(
+      { x: COLS.launch.x, y: headY, class: "meteo-board-head" },
+      `LAUNCH ${sUnit}`,
+      "h-launch",
+    ),
+    svgText({ x: COLS.gust.x, y: headY, class: "meteo-board-head" }, `GUST ${sUnit}`, "h-gust"),
+    svgText({ x: COLS.aloft.x, y: headY, class: "meteo-board-head" }, `ALOFT ${sUnit}`, "h-aloft"),
+    svgText({ x: COLS.top.x, y: headY, class: "meteo-board-head" }, `TOP ${aUnit}`, "h-top"),
+    svgText({ x: COLS.storms.x, y: headY, class: "meteo-board-head" }, "STORMS", "h-storms"),
+  );
+  for (const tick of scene.axis.ticks) {
+    body.push(
+      svgText(
+        {
+          x: sh(laneX(tick.x)),
+          y: headY,
+          "text-anchor": "middle",
+          class: "meteo-board-hour",
+        },
+        String(tick.hour).padStart(2, "0"),
+        `hh-${tick.hour}`,
+      ),
+    );
+  }
+
+  scene.rows.forEach((row, index) => {
+    const rowY = HEAD_H + index * ROW_H;
+    const isSelected =
+      options.selectedModel != null &&
+      (options.selectedModel === row.model || options.selectedModel === row.member);
+    const selectable = isRowSelectable(row);
+    const modelLabel = options.modelLabels?.[row.model] ?? row.model;
+
+    const parts: SvgChild[] = [];
+    const words = rowWords(row, speedUnit, altUnit);
+    if (words) parts.push(svgEl("title", undefined, words));
+
+    if (isSelected || selectable) {
+      parts.push(
+        svgKeyed("bg", "rect", {
+          x: 1,
+          y: rowY,
+          width: WIDTH - 2,
+          height: ROW_H,
+          ...(isSelected ? { class: "meteo-board-row-selected" } : { fill: "transparent" }),
+        }),
+      );
+    }
+
+    const modelTexts: SvgNode[] = [
+      svgText(
+        { x: COLS.model.x, y: rowY + 20, class: "meteo-board-model" },
+        fitColumnText(modelLabel, COLS.model.w, 6.2),
+        "m-name",
+      ),
+    ];
+    const noteLines: Array<{ content: string; class: string }> = [];
+    if (row.kind === "ensemble") noteLines.push({ content: "ENSEMBLE", class: "meteo-board-kind" });
+    const note = voteWords(row.vote, altUnit);
+    if (note) {
+      noteLines.push({
+        content: fitColumnText(note, COLS.model.w, 4.9),
+        class: "meteo-board-note",
+      });
+    }
+    noteLines.forEach((line, lineIndex) => {
+      modelTexts.push(
+        svgText(
+          { x: COLS.model.x, y: rowY + 32 + lineIndex * 11, class: line.class },
+          line.content,
+          `m-n-${lineIndex}`,
+        ),
+      );
+    });
+    parts.push(svgKeyed("m-col", "g", { "clip-path": `url(#${modelClipId})` }, modelTexts));
+
+    parts.push(
+      svgKeyed("lane", "rect", {
+        x: COLS.lane.x,
+        y: rowY + LANE_TOP,
+        width: COLS.lane.w,
+        height: LANE_H,
+        class: "meteo-board-lane",
+      }),
+    );
+    for (const tick of scene.axis.ticks) {
+      parts.push(
+        svgKeyed(`tk-${tick.hour}`, "line", {
+          x1: sh(laneX(tick.x)),
+          y1: rowY + LANE_TOP,
+          x2: sh(laneX(tick.x)),
+          y2: rowY + LANE_TOP + LANE_H,
+          class: "meteo-board-tick",
+        }),
+      );
+    }
+    parts.push(...laneMarkNodes(row, rowY, laneX));
+
+    parts.push(
+      cellNode(launchCell(row, speedUnit), COLS.launch.x, rowY, "c-launch", launchClipId),
+      cellNode(gustCell(row, speedUnit), COLS.gust.x, rowY, "c-gust"),
+      cellNode(aloftCell(row, speedUnit, altUnit), COLS.aloft.x, rowY, "c-aloft"),
+      cellNode(topCell(row, altUnit), COLS.top.x, rowY, "c-top"),
+      cellNode(stormsCell(row), COLS.storms.x, rowY, "c-storms"),
+    );
+
+    const rowAttrs: Record<string, SvgAttrValue> = {
+      class: selectable ? "meteo-board-row meteo-briefing-compare-row" : "meteo-board-row",
+    };
+    if (options.onSelectModel) {
+      rowAttrs["data-model"] = row.model;
+    }
+    if (selectable) {
+      rowAttrs["role"] = "button";
+      rowAttrs["tabindex"] = 0;
+      rowAttrs["aria-label"] = `Select model ${modelLabel}`;
+      rowAttrs["aria-pressed"] = isSelected ? "true" : "false";
+      rowAttrs["onClick"] = (() => {
+        options.onSelectModel?.(row.model, row);
+      }) as (event: never) => void;
+      rowAttrs["onKeyDown"] = ((event: KeyboardEvent) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          options.onSelectModel?.(row.model, row);
+        }
+      }) as (event: never) => void;
+    }
+
+    body.push(svgKeyed(row.member, "g", rowAttrs, parts));
+  });
+
+  return svgEl(
+    "svg",
+    {
+      xmlns: "http://www.w3.org/2000/svg",
+      viewBox: `0 0 ${WIDTH} ${height}`,
+      width: WIDTH,
+      height,
+      role: anySelectable ? "group" : "img",
+      "aria-labelledby": titleId,
+      class: "meteo-board",
+    },
+    body,
+  );
 }
 
 /**
@@ -350,137 +595,5 @@ export function renderCompareBoardSvg(
   scene: CompareBoardScene,
   options: RenderCompareBoardSvgOptions = {},
 ): string {
-  const idPrefix = options.idPrefix ?? "meteo-board";
-  const stylesheet =
-    options.stylesheet === undefined ? DEFAULT_BOARD_STYLESHEET : options.stylesheet;
-  const speedUnit: SpeedUnit = options.units?.speed ?? scene.units?.speed ?? "mps";
-  const altUnit: AltitudeUnit = options.units?.altitude ?? scene.units?.altitude ?? "m";
-  const sUnit = speedUnitLabel(speedUnit);
-  const aUnit = altitudeUnitLabel(altUnit);
-  const height = HEAD_H + scene.rows.length * ROW_H + COLS.pad;
-  const laneX = (fraction: number) => COLS.lane.x + fraction * COLS.lane.w;
-
-  const body: string[] = [];
-  const titleId = `${idPrefix}-title`;
-  body.push(
-    el(
-      "title",
-      { id: titleId },
-      escapeXml(
-        `Compare board — ${scene.dateKey} (${scene.timeZone}), ${scene.rows.length} member${scene.rows.length === 1 ? "" : "s"}`,
-      ),
-    ),
-  );
-  if (stylesheet) body.push(el("style", {}, `\n${stylesheet}\n`));
-
-  body.push(
-    el("rect", {
-      x: 0.5,
-      y: 0.5,
-      width: WIDTH - 1,
-      height: height - 1,
-      class: "meteo-board-frame",
-    }),
-  );
-
-  /* Header: column names with units, and the axis hours over the lane. */
-  const headY = 19;
-  body.push(
-    text({ x: COLS.model.x, y: headY, class: "meteo-board-head" }, "MODEL"),
-    text({ x: COLS.launch.x, y: headY, class: "meteo-board-head" }, `LAUNCH ${sUnit}`),
-    text({ x: COLS.gust.x, y: headY, class: "meteo-board-head" }, `GUST ${sUnit}`),
-    text({ x: COLS.aloft.x, y: headY, class: "meteo-board-head" }, `ALOFT ${sUnit}`),
-    text({ x: COLS.top.x, y: headY, class: "meteo-board-head" }, `TOP ${aUnit}`),
-    text({ x: COLS.storms.x, y: headY, class: "meteo-board-head" }, "STORMS"),
-  );
-  for (const tick of scene.axis.ticks) {
-    body.push(
-      text(
-        {
-          x: sh(laneX(tick.x)),
-          y: headY,
-          "text-anchor": "middle",
-          class: "meteo-board-hour",
-        },
-        String(tick.hour).padStart(2, "0"),
-      ),
-    );
-  }
-
-  scene.rows.forEach((row, index) => {
-    const rowY = HEAD_H + index * ROW_H;
-    const parts: string[] = [];
-    const words = rowWords(row, speedUnit, altUnit);
-    if (words) parts.push(el("title", {}, escapeXml(words)));
-    if (
-      options.selectedModel != null &&
-      (options.selectedModel === row.model || options.selectedModel === row.member)
-    ) {
-      parts.push(
-        el("rect", {
-          x: 1,
-          y: rowY,
-          width: WIDTH - 2,
-          height: ROW_H,
-          class: "meteo-board-row-selected",
-        }),
-      );
-    }
-
-    const modelLabel = options.modelLabels?.[row.model] ?? row.model;
-    parts.push(text({ x: COLS.model.x, y: rowY + 20, class: "meteo-board-model" }, modelLabel));
-    const noteLines: Array<{ content: string; class: string }> = [];
-    if (row.kind === "ensemble") noteLines.push({ content: "ENSEMBLE", class: "meteo-board-kind" });
-    const note = voteWords(row.vote, altUnit);
-    if (note) noteLines.push({ content: note, class: "meteo-board-note" });
-    noteLines.forEach((line, lineIndex) => {
-      parts.push(
-        text({ x: COLS.model.x, y: rowY + 32 + lineIndex * 11, class: line.class }, line.content),
-      );
-    });
-
-    parts.push(
-      el("rect", {
-        x: COLS.lane.x,
-        y: rowY + LANE_TOP,
-        width: COLS.lane.w,
-        height: LANE_H,
-        class: "meteo-board-lane",
-      }),
-    );
-    for (const tick of scene.axis.ticks) {
-      parts.push(
-        el("line", {
-          x1: sh(laneX(tick.x)),
-          y1: rowY + LANE_TOP,
-          x2: sh(laneX(tick.x)),
-          y2: rowY + LANE_TOP + LANE_H,
-          class: "meteo-board-tick",
-        }),
-      );
-    }
-    parts.push(laneMarks(row, rowY, laneX));
-
-    parts.push(cellText(launchCell(row, speedUnit), COLS.launch.x, rowY));
-    parts.push(cellText(gustCell(row, speedUnit), COLS.gust.x, rowY));
-    parts.push(cellText(aloftCell(row, speedUnit, altUnit), COLS.aloft.x, rowY));
-    parts.push(cellText(topCell(row, altUnit), COLS.top.x, rowY));
-    parts.push(cellText(stormsCell(row), COLS.storms.x, rowY));
-
-    body.push(el("g", { class: "meteo-board-row" }, parts.join("")));
-  });
-
-  return el(
-    "svg",
-    {
-      xmlns: "http://www.w3.org/2000/svg",
-      viewBox: `0 0 ${WIDTH} ${height}`,
-      width: WIDTH,
-      height,
-      role: "img",
-      "aria-labelledby": titleId,
-      class: "meteo-board",
-    },
-    body.join(""),
-  );
+  return renderSvgString(buildCompareBoardSvgNode(scene, options));
 }

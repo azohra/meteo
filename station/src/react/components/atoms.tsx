@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { subscribeTicker } from "../../client/index.js";
-import { resolveDisplay } from "../../index.js";
+import { subscribeTicker } from "../../client/ticker.js";
+import { resolveDisplay } from "../../display.js";
 import {
   bandChipNode,
   directionAtomNode,
@@ -11,10 +11,12 @@ import {
   updatedAtNode,
   valueAtomNode,
 } from "../../scene/index.js";
-import type { FavorableDirection, SpeedUnit, Station } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { Station } from "../../contract.js";
 import type { SpeedKind } from "../../format.js";
-import type { FormatTime, StationStringOverrides } from "../../index.js";
-import type { SpeedThresholds } from "../../index.js";
+import type { FormatTime, StationStringOverrides } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
 import { renderScene } from "./SceneTree.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 import type { StationFeedContextValue } from "./StationFeedProvider.js";

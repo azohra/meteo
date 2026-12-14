@@ -1,26 +1,26 @@
-import { chartTokenVar, PALETTE, SHARED_BASE_TOKENS } from "../palette.js";
+import { chartTokenVar, lightDark, PALETTE, palettePair, SHARED_BASE_TOKENS } from "../palette.js";
 
 /**
- * The default stability ramp — the one home for these eight hexes; keys
- * are the `meteo-gram-stab-*` class/token suffixes in threshold order
- * (most unstable first). The ramp deliberately lives in a pale register:
- * the field is background, and everything drawn over it keeps
- * figure-ground contrast. Restyle via the --meteo-gram-stab-* tokens.
+ * The default stability ramp — the one home for these eight light/dark pairs;
+ * keys are the `meteo-gram-stab-*` class/token suffixes in threshold order
+ * (most unstable first). Both light and dark arms stay recessive so series
+ * lines, labels, and barbs drawn over the field keep clear figure-ground
+ * contrast. Restyle via the `--meteo-gram-stab-*` tokens.
  */
 export const STABILITY_TOKEN_DEFAULTS = {
-  "very-unstable": "#d95f52",
-  unstable: "#de8f3a",
-  "conditional-strong": "#c67eb6",
-  conditional: "#aeaad9",
-  "near-neutral": "#d7b29b",
-  stable: "#768bb9",
-  inverted: "#9aa19d",
-  "strong-inversion": "#b3b9b6",
+  "very-unstable": lightDark("#d95f52", "#5c2520"),
+  unstable: lightDark("#de8f3a", "#5c3b16"),
+  "conditional-strong": lightDark("#c67eb6", "#4d2a47"),
+  conditional: lightDark("#aeaad9", "#373554"),
+  "near-neutral": lightDark("#d7b29b", "#4f3f35"),
+  stable: lightDark("#768bb9", "#25344f"),
+  inverted: lightDark("#9aa19d", "#2c3438"),
+  "strong-inversion": lightDark("#b3b9b6", "#22292d"),
 } as const;
 
 const STABILITY_RULES = Object.entries(STABILITY_TOKEN_DEFAULTS)
   .map(
-    ([name, hex]) => `.meteo-gram-stab-${name} { fill: var(--meteo-gram-stab-${name}, ${hex}); }`,
+    ([name, val]) => `.meteo-gram-stab-${name} { fill: var(--meteo-gram-stab-${name}, ${val}); }`,
   )
   .join("\n");
 
@@ -30,78 +30,80 @@ const STABILITY_RULES = Object.entries(STABILITY_TOKEN_DEFAULTS)
  * value; values the charts share come from the palette module. Keys are
  * the token suffixes; `text-*` entries are the type scale; the halo
  * tokens are per-element, with `halo-series` defaulting transparent
- * (series lines are bare ink) and `halo-barb` the dark rim that keeps
- * the white barbs legible on any field or bare paper.
+ * (series lines are bare ink), `halo-barb` the dark rim behind white wind
+ * barbs, and `station-halo` the surface-matched halo behind station marks.
  */
 export const TOKEN_DEFAULTS = {
   font: PALETTE.fontSans,
   "font-mono": PALETTE.fontMono,
-  "text-strip-name": "10.5px",
-  "text-strip-unit": "9.5px",
+  "text-strip-name": "9.5px",
+  "text-strip-unit": "8.5px",
   "text-strip-scale": "8px",
-  "text-row-tag": "7.5px",
+  "text-row-tag": "7px",
   "text-tick": "10.5px",
   "text-hour-tick": "11px",
   "text-gust": "9.5px",
   "text-series-label": "10.5px",
   "text-launch": "10.5px",
   "text-surface-temp": "9.5px",
+  "text-station-wind": "8px",
   "text-key-title": "9px",
   "text-key-boundary": "8px",
   "text-key-group": "8px",
   "key-group-ink": "#ffffff",
   "key-group-halo": "#00000066",
-  surface: PALETTE.surface,
-  "strip-bg": PALETTE.panel,
-  rule: PALETTE.rule,
-  ink: PALETTE.ink,
-  "ink-soft": PALETTE.inkSoft,
-  "ink-mute": PALETTE.inkMute,
-  halo: PALETTE.surface,
+  surface: palettePair("surface"),
+  "strip-bg": palettePair("panel"),
+  rule: palettePair("rule"),
+  ink: palettePair("ink"),
+  "ink-soft": palettePair("inkSoft"),
+  "ink-mute": palettePair("inkMute"),
+  halo: palettePair("surface"),
   "halo-series": "transparent",
-  "halo-barb": PALETTE.cloudBase,
-  accent: PALETTE.temp,
-  selection: PALETTE.temp,
-  temp: PALETTE.temp,
-  pressure: "#963f36",
-  rain: PALETTE.rain,
-  cloud: "#5b6969",
-  lift: "#9a7500",
-  bs: "#6d597a",
-  cape: PALETTE.cap,
-  "cape-calm": "#dde3d5",
-  "cape-watch": "#e7c46c",
-  "cape-risk": "#d98243",
-  "cape-severe": "#c04f3a",
-  gust: PALETTE.cloudBase,
-  pbl: "#56609b",
-  smoke: "#8c5a3c",
-  sun: "#b07a1a",
-  "sun-dim": "#43404a",
-  "ti-weak": "#f4e3c0",
-  "ti-fair": "#ecc57e",
-  "ti-good": "#de9b4e",
-  "ti-strong": "#c96a33",
-  "shear-light": PALETTE.shearLight,
-  "shear-moderate": PALETTE.shearModerate,
-  "shear-strong": PALETTE.shearStrong,
-  "rh-60": "#d3e0e3",
-  "rh-80": "#a9c7cf",
-  "rh-95": "#7fadbb",
-  "omega-lift": "#8dc2a0",
-  "omega-lift-strong": "#56a377",
-  "omega-sink": "#d3a68f",
-  "omega-sink-strong": "#bd7d5c",
-  "wind-window-in": "#2f7d52",
-  "wind-window-out": "#a04b3c",
-  boundary: PALETTE.boundary,
-  "cloud-base": PALETTE.cloudBase,
-  "cloud-marker": "#f8f3d8",
-  usable: PALETTE.usable,
-  freezing: "#2b748f",
-  dewpoint: PALETTE.dewpoint,
-  wind: "#ffffff",
-  station: "#0f766e",
+  "halo-barb": lightDark("#355963", "#0d1114"),
+  accent: palettePair("temp"),
+  selection: palettePair("temp"),
+  temp: palettePair("temp"),
+  pressure: lightDark("#963f36", "#f28f85"),
+  rain: palettePair("rain"),
+  cloud: lightDark("#4f5e5e", "#9eb3b3"),
+  lift: lightDark("#856400", "#e8c44a"),
+  bs: lightDark("#634e70", "#c2a8d4"),
+  cape: palettePair("cap"),
+  "cape-calm": lightDark("#dde3d5", "#27332a"),
+  "cape-watch": lightDark("#e7c46c", "#5e4c1d"),
+  "cape-risk": lightDark("#d98243", "#69391b"),
+  "cape-severe": lightDark("#c04f3a", "#6b231a"),
+  gust: palettePair("cloudBase"),
+  pbl: lightDark("#4b558c", "#aeb8f5"),
+  smoke: lightDark("#7c4e32", "#d9a07b"),
+  sun: lightDark("#8f600f", "#f0c259"),
+  "sun-dim": lightDark("#43404a", "#a39db3"),
+  "ti-weak": lightDark("#f4e3c0", "#4d422d"),
+  "ti-fair": lightDark("#ecc57e", "#634c24"),
+  "ti-good": lightDark("#de9b4e", "#73461a"),
+  "ti-strong": lightDark("#c96a33", "#783118"),
+  "shear-light": palettePair("shearLight"),
+  "shear-moderate": palettePair("shearModerate"),
+  "shear-strong": palettePair("shearStrong"),
+  "rh-60": lightDark("#d3e0e3", "#263b42"),
+  "rh-80": lightDark("#a9c7cf", "#2d535e"),
+  "rh-95": lightDark("#7fadbb", "#366c7d"),
+  "omega-lift": lightDark("#8dc2a0", "#294f39"),
+  "omega-lift-strong": lightDark("#56a377", "#2d6b47"),
+  "omega-sink": lightDark("#d3a68f", "#593b2e"),
+  "omega-sink-strong": lightDark("#bd7d5c", "#703c26"),
+  "wind-window-in": lightDark("#236b43", "#5cd48e"),
+  "wind-window-out": lightDark("#9e3f30", "#ff8473"),
+  boundary: palettePair("boundary"),
+  "cloud-base": palettePair("cloudBase"),
+  "cloud-marker": lightDark("#f8f3d8", "#2d3b45"),
+  usable: palettePair("usable"),
+  freezing: lightDark("#21657d", "#6dc8e8"),
+  dewpoint: palettePair("dewpoint"),
+  wind: lightDark("#ffffff", "#f2f7fb"),
+  station: lightDark("#0f766e", "#4ee2d4"),
+  "station-halo": lightDark("#ffffff", "#0d1114"),
 } as const;
 
 /** Key-entry id -> the `--meteo-gram-*` token suffix that themes its stroke — the one home for that correspondence. */
@@ -272,9 +274,13 @@ ${fieldRule("meteo-gram-omega-sink-strong")}
 .meteo-gram-barb-fill { fill: ${v("wind")}; stroke: ${v("wind")}; }
 .meteo-gram-barb-halo { stroke: ${v("halo-barb")}; }
 .meteo-gram-barb-fill-halo { fill: ${v("halo-barb")}; stroke: ${v("halo-barb")}; }
-.meteo-gram-station-anchor { fill: ${v("station")}; stroke: ${haloVar("marker")}; }
+.meteo-gram-station-lane { fill: ${v("strip-bg")}; stroke: ${v("rule")}; }
+.meteo-gram-station-anchor { fill: ${v("station")}; stroke: ${v("station-halo")}; }
 .meteo-gram-station-barb { stroke: ${v("station")}; }
 .meteo-gram-station-barb-fill { fill: ${v("station")}; stroke: ${v("station")}; }
+.meteo-gram-station-barb-halo { stroke: ${v("station-halo")}; }
+.meteo-gram-station-barb-fill-halo { fill: ${v("station-halo")}; stroke: ${v("station-halo")}; }
+.meteo-gram-station-wind { fill: ${v("station")}; font-size: ${v("text-station-wind")}; font-weight: 600; }
 .meteo-gram-station-temp { fill: ${v("station")}; font-size: ${v("text-surface-temp")}; font-weight: 700; }
 .meteo-gram-station-provenance { fill: ${v("station")}; font-size: 8.5px; font-weight: 600; }
 .meteo-gram-marker-wing { fill: ${v("usable")}; stroke: ${v("usable")}; }

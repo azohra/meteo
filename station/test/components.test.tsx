@@ -164,7 +164,7 @@ describe("CurrentConditions", () => {
         receivedAtMs={NOW_MS}
         servedAt={feedFixture().servedAt}
         station={strong}
-        unit="knots"
+        unit="kt"
       />,
     );
     expect(knots.querySelector(".meteo-wind-dial-arc")?.getAttribute("d")).toBe(
@@ -252,7 +252,12 @@ describe("WindRose", () => {
     const calm = container.querySelector(".meteo-wind-rose-calm");
     expect(calm?.tagName).toBe("P");
     expect(calm?.textContent).toBe(defaultStrings.percentCalm(50));
-    expect(container.querySelector(".meteo-wind-rose-ring-label")?.textContent).toMatch(/^\d+%$/);
+    const ringLabel = container.querySelector(".meteo-wind-rose-ring-label");
+    expect(ringLabel?.textContent).toMatch(/^\d+%$/);
+    /* Ring percentage label sits outside the outer judgment ring (r = 75) and SE tick (r = 74). */
+    const rx = Number(ringLabel?.getAttribute("x")) - 95;
+    const ry = Number(ringLabel?.getAttribute("y")) - 95;
+    expect(Math.hypot(rx, ry)).toBeGreaterThan(78);
   });
 });
 
@@ -357,11 +362,11 @@ describe("StationTable", () => {
         receivedAtMs={NOW_MS}
         servedAt={feed.servedAt}
         stations={feed.stations}
-        unit="knots"
+        unit="kt"
       />,
     );
     expect(container.querySelector(".meteo-station-table-wind strong")?.textContent).toBe("10");
-    expect(container.querySelector(".meteo-station-table-wind small")?.textContent).toBe("kn");
+    expect(container.querySelector(".meteo-station-table-wind small")?.textContent).toBe("kt");
     expect(container.querySelector(".meteo-station-table-gust")?.textContent).toBe("13");
     expect(container.querySelector(".meteo-station-table-lull")?.textContent).toBe("6");
   });
@@ -489,11 +494,11 @@ describe("StationStrip", () => {
         receivedAtMs={NOW_MS}
         servedAt={feedFixture().servedAt}
         station={okStation()}
-        unit="knots"
+        unit="kt"
       />,
     );
     expect(container.querySelector(".meteo-strip-wind strong")?.textContent).toBe("10");
-    expect(container.querySelector(".meteo-strip-wind small")?.textContent).toBe("kn");
+    expect(container.querySelector(".meteo-strip-wind small")?.textContent).toBe("kt");
     expect(container.querySelector(".meteo-strip-lull")?.textContent).toContain("6");
     expect(container.querySelector(".meteo-strip-gust")?.textContent).toContain("13");
   });
@@ -501,7 +506,7 @@ describe("StationStrip", () => {
   it("resolves its station from the provider: primary propless, stationId by lookup", () => {
     const provided = (ui: ReactNode) =>
       render(
-        <StationFeedProvider feed={feedFixture()} receivedAtMs={NOW_MS} unit="knots">
+        <StationFeedProvider feed={feedFixture()} receivedAtMs={NOW_MS} unit="kt">
           {ui}
         </StationFeedProvider>,
       );
@@ -695,7 +700,7 @@ describe("StationFeedProvider", () => {
         feed={feed}
         receivedAtMs={NOW_MS}
         thresholds={{ unit: "kmh", values: [12, 20] }}
-        unit="knots"
+        unit="kt"
       >
         {ui}
       </StationFeedProvider>,
@@ -704,7 +709,7 @@ describe("StationFeedProvider", () => {
   it("supplies station, clocks, unit, and thresholds so components render propless", () => {
     const { container } = provided(<CurrentConditions />);
     expect(container.querySelector(".meteo-wind-dial-speed")?.textContent).toBe("10");
-    expect(container.querySelector(".meteo-wind-dial-unit")?.textContent).toBe("kn");
+    expect(container.querySelector(".meteo-wind-dial-unit")?.textContent).toBe("kt");
     expect(container.querySelector(".meteo-wind-dial-arc.meteo-band-1")).not.toBeNull();
     expect(container.querySelector(".meteo-freshness")).not.toBeNull();
   });
@@ -744,7 +749,35 @@ describe("StationFeedProvider", () => {
       "Test Station",
     );
     expect(container.querySelector(".meteo-wind-dial-arc.meteo-band-1")).not.toBeNull();
-    expect(container.querySelector(".meteo-wind-dial-unit")?.textContent).toBe("kn");
+    expect(container.querySelector(".meteo-wind-dial-unit")?.textContent).toBe("kt");
+    /* Freshness renders once in the card header, never duplicated in the instrument panel. */
+    expect(container.querySelectorAll(".meteo-freshness")).toHaveLength(1);
+    expect(container.querySelector(".meteo-station-card-header .meteo-freshness")).not.toBeNull();
+    expect(container.querySelector(".meteo-current .meteo-freshness")).toBeNull();
+  });
+
+  it("forwards windowHours, compareOffsetDays, and nightShading from StationCard.Chart", () => {
+    const baseMs = Date.parse("2026-06-20T00:00:00Z");
+    const points = Array.from({ length: 48 }, (_, index) => ({
+      observedAt: new Date(baseMs + index * 3_600_000).toISOString(),
+      windAvgMps: 4,
+      windGustMps: 6,
+      windLullMps: 2,
+      windDirectionDeg: 270,
+      temperatureC: 18,
+    }));
+    const station = okStation({
+      latitude: 49.07,
+      longitude: -117.8,
+      history: { periodMinutes: 60, points },
+    });
+    const { container } = render(
+      <StationCard station={station}>
+        <StationCard.Chart compareOffsetDays={1} nightShading windowHours={12} />
+      </StationCard>,
+    );
+    expect(container.querySelector(".meteo-wind-compare")).not.toBeNull();
+    expect(container.querySelector(".meteo-night")).not.toBeNull();
   });
 
   it("merges strings layer by layer instead of replacing", () => {

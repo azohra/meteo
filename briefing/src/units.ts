@@ -1,15 +1,36 @@
-import { KMH_PER_MPS } from "@azohra/meteo.core";
+import {
+  COMPASS_POINTS,
+  KMH_PER_MPS,
+  KT_PER_MPS,
+  MPH_PER_MPS,
+  SPEED_UNITS,
+  compassDirection,
+  convertSpeed,
+  isSpeedUnit,
+  speedToMps,
+  speedUnitLabel,
+  type CompassPoint,
+  type SpeedUnit,
+} from "@azohra/meteo.core";
+
+export {
+  COMPASS_POINTS,
+  KMH_PER_MPS,
+  KT_PER_MPS,
+  MPH_PER_MPS,
+  SPEED_UNITS,
+  compassDirection,
+  convertSpeed,
+  isSpeedUnit,
+  speedToMps,
+  speedUnitLabel,
+  type CompassPoint,
+  type SpeedUnit,
+};
 
 /** Metres to feet conversion factor (international foot, exact 1 / 0.3048). */
 export const M_TO_FT = 3.28084;
 
-/** Metres per second to knots (1 kt = 1852 / 3600 m/s). */
-export const KT_PER_MPS = 3600 / 1852;
-
-/** Metres per second to statute miles per hour (1 mph = 0.44704 m/s). */
-export const MPH_PER_MPS = 1 / 0.44704;
-
-export type SpeedUnit = "kmh" | "kt" | "mph" | "mps";
 export type AltitudeUnit = "m" | "ft";
 export type TemperatureUnit = "C" | "F";
 export type PressureUnit = "hPa" | "kPa";
@@ -56,33 +77,6 @@ export function resolveDisplayUnits(
     temperature: units?.temperature ?? defaults.temperature ?? DEFAULT_DISPLAY_UNITS.temperature,
     pressure: units?.pressure ?? defaults.pressure ?? DEFAULT_DISPLAY_UNITS.pressure,
   };
-}
-
-/** Converts wind or vertical speed from m/s to the requested display unit. */
-export function convertSpeed(speedMps: number, unit: SpeedUnit): number {
-  switch (unit) {
-    case "kmh":
-      return speedMps * KMH_PER_MPS;
-    case "kt":
-      return speedMps * KT_PER_MPS;
-    case "mph":
-      return speedMps * MPH_PER_MPS;
-    case "mps":
-      return speedMps;
-  }
-}
-
-export function speedUnitLabel(unit: SpeedUnit): string {
-  switch (unit) {
-    case "kmh":
-      return "km/h";
-    case "kt":
-      return "kt";
-    case "mph":
-      return "mph";
-    case "mps":
-      return "m/s";
-  }
 }
 
 /** Converts altitude from metres to the requested display unit. */

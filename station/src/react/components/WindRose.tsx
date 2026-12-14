@@ -1,9 +1,10 @@
 "use client";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import { windRoseScene, windRoseSource } from "../../scene/index.js";
-import type { FavorableDirection, HistoryPoint, Station } from "../../index.js";
-import type { StationStringOverrides } from "../../index.js";
-import type { SpeedThresholds } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { HistoryPoint, Station } from "../../contract.js";
+import type { StationStringOverrides } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
 import { renderScene } from "./SceneTree.js";
 import { resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
 

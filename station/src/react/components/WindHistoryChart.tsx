@@ -1,6 +1,6 @@
 "use client";
 import { useId, useRef } from "react";
-import { resolveDisplay } from "../../index.js";
+import { resolveDisplay } from "../../display.js";
 import {
   WIND_CHART_CLASS,
   readoutAriaLive,
@@ -8,9 +8,11 @@ import {
   windChartScene,
 } from "../../scene/index.js";
 import { renderScene } from "./SceneTree.js";
-import type { FavorableDirection, History, SpeedUnit, Station } from "../../index.js";
-import type { FormatTime, StationStringOverrides, StationStrings } from "../../index.js";
-import type { SpeedThresholds } from "../../index.js";
+import type { FavorableDirection } from "../../instruments.js";
+import type { History, Station } from "../../contract.js";
+import type { SpeedUnit } from "../../derive.js";
+import type { FormatTime, StationStringOverrides, StationStrings } from "../../strings.js";
+import type { SpeedThresholds } from "../../derive.js";
 import { useMeasuredChartWidth } from "../hooks/useMeasuredChartWidth.js";
 import { usePinnedCursor } from "../lib/use-pinned-cursor.js";
 import { Readout } from "./Readout.js";
@@ -150,8 +152,10 @@ function MeasuredChart({
       {renderScene(
         scene.draw(cursor, {
           onClick: pinned.handleClick,
+          onKeyDown: pinned.handleKeyDown,
           onPointerLeave: pinned.handlePointerLeave,
           onPointerMove: pinned.handlePointerMove,
+          tabindex: 0,
         }),
       )}
     </>

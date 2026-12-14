@@ -1,6 +1,6 @@
 ---
 title: Forecast model feeds
-description: Verified paths, schedules, fields, retention, transport, and licensing for supported and evaluated models.
+description: Verified paths, schedules, fields, retention, transport, and licences for supported and evaluated models.
 ---
 
 import ModelCompareGrid from "../../site/src/components/docs/ModelCompareGrid.astro";
@@ -16,8 +16,8 @@ export const feedFacts = {
   reps: { transport: "Datamart, all-members GRIB2", availability: "complete ≈ T+3:40–3:45", cost: "~9.4 GiB", verified: "2026-08-08" },
   geps: { transport: "Datamart, all-members GRIB2", availability: "complete ≈ T+5:07", cost: "~14 GiB", verified: "2026-08-08" },
   raqdps: { transport: "Datamart, whole-domain GRIB2", availability: "—", cost: "~43 MB", verified: "—" },
-  "goes18-dsr": { transport: "noaa-goes18, whole NetCDF granules", availability: "~6–7 min after scan end", cost: "—", verified: "2026-08-10" },
-  "goes18-aod": { transport: "noaa-goes18, whole NetCDF granules", availability: "~3.3 min after scan end", cost: "—", verified: "2026-08-10" },
+  "goes18-dsr": { transport: "noaa-goes18, byte-ranged HDF5 granules (h5wasm fallback)", availability: "~6–7 min after scan end", cost: "—", verified: "2026-08-10" },
+  "goes18-aod": { transport: "noaa-goes18, byte-ranged HDF5 granules (h5wasm fallback)", availability: "~3.3 min after scan end", cost: "—", verified: "2026-08-10" },
 };
 
 Every profile builder supplies the shared derivation with the same surface
@@ -114,17 +114,17 @@ Shared Datamart mechanics (verified 2026-08-08 unless noted):
 - The usage policy asks for a meaningful User-Agent, no `no-cache` headers,
   and no directory-listing polls (AMQPS is the sanctioned push channel;
   `wget`/`curl` are for ad hoc retrieval). Builders send a project User-Agent
-  and probe with one HEAD on a concrete file per model per tick, staying under
-  the daily request budget even on a worst-case day.
+  and probe with one HEAD on a concrete file per model per tick; this keeps
+  them under the daily request budget even on a worst-case day.
 - On 2026-10-31 and 2026-11-01, `hpfx` answered `read ECONNRESET` in bursts
-  lasting at least 38 s while `dd` served the same ticks cleanly. The shared
-  retry backoff therefore spreads three attempts over about 45 s.
-- JPEG 2000 fields (DRT 5.40 without a bitmap) are sampled once per message
-  through `@azohra/meteo.grib`'s region-decode path (`sampleFieldValuesAsync`
-  over the `@azohra/meteo.j2k` worker pool), which entropy-decodes only the
-  codeblocks touched by the configured site gridpoints instead of unpacking
-  the full grid (for example HRDPS's 3.3M points), bit-identical to a full
-  decode.
+  lasting at least 38 s while `dd` served the same ticks without errors. The
+  shared retry backoff therefore spreads three attempts over about 45 s.
+- JPEG 2000 fields (DRT 5.40, including bitmapped fields) are sampled once per
+  message through `@azohra/meteo.grib`'s region-decode path
+  (`sampleFieldValuesAsync` over the `@azohra/meteo.j2k` worker pool). It
+  entropy-decodes only the codeblocks touched by the configured site gridpoints
+  instead of unpacking the full grid (for example HRDPS's 3.3M points), and
+  matches a full decode bit for bit.
 - Gusts come in two semantics per step (verified by decode): an instantaneous
   10 m gust (paramId 228029, `stepType=instant`) and an hourly Max/Min pair
   (paramId 237318, PDT 8). Because the Max files set `lengthOfTimeRange=0`,
@@ -209,7 +209,7 @@ Late-horizon thinning quirks:
 
 - Pressure levels thin past hour 168: 33 levels publish 3-hourly through hour
   168, then only 6-hour boundaries remain complete while intermediate 3-hourly
-  steps retain just 1000/925/850/700 hPa from the curated band. The builder
+  steps retain only 1000/925/850/700 hPa from the curated band. The builder
   tolerates absent levels and builds those intermediate columns from the four
   surviving levels.
 - CAPE and CIN thin earlier than other surface fields: 3-hourly to 168 h, then
@@ -239,8 +239,8 @@ from fetch to document.
 Additional domain and smoke notes:
 
 - The Lambert conformal northern boundary curves northward away from the
-  eastern corner (often quoted as 47.8°N): at −117.7°W it reaches 51.24°N,
-  placing southern British Columbia test sites (~49°N) about 215 km inside the
+  eastern corner (often quoted as 47.8°N): at −117.7°W it reaches 51.24°N. That
+  puts southern British Columbia test sites (~49°N) about 215 km inside the
   domain. Check your own longitude before assuming HRRR excludes a site.
 - Prognostic wildfire smoke ships in both `wrfprs` and `wrfsfc` (verified
   2026-08-09): 8 m `MASSDEN` (kg/m³ → µg/m³), column `COLMD` (kg/m² → mg/m²),
@@ -337,9 +337,8 @@ Quirks:
   per member to mean W/m², `(A(h₂) − A(h₁)) / ((h₂ − h₁) · 3600)`, following
   the 3 h then 6 h cadence; precipitation uses the same differencing. Hour 000
   publishes neither, so the first window starts from zero.
-- One GEPS download returned another model's bytes and succeeded on retry,
-  prompting the Datamart client to verify every download against
-  `Content-Length`. See
+- One GEPS download returned another model's bytes and succeeded on retry, so
+  the Datamart client verifies every download against `Content-Length`. See
   [Seven forecast-data failures that passed parsing](/logbook/forecast-data-validation-failures/).
 
 ## Experimental feeds
@@ -367,12 +366,12 @@ Quirks:
   1 km failure warns without blocking the 2.5 km publish.
 - The 1 km terrain gain is substantial: at a launch measured at 1,476 m
   (`site-context.json` elevation pick), model terrain is 1,311 m at 1 km vs
-  1,072 m at 2.5 km, cutting terrain error from 404 m to 165 m (a 239 m shift
-  affecting cloud base, boundary-layer top, and retained pressure levels).
+  1,072 m at 2.5 km. That cuts terrain error from 404 m to 165 m (a 239 m shift
+  that affects cloud base, boundary-layer top, and retained pressure levels).
 
 ### RRFS 3 km
 
-The Rapid Refresh Forecast System is NOAA's declared NAM successor, combining
+The Rapid Refresh Forecast System is NOAA's declared NAM successor; it combines
 the NAM nest's 3 km grid with the parent's 84 h horizon. The parallel feed
 went live on NOMADS 2026-08-11 per
 [SCN 26-48 Updated](https://www.weather.gov/media/notification/pdf_2026/scn26-48_RRFS_and_REFS_Implementation.aab.pdf).
@@ -398,13 +397,14 @@ Notes:
   [the AWS registry](https://registry.opendata.aws/noaa-rrfs/) and
   [NOAA-GSL/zyra#364](https://github.com/NOAA-GSL/zyra/issues/364)); the bucket
   mirrored the prototype until its documented end at 2026-08-12 ~13Z.
-- RRFS-SD speciates aerosols, publishing `MASSDEN` and `COLMD` once per
+- RRFS-SD speciates aerosols: it publishes `MASSDEN` and `COLMD` once per
   species (`aerosol=Particulate organic matter dry`, `aerosol=Dust dry`, in
-  size bins) on the same variable/level/forecast triple; readers must match
+  size bins) on the same variable/level/forecast triple, so readers must match
   trailing `.idx` tokens. The builder reads the biomass-burning PM2.5 tracer
-  (8 m `MASSDEN`, kg/m³ → µg/m³, decoding 16.7 µg/m³ at a southern British
-  Columbia test site on a smoky verification day; column `COLMD`, kg/m² →
-  mg/m²) plus unqualified total-aerosol `AOTK` (smoke plus dust) as `aot`.
+  (8 m `MASSDEN`, kg/m³ → µg/m³, which decoded to 16.7 µg/m³ at a southern
+  British Columbia test site on a smoky verification day; column `COLMD`,
+  kg/m² → mg/m²) plus unqualified total-aerosol `AOTK` (smoke plus dust) as
+  `aot`.
 - Aerosols are radiatively coupled in RRFS-SD v1 (Li et al. 2025, GRL,
   10.1029/2025GL115384), so fluxes and derived quantities reflect smoke
   (`smoke: "radiativelyCoupled"`).
@@ -439,7 +439,7 @@ NOAA's GOES-18 (GOES-West) feeds per-site
 | Fact | Value |
 | --- | --- |
 | **Products** | ABI L2 full-disk Downward Shortwave Radiation (`ABI-L2-DSRF`) and Aerosol Optical Depth (`ABI-L2-AODF`) |
-| **Transport** | Anonymous NetCDF-4/HDF5 on `noaa-goes18` S3 bucket |
+| **Transport** | Anonymous NetCDF-4/HDF5 on `noaa-goes18` S3 bucket; `RangedGranule` byte-range HDF5 chunk reader with `h5wasm` whole-file fallback |
 | **Cadence** | Scan Mode 6 starting at :00/:10/…; no forecast runs — builder fetches granules newer than the last published instant |
 | **Latency** | DSRF ≈ 6–7 min after scan end (~16 min after scan start); AODF ≈ 3.3 min after scan end |
 | **Granule size** | Tracks daylight: DSRF 9 MB (night) to 40 MB (day); AODF 0.6–1 MB (night) to 32–41 MB (day) |
@@ -459,11 +459,12 @@ Quirks:
   chunks [verified 2026-08-10, live]. A four-site southern British Columbia
   catalogue spanned rows 470–481 (two value chunks plus two DQF chunks per
   granule: ~757 KB vs 40.6 MB whole-file for AODF, 54×; ~849 KB vs 39.7 MB for
-  DSRF, 47×; ~230 MB/day vs ~11 GB). The current builder downloads each
-  granule whole in one request and opens it locally with `h5wasm` instead of
-  maintaining a custom HTTP range-backed HDF5 chunk reader;
-  [Provider transports](/docs/forecast/provider-transports/) explains the
-  trade-off.
+  DSRF, 47×; ~230 MB/day vs ~11 GB). The builder opens each granule through
+  `RangedGranule` to fetch only the HDF5 metadata and touched chunks via HTTP
+  Range requests, and falls back to downloading the whole granule for `h5wasm`
+  when an origin ignores Range or a layout falls outside the ranged subset;
+  [Provider transports](/docs/forecast/provider-transports/) documents the
+  transport path.
 
 ## Evaluated, not adopted
 
@@ -480,7 +481,7 @@ CC-BY-4.0. Two missing inputs rule it out of the current profile contract:
   defensible and would need a separate product label.
 - Only four curated levels exist in open data (925/850/700/600 hPa), and at
   mountain sites in southern British Columbia, 925 hPa lies below model
-  terrain, leaving three usable levels where interpolation would dominate
+  terrain. That leaves three usable levels where interpolation would dominate
   boundary-layer and stability estimates.
 
 IFS could back a labelled proxy-physics outlook, but not the same profile
@@ -489,7 +490,7 @@ contract as flux-publishing models with deeper soundings.
 ### RAP 13 km
 
 NOAA's Rapid Refresh survives the 2026-10-06 retirements (RRFSv1 replaces NAM,
-HREF, SREF, and HiresW only), cycling hourly to 21 h and to **51 h at
+HREF, SREF, and HiresW only). It cycles hourly to 21 h and to **51 h at
 03/09/15/21Z** (complete ≈ T+1:15–1:35, verified 2026-08-08). Two findings
 decided against it:
 
@@ -498,7 +499,7 @@ decided against it:
   templates are 3.0, 3.1, and 3.30). Usable `awp130pgrb` has the 9-level band
   and science fields but no heat fluxes, which require a second hourly file
   (`awp130bgrb`).
-- HRRR already covers the same region at 3 km on the same buckets, leaving
+- HRRR already covers the same region at 3 km on the same buckets. That leaves
   only a 3 h extension (48 → 51 h) on four cycles before RRFSv2 (MPAS,
   2027–28) retires RAP.
 
@@ -515,7 +516,7 @@ and data-assimilation lineage to the catalogue (verified 2026-08-08):
   files, unstructured sampler) rather than new physics.
 - Only 6 of the 9 curated levels exist (925/900/850/800/700/600; no
   875/750/650).
-- Fluxes (`ASHFL_S`/`ALHFL_S`) are averages since model start, requiring
+- Fluxes (`ASHFL_S`/`ALHFL_S`) are averages since model start. They require
   GFS/GEPS-style differencing and a verified flip of DWD's positive-downward
   sign convention. Gust is `VMAX_10M` (hour-max); layered cloud
   (`CLCT`/`CLCL`/`CLCM`/`CLCH`) exists.
@@ -525,7 +526,7 @@ and data-assimilation lineage to the catalogue (verified 2026-08-08):
 ICON has no technical blocker; it stays deferred until the independent lineage
 justifies its dedicated transport.
 
-## Licensing and attribution
+## Licences and attribution
 
 - **ECCC** (HRDPS, RDPS, GDPS, REPS, GEPS, RAQDPS):
   [Environment and Climate Change Canada Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en/);

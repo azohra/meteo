@@ -7,8 +7,9 @@ indexes. `@azohra/meteo.briefing` reads all of them through its transport and
 history subpaths.
 
 The engine reads whole GRIB2 files from the ECCC Datamart, byte ranges of NOAA
-GRIB2 files located through their `.idx` indexes, and NetCDF files from NOAA's
-object store. GRIB2 decoding goes through `@azohra/meteo.grib`.
+GRIB2 files located through their `.idx` indexes, and byte-ranged HDF5 chunks
+from GOES-18 NetCDF granules in NOAA's object store (with whole-file `h5wasm`
+fallback). GRIB2 decoding goes through `@azohra/meteo.grib`.
 
 This package is the engine only. The project runs no production instance. An
 operator runs their own from a repository with the build schedule, the
@@ -22,10 +23,15 @@ commands take the form `meteo <capability> <command>`:
 ```sh
 pnpm add @azohra/meteo.forecast
 pnpm exec meteo forecast build --model hrrr-conus --sites ./club-sites.json --output ./public/data --dry-run
+pnpm exec meteo forecast build --model hrrr-conus --sites ./club-sites.json --reference-time 2026-08-07T12:00:00Z
 pnpm exec meteo forecast terrain --sites ./club-sites.json
 pnpm exec meteo forecast terrain --sync
 pnpm exec meteo forecast publish --model hrrr-conus --data ./public/data
 ```
+
+Pass `--reference-time ISO` to `forecast build` to pin a UTC forecast cycle
+instead of probing the latest run; GOES observation datasets (`goes18-dsr` and
+`goes18-aod`) reject `--reference-time`.
 
 In a checkout of this repository, run `mise run //forecast:build` first, then
 use `node forecast/dist/cli.js forecast ...` in place of `pnpm exec meteo`.
@@ -46,4 +52,5 @@ The reference pages include:
 - [Builder contract](docs/builder-contract.md): the eight invariants every
   builder must honour.
 - [Provider transports](docs/provider-transports.md): how the engine fetches
-  whole ECCC files, NOAA byte ranges, and whole GOES granules.
+  whole ECCC files, NOAA byte ranges, and byte-ranged GOES granules (with
+  `h5wasm` fallback).

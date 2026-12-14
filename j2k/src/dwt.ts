@@ -8,7 +8,7 @@ let stripScratch = new Int32Array(4096 * STRIP_W);
 function ensureLineScratch(minLen: number): Int32Array {
   if (lineScratch.length < minLen) {
     let cap = lineScratch.length;
-    while (cap < minLen) cap <<= 1;
+    while (cap < minLen) cap *= 2;
     lineScratch = new Int32Array(cap);
   }
   return lineScratch;
@@ -17,7 +17,7 @@ function ensureLineScratch(minLen: number): Int32Array {
 function ensureStripScratch(minLen: number): Int32Array {
   if (stripScratch.length < minLen) {
     let cap = stripScratch.length;
-    while (cap < minLen) cap <<= 1;
+    while (cap < minLen) cap *= 2;
     stripScratch = new Int32Array(cap);
   }
   return stripScratch;
@@ -172,7 +172,7 @@ export function inverseDwt53(tile: Int32Array, resolutions: ResolutionInfo[]): v
   const stride = final.width;
   const maxLen = Math.max(final.width, final.height);
   const scratch = ensureLineScratch(maxLen + 1);
-  const strip = ensureStripScratch(final.height * STRIP_W);
+  const strip = final.width >= STRIP_W ? ensureStripScratch(final.height * STRIP_W) : stripScratch;
 
   for (let r = 1; r < resolutions.length; r++) {
     const prev = resolutions[r - 1]!;
