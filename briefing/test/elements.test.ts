@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SiteForecast } from "../src/contract.js";
+import type { ObservedStationSeries } from "../src/observations.js";
 import {
   BriefingElement,
   CompareBoardElement,
@@ -60,6 +61,41 @@ function twoSiteForecasts(): SiteForecast[] {
     },
   };
   return [dundee, mount7];
+}
+
+function twoDayForecast(): SiteForecast {
+  const base = deterministicSceneProfile();
+  const template = base.hours[0];
+  const day1StartMs = Date.parse("2026-08-09T07:00:00Z");
+  const day1Hours = Array.from({ length: 24 }, (_, idx) => ({
+    ...template,
+    validAt: new Date(day1StartMs + idx * 3_600_000).toISOString().replace(".000Z", "Z"),
+    derived: { ...template.derived, thermalVelocityMps: idx === 12 ? 2.8 : 0.4 },
+  }));
+  const day2StartMs = Date.parse("2026-08-10T07:00:00Z");
+  const day2Hours = Array.from({ length: 24 }, (_, idx) => ({
+    ...template,
+    validAt: new Date(day2StartMs + idx * 3_600_000).toISOString().replace(".000Z", "Z"),
+    derived: { ...template.derived, thermalVelocityMps: idx === 15 ? 1.3 : 0.2 },
+  }));
+  return { ...base, hours: [...day1Hours, ...day2Hours] };
+}
+
+function day1StationSeries(): ObservedStationSeries {
+  return {
+    stationId: "dundee-top",
+    stationName: "Dundee Summit",
+    elevationM: 1485,
+    points: [
+      {
+        observedAt: "2026-08-09T18:00:00Z",
+        windSpeedMps: 4.1,
+        windGustMps: 6.0,
+        windDirectionDeg: 230,
+        temperatureC: 20.5,
+      },
+    ],
+  };
 }
 
 describe("Custom Elements (<meteo-briefing> family)", () => {
@@ -204,6 +240,112 @@ describe("Custom Elements (<meteo-briefing> family)", () => {
     expect(deck.querySelector("meteo-hodograph")).not.toBeNull();
     expect(deck.querySelector("meteo-compare-board")).not.toBeNull();
     assertAllSvgInSvgNamespace(deck);
+  });
+
+  it("hides Live station pill on future days, applies daylight window, and renders key SVG in strict SVG namespace on <meteo-meteogram>", () => {
+    const gram = document.createElement("meteo-meteogram") as MeteogramElement;
+    gram.profile = twoDayForecast();
+    gram.stationObservations = day1StationSeries();
+    gram.overlays = { dewPoint: true };
+    gram.setAttribute("time-zone", "America/Vancouver");
+    gram.setAttribute("day", "2026-08-09");
+    gram.setAttribute("width-px", "720");
+    gram.setAttribute("show-controls", "");
+    gram.setAttribute("show-key", "");
+    document.body.append(gram);
+
+    // Daylight window (15h) by default
+    expect(gram.querySelectorAll(".meteo-gram-hour-tick")).toHaveLength(15);
+    expect(gram.hasStationObservations).toBe(true);
+    const pillLabels = () =>
+      [...gram.querySelectorAll("button.meteo-briefing-pill")].map((b) => b.textContent);
+    expect(pillLabels()).toContain("Live station");
+
+    // Pre-enabled Dew point flips off on first click
+    const dewBtn = [...gram.querySelectorAll("button.meteo-briefing-pill")].find(
+      (b) => b.textContent === "Dew point",
+    )!;
+    expect(dewBtn.getAttribute("aria-pressed")).toBe("true");
+    dewBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const dewBtnAfter = [...gram.querySelectorAll("button.meteo-briefing-pill")].find(
+      (b) => b.textContent === "Dew point",
+    )!;
+    expect(dewBtnAfter.getAttribute("aria-pressed")).toBe("false");
+
+    // Key SVG is mounted in strict SVG namespace
+    expect(gram.querySelector("svg.meteo-gram-key")).not.toBeNull();
+    assertAllSvgInSvgNamespace(gram);
+
+    // Future day hides Live station pill and include-night-hours expands to 24h
+    gram.setAttribute("day", "2026-08-10");
+    expect(gram.hasStationObservations).toBe(false);
+    expect(pillLabels()).not.toContain("Live station");
+
+    gram.setAttribute("include-night-hours", "");
+    expect(gram.querySelectorAll(".meteo-gram-hour-tick")).toHaveLength(24);
+  });
+
+  it("resets selectedValidAt on <meteo-briefing> day change and scopes <meteo-sounding> & <meteo-hodograph> to active day", () => {
+    const provider = document.createElement("meteo-briefing") as BriefingElement;
+    provider.profile = twoDayForecast();
+    provider.setAttribute("time-zone", "America/Vancouver");
+    provider.setAttribute("day", "2026-08-09");
+
+    const gram = document.createElement("meteo-meteogram") as MeteogramElement;
+    gram.setAttribute("width-px", "600");
+    const sounding = document.createElement("meteo-sounding") as SoundingElement;
+    sounding.setAttribute("width-px", "420");
+    const hodo = document.createElement("meteo-hodograph") as HodographElement;
+    hodo.setAttribute("size-px", "300");
+
+    provider.append(gram, sounding, hodo);
+    document.body.append(provider);
+
+    // Step to select an hour on Day 1
+    const stage = gram.querySelector(".meteo-briefing-stage") as HTMLElement;
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(sounding.querySelector("svg")?.getAttribute("aria-label")).toContain("2026-08-09");
+
+    // Switch day attribute to Day 2 -> resets validAt and scopes Sounding & Hodograph to Day 2 peak-w* (22:00Z)
+    provider.setAttribute("day", "2026-08-10");
+    expect(sounding.querySelector("svg")?.getAttribute("aria-label")).toContain(
+      "2026-08-10 22:00 UTC",
+    );
+    expect(hodo.querySelector("svg")?.getAttribute("aria-label")).toContain("2026-08-10 22:00 UTC");
+  });
+
+  it("supports modelLabels & selectableModels on <meteo-compare-board> and neutral defaults on <meteo-site-overview>", () => {
+    const board = document.createElement("meteo-compare-board") as CompareBoardElement;
+    board.forecasts = twoModelForecasts();
+    board.launch = SCENE_LAUNCH;
+    board.setAttribute("time-zone", "America/Vancouver");
+    board.modelLabels = { "hrdps-continental": "HRDPS 2.5k", gdps: "GDPS 15k" };
+    board.selectableModels = new Set(["hrdps-continental"]);
+    document.body.append(board);
+
+    const onModel = vi.fn();
+    board.addEventListener("meteo-model-select", (ev) => {
+      onModel((ev as CustomEvent<{ model: string }>).detail.model);
+    });
+
+    expect(board.textContent).toContain("HRDPS 2.5k");
+    expect(board.textContent).toContain("GDPS 15k");
+    const gdpsRow = board.querySelector('[data-model="gdps"]') as Element;
+    expect(gdpsRow.getAttribute("role")).toBeNull();
+    gdpsRow.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(onModel).not.toHaveBeenCalled();
+
+    const overview = document.createElement("meteo-site-overview") as SiteOverviewElement;
+    const siteProvider = document.createElement("meteo-briefing") as BriefingElement;
+    siteProvider.forecasts = twoSiteForecasts();
+    siteProvider.setAttribute("time-zone", "America/Vancouver");
+    siteProvider.append(overview);
+    document.body.append(siteProvider);
+
+    expect(overview.textContent).toContain("Site overview");
+    expect(overview.textContent).toContain("with thermal/ridge window");
+    expect(overview.textContent).not.toMatch(/Where to fly/i);
+    expect(overview.textContent).not.toMatch(/\bflyable\b/i);
   });
 });
 

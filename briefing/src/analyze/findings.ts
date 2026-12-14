@@ -134,9 +134,7 @@ export function analyzeForecast(
   const timeZone = options.timeZone ?? profile.site.timeZone ?? "UTC";
   const siteContextEntry = resolveSiteContextEntry(options.siteContext, profile.site.id);
   const launchElevationM =
-    options.launch !== undefined
-      ? (options.launch?.elevationM ?? null)
-      : (siteContextEntry?.elevation.elevationM ?? null);
+    options.launch?.elevationM ?? siteContextEntry?.elevation.elevationM ?? null;
 
   const smokeResult = options.smokeAdjusted
     ? applySmokeAdjustment(profile)

@@ -178,6 +178,35 @@ describe("the analysis envelope", () => {
     }
   });
 
+  it("falls back to siteContext elevation when launch is null as well as undefined", () => {
+    const profile = hrrr();
+    const siteContext = {
+      point: { latitude: 49.2, longitude: -117.4 },
+      elevation: { source: "lidarbc", elevationM: 1247 },
+      terrain: {
+        source: "lidarbc",
+        elevationM: 1247,
+        slopeDeg: 18,
+        aspectDeg: 190,
+        relief: [{ radiusKm: 1, minM: 900, maxM: 1300, percentile: 90 }],
+      },
+      landCover: {
+        source: "lidarbc",
+        atLaunch: "grassland" as const,
+        fractions: [{ radiusKm: 1, byClass: { grassland: 0.7, treeCover: 0.3 } }],
+      },
+    };
+    const withUndefined = analyzeForecast(profile, { siteContext });
+    const withNull = analyzeForecast(profile, { launch: null, siteContext });
+    expect(withNull.site.launchAltitudeM).toBe(1247);
+    expect(withNull.site.launchAltitudeM).toBe(withUndefined.site.launchAltitudeM);
+    const withExplicit = analyzeForecast(profile, {
+      launch: { elevationM: 1500 },
+      siteContext,
+    });
+    expect(withExplicit.site.launchAltitudeM).toBe(1500);
+  });
+
   it("emits only the versioned vocabulary — kinds are a closed, versioned set", () => {
     const kinds = new Set(
       [

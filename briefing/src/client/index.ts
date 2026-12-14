@@ -15,6 +15,7 @@ export {
   activeValidAt,
   clearPin,
   createMeteogramSelectionState,
+  defaultValidAtFor,
   pointerLeave,
   pointerMove,
   pointerPin,

@@ -9,6 +9,7 @@ import {
 } from "../../compare.js";
 import { localDateKey } from "../../derive/day-window.js";
 import {
+  convertSpeed,
   formatAltitude,
   formatSpeed,
   resolveDisplayUnits,
@@ -17,7 +18,16 @@ import {
 import { useBriefingContext } from "../BriefingProvider.js";
 import { formatDayLabel } from "../lib/format.js";
 
-export type SiteOverviewSortKey = "flyable" | "site" | "liftTop" | "duration" | "thermal" | "gust";
+export type SiteOverviewSortKey =
+  | "mode"
+  | "flyable"
+  | "site"
+  | "liftTop"
+  | "duration"
+  | "thermal"
+  | "gust";
+
+export type SiteOverviewMode = "factual" | "ranked";
 
 export interface SiteOverviewBoardProps {
   /** Precomputed `compareSites()` output; takes precedence over `inputs` and context. */
@@ -27,6 +37,14 @@ export interface SiteOverviewBoardProps {
   units?: DisplayUnits;
   selectedSite?: string | null;
   onSelectSite?: (siteId: string, summary: SiteDaySummary) => void;
+  /** Header title and accessible table label. Defaults to `"Site overview"`. */
+  title?: string;
+  /**
+   * Classification mode. Defaults to `"factual"` (neutral lift-mode presentation
+   * without prescriptive flight-safety verdicts); pass `"ranked"` to order and badge
+   * rows by `overview.flyableSiteIds`.
+   */
+  mode?: SiteOverviewMode;
   className?: string;
 }
 
@@ -85,14 +103,18 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
     return compareSites(inputs, targetDay);
   }, [props.overview, props.inputs, props.dateKey, ctx]);
 
-  const [sortKey, setSortKey] = useState<SiteOverviewSortKey>("flyable");
+  const mode: SiteOverviewMode = props.mode ?? "factual";
+  const title = props.title ?? "Site overview";
+  const primarySortKey: SiteOverviewSortKey = mode === "ranked" ? "flyable" : "mode";
+  const [explicitSortKey, setExplicitSortKey] = useState<SiteOverviewSortKey | null>(null);
+  const sortKey: SiteOverviewSortKey = explicitSortKey ?? primarySortKey;
   const [ascending, setAscending] = useState<boolean>(false);
 
   const toggleSort = (key: SiteOverviewSortKey) => {
     if (sortKey === key) {
       setAscending((prev) => !prev);
     } else {
-      setSortKey(key);
+      setExplicitSortKey(key);
       setAscending(key === "site");
     }
   };
@@ -100,10 +122,20 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
   const sortedSites = useMemo(() => {
     if (!overview) return [];
     const flyableOrder = new Map(overview.flyableSiteIds.map((id, idx) => [id, idx]));
+    const modeRank = (site: SiteDaySummary): number => {
+      if (site.truncatedOrMissing) return 3;
+      if (site.modes.length === 2) return 0;
+      if (site.modes.length === 1) return 1;
+      return 2;
+    };
     const list = [...overview.sites];
     list.sort((a, b) => {
       let cmp = 0;
       switch (sortKey) {
+        case "mode": {
+          cmp = modeRank(a) - modeRank(b) || a.siteName.localeCompare(b.siteName);
+          return ascending ? -cmp : cmp;
+        }
         case "flyable": {
           const rankA = flyableOrder.get(a.siteId) ?? Number.MAX_SAFE_INTEGER;
           const rankB = flyableOrder.get(b.siteId) ?? Number.MAX_SAFE_INTEGER;
@@ -151,6 +183,13 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
   }
 
   const flyableSet = new Set(overview.flyableSiteIds);
+  const windowCount = overview.sites.filter(
+    (site) => !site.truncatedOrMissing && site.modes.length > 0,
+  ).length;
+  const subtitle =
+    mode === "ranked"
+      ? `${formatDayLabel(overview.day)} · ${overview.flyableSiteIds.length} of ${overview.sites.length} clear of flags`
+      : `${formatDayLabel(overview.day)} · ${windowCount} of ${overview.sites.length} with thermal/ridge window`;
 
   const handleSelect = (site: SiteDaySummary) => {
     ctx?.selectSite(site.siteId);
@@ -163,13 +202,11 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
   return (
     <div className={`meteo-briefing-overview meteo-briefing-card ${props.className ?? ""}`.trim()}>
       <div className="meteo-briefing-header">
-        <span className="meteo-briefing-microlabel">Where to fly</span>
-        <span className="meteo-briefing-subtitle">
-          {`${formatDayLabel(overview.day)} · ${overview.flyableSiteIds.length} of ${overview.sites.length} flyable`}
-        </span>
+        <span className="meteo-briefing-microlabel">{title}</span>
+        <span className="meteo-briefing-subtitle">{subtitle}</span>
       </div>
       <div className="meteo-briefing-overview-scroll">
-        <table className="meteo-briefing-table" aria-label="Where to fly today">
+        <table className="meteo-briefing-table" aria-label={title}>
           <thead>
             <tr>
               <th>
@@ -185,9 +222,9 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                 <button
                   type="button"
                   className="meteo-briefing-sort-btn"
-                  onClick={() => toggleSort("flyable")}
+                  onClick={() => toggleSort(primarySortKey)}
                 >
-                  {`Status${sortIndicator("flyable")}`}
+                  {`${mode === "ranked" ? "Status" : "Lift"}${sortIndicator(primarySortKey)}`}
                 </button>
               </th>
               <th>
@@ -265,13 +302,21 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                   <td>
                     {site.truncatedOrMissing ? (
                       <span className="meteo-briefing-badge">partial</span>
-                    ) : isFlyable ? (
-                      <span className="meteo-briefing-badge" data-tone="good">
-                        {site.modes.join(" + ")}
-                      </span>
+                    ) : mode === "ranked" ? (
+                      isFlyable ? (
+                        <span className="meteo-briefing-badge" data-tone="good">
+                          {site.modes.join(" + ")}
+                        </span>
+                      ) : site.modes.length > 0 ? (
+                        <span className="meteo-briefing-badge" data-tone="warn">
+                          {`${site.modes.join(" + ")} · flagged`}
+                        </span>
+                      ) : (
+                        <span className="meteo-briefing-badge">quiet</span>
+                      )
                     ) : site.modes.length > 0 ? (
-                      <span className="meteo-briefing-badge" data-tone="warn">
-                        caution
+                      <span className="meteo-briefing-badge" data-tone="accent">
+                        {site.modes.join(" + ")}
                       </span>
                     ) : (
                       <span className="meteo-briefing-badge">quiet</span>
@@ -291,7 +336,9 @@ export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
                   </td>
                   <td className="meteo-briefing-mono">
                     {site.thermalWindow
-                      ? `${site.thermalWindow.peakThermalVelocityMps.toFixed(1)} m/s`
+                      ? units.speed === "kt"
+                        ? `${convertSpeed(site.thermalWindow.peakThermalVelocityMps, "kt").toFixed(1)} kt`
+                        : `${site.thermalWindow.peakThermalVelocityMps.toFixed(1)} m/s`
                       : "—"}
                   </td>
                   <td className="meteo-briefing-mono">

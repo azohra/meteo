@@ -32,6 +32,7 @@ import {
   type MeteogramSelectionState,
 } from "../../client/selection.js";
 import {
+  DEFAULT_OVERLAYS,
   clientPointToScene,
   cursorReading,
   layoutMeteogramScene,
@@ -40,6 +41,7 @@ import {
   xForHour,
   yForAltitude,
   type CursorReading,
+  type KeySpecOptions,
   type LaunchWindowArc,
   type MeteogramOptions,
   type OverlayName,
@@ -58,6 +60,7 @@ import { useBriefingContext } from "../BriefingProvider.js";
 import { compassDirection, formatLocalTime } from "../lib/format.js";
 import { MeteogramSvg } from "../lib/svg-views.js";
 import { useMeasuredWidth } from "../lib/use-measured-width.js";
+import { MeteogramKey } from "./MeteogramKey.js";
 
 export interface MeteogramSelectionEvent {
   validAt: string;
@@ -71,6 +74,8 @@ export interface MeteogramProps {
   profile?: SiteForecast | null;
   timeZone?: string;
   dateKey?: string | null;
+  /** When `dateKey` is used without explicit `hours`, include midnight–06:00 and late-evening hours instead of the daylight display window. Default false. */
+  includeNightHours?: boolean;
   hours?: MeteogramOptions["hours"];
   hourIndices?: readonly number[];
   launch?: { name?: string; elevationM: number } | null;
@@ -83,13 +88,25 @@ export interface MeteogramProps {
   capabilities?: ModelCapabilities;
   overlays?: Partial<Record<OverlayName, boolean>>;
   units?: DisplayUnits;
+  /** Called whenever display units are changed from the toolbar controls. */
+  onUnitsChange?: (units: ResolvedDisplayUnits) => void;
   widthPx?: number;
   plotHeightPx?: number;
+  /** Target total SVG height in px; solves plot height from strip and label chrome and wins over `plotHeightPx`. */
+  svgHeightPx?: number;
   hourLabel?: MeteogramOptions["hourLabel"];
+  /** Marker trains along the derived-height lines (e.g. `{ cloudBase: 2, usableLiftTop: 2 }`). */
+  markerStride?: MeteogramOptions["markerStride"];
+  /** Display-label overrides per strip key (e.g. `{ thermalStrength: "LIFT" }`). */
+  stripLabels?: MeteogramOptions["stripLabels"];
   /** Show unit + overlay toggle toolbar above the chart. Default true. */
   showControls?: boolean;
   /** Show live readout inspector bar. Default true. */
   showReadout?: boolean;
+  /** Show the matching `<MeteogramKey />` legend below the chart. Default false. */
+  showKey?: boolean;
+  /** Optional `buildKeySpec` options forwarded when `showKey` is true. */
+  keyOptions?: KeySpecOptions;
   /** Include the embedded SVG `<style>` block (default true). */
   includeStylesheet?: boolean;
   onSelect?: (event: MeteogramSelectionEvent) => void;
@@ -133,13 +150,15 @@ export function Meteogram(props: MeteogramProps) {
 
   const updateUnits = useCallback(
     (patch: DisplayUnits) => {
+      const updated = resolveDisplayUnits(patch, resolvedUnits);
       if (ctx && !props.units) {
-        ctx.setUnits((prev) => ({ ...prev, ...patch }));
+        ctx.setUnits(updated);
       } else {
-        setLocalUnits((prev) => resolveDisplayUnits(patch, prev));
+        setLocalUnits(updated);
       }
+      props.onUnitsChange?.(updated);
     },
-    [ctx, props.units],
+    [ctx, props.units, props.onUnitsChange, resolvedUnits],
   );
 
   const [overlayToggles, setOverlayToggles] = useState<Partial<Record<OverlayName, boolean>>>({});
@@ -148,9 +167,15 @@ export function Meteogram(props: MeteogramProps) {
     [props.overlays, overlayToggles],
   );
 
-  const toggleOverlay = useCallback((key: OverlayName) => {
-    setOverlayToggles((prev) => ({ ...prev, [key]: !(prev[key] ?? false) }));
-  }, []);
+  const toggleOverlay = useCallback(
+    (key: OverlayName) => {
+      setOverlayToggles((prev) => {
+        const current = prev[key] ?? props.overlays?.[key] ?? DEFAULT_OVERLAYS[key];
+        return { ...prev, [key]: !current };
+      });
+    },
+    [props.overlays],
+  );
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -164,9 +189,11 @@ export function Meteogram(props: MeteogramProps) {
 
   const hoursOption = useMemo(() => {
     if (props.hours !== undefined) return props.hours;
-    if (dateKey !== null) return { timeZone, dateKey };
+    if (dateKey !== null) {
+      return { timeZone, dateKey, includeNightHours: props.includeNightHours };
+    }
     return undefined;
-  }, [props.hours, dateKey, timeZone]);
+  }, [props.hours, dateKey, timeZone, props.includeNightHours]);
 
   const dataModel = useMemo(() => {
     if (!profile) return null;
@@ -209,27 +236,58 @@ export function Meteogram(props: MeteogramProps) {
       minColumnWidthPx: 28,
       maxColumnWidthPx: 68,
       plotHeightPx: props.plotHeightPx,
+      svgHeightPx: props.svgHeightPx,
       hourLabel: props.hourLabel,
+      markerStride: props.markerStride,
+      stripLabels: props.stripLabels,
     });
-  }, [dataModel, widthPx, props.plotHeightPx, props.hourLabel]);
+  }, [
+    dataModel,
+    widthPx,
+    props.plotHeightPx,
+    props.svgHeightPx,
+    props.hourLabel,
+    props.markerStride,
+    props.stripLabels,
+  ]);
 
   const [selState, setSelState] = useState<MeteogramSelectionState>(() =>
     createMeteogramSelectionState({ validAt: ctx?.selectedValidAt ?? null }),
   );
+  const selStateRef = useRef<MeteogramSelectionState>(selState);
+  const prevDateKeyRef = useRef<string | null>(dateKey);
+
+  // Reset local selection when switching days so stale pins do not carry onto another day.
+  useEffect(() => {
+    if (prevDateKeyRef.current !== null && dateKey !== prevDateKeyRef.current) {
+      const reset = createMeteogramSelectionState({ validAt: ctx?.selectedValidAt ?? null });
+      selStateRef.current = reset;
+      setSelState(reset);
+    }
+    prevDateKeyRef.current = dateKey;
+  }, [dateKey, ctx?.selectedValidAt]);
 
   // Sync inbound validAt changes from provider (e.g. external control)
   useEffect(() => {
     if (!baseScene || !ctx?.selectedValidAt) return;
-    setSelState((prev) => {
-      if (prev.validAt === ctx.selectedValidAt) return prev;
-      return selectValidAtState(prev, baseScene, ctx.selectedValidAt!);
-    });
+    const prev = selStateRef.current;
+    if (prev.validAt === ctx.selectedValidAt) return;
+    const next = selectValidAtState(prev, baseScene, ctx.selectedValidAt);
+    if (next !== prev) {
+      selStateRef.current = next;
+      setSelState(next);
+    }
   }, [baseScene, ctx?.selectedValidAt]);
 
   // Reconcile pin across day/model changes
   useEffect(() => {
     if (!baseScene) return;
-    setSelState((prev) => reconcileSelection(prev, baseScene));
+    const prev = selStateRef.current;
+    const next = reconcileSelection(prev, baseScene);
+    if (next !== prev) {
+      selStateRef.current = next;
+      setSelState(next);
+    }
   }, [baseScene]);
 
   const activeSel = activeSelection(selState);
@@ -285,17 +343,24 @@ export function Meteogram(props: MeteogramProps) {
         event.clientY,
       );
       if (!pt) return;
-      setSelState((prev) => {
-        const next = pointerMove(prev, baseScene, pt.x, pt.y);
-        if (next !== prev) notifySelection(next, prev.pin !== null);
-        return next;
-      });
+      const prev = selStateRef.current;
+      const next = pointerMove(prev, baseScene, pt.x, pt.y);
+      if (next !== prev) {
+        selStateRef.current = next;
+        setSelState(next);
+        notifySelection(next, prev.pin !== null);
+      }
     },
     [baseScene, notifySelection],
   );
 
   const handlePointerLeave = useCallback(() => {
-    setSelState((prev) => pointerLeave(prev));
+    const prev = selStateRef.current;
+    const next = pointerLeave(prev);
+    if (next !== prev) {
+      selStateRef.current = next;
+      setSelState(next);
+    }
   }, []);
 
   const handleClick = useCallback(
@@ -308,11 +373,11 @@ export function Meteogram(props: MeteogramProps) {
         event.clientY,
       );
       if (!pt) return;
-      setSelState((prev) => {
-        const next = pointerPin(prev, baseScene, pt.x, pt.y);
-        notifySelection(next, next.pin !== null);
-        return next;
-      });
+      const prev = selStateRef.current;
+      const next = pointerPin(prev, baseScene, pt.x, pt.y);
+      selStateRef.current = next;
+      setSelState(next);
+      notifySelection(next, next.pin !== null);
     },
     [baseScene, notifySelection],
   );
@@ -320,43 +385,39 @@ export function Meteogram(props: MeteogramProps) {
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!baseScene) return;
+      const prev = selStateRef.current;
+      let next: MeteogramSelectionState | null = null;
       if (event.key === "ArrowLeft") {
         event.preventDefault();
-        setSelState((prev) => {
-          const next = stepHour(prev, baseScene, -1);
-          notifySelection(next, true);
-          return next;
-        });
+        next = stepHour(prev, baseScene, -1);
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
-        setSelState((prev) => {
-          const next = stepHour(prev, baseScene, 1);
-          notifySelection(next, true);
-          return next;
-        });
+        next = stepHour(prev, baseScene, 1);
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
-        setSelState((prev) => {
-          const next = stepLevel(prev, baseScene, 1);
-          notifySelection(next, true);
-          return next;
-        });
+        next = stepLevel(prev, baseScene, 1);
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
-        setSelState((prev) => {
-          const next = stepLevel(prev, baseScene, -1);
-          notifySelection(next, true);
-          return next;
-        });
+        next = stepLevel(prev, baseScene, -1);
       } else if (event.key === "Escape") {
         event.preventDefault();
-        setSelState((prev) => clearPin(prev));
+        const cleared = clearPin(prev);
+        if (cleared !== prev) {
+          selStateRef.current = cleared;
+          setSelState(cleared);
+        }
+        return;
+      }
+      if (next !== null) {
+        selStateRef.current = next;
+        setSelState(next);
+        notifySelection(next, true);
       }
     },
     [baseScene, notifySelection],
   );
 
-  if (!profile || !baseScene) {
+  if (!profile || !dataModel || !baseScene) {
     return (
       <div className={`meteo-briefing-empty ${props.className ?? ""}`.trim()} role="note">
         No forecast profile loaded for Meteogram.
@@ -366,8 +427,8 @@ export function Meteogram(props: MeteogramProps) {
 
   const showControls = props.showControls !== false;
   const showReadout = props.showReadout !== false;
-  const stationAvailable = stationObservations != null;
-  const stationEnabled = mergedOverlays.stationObservations ?? true;
+  const stationAvailable = dataModel.hasStationObservationsInWindow;
+  const stationEnabled = mergedOverlays.stationObservations ?? DEFAULT_OVERLAYS.stationObservations;
   const isPinned = selState.pin !== null && selState.hover === null;
 
   return (
@@ -394,12 +455,7 @@ export function Meteogram(props: MeteogramProps) {
                 type="button"
                 className="meteo-briefing-pill"
                 aria-pressed={stationEnabled}
-                onClick={() =>
-                  setOverlayToggles((prev) => ({
-                    ...prev,
-                    stationObservations: !(prev.stationObservations ?? true),
-                  }))
-                }
+                onClick={() => toggleOverlay("stationObservations")}
               >
                 Live station
               </button>
@@ -523,6 +579,15 @@ export function Meteogram(props: MeteogramProps) {
           onClick={handleClick}
         />
       </div>
+
+      {props.showKey && (
+        <MeteogramKey
+          scene={baseScene}
+          keyOptions={props.keyOptions}
+          maxWidthPx={widthPx}
+          includeStylesheet={props.includeStylesheet}
+        />
+      )}
     </div>
   );
 }

@@ -311,6 +311,18 @@ export function BriefingProvider(props: BriefingProviderProps) {
     return availableDays[0] ?? null;
   }, [controlledDay, uncontrolledDay, availableDays]);
 
+  const [trackedDay, setTrackedDay] = useState<string | null>(resolvedDay);
+  const [trackedSite, setTrackedSite] = useState<string | null>(resolvedSite);
+  if (resolvedDay !== trackedDay || resolvedSite !== trackedSite) {
+    const dayChanged = trackedDay !== null && resolvedDay !== trackedDay;
+    const siteChanged = trackedSite !== null && resolvedSite !== trackedSite;
+    setTrackedDay(resolvedDay);
+    setTrackedSite(resolvedSite);
+    if ((dayChanged || siteChanged) && uncontrolledValidAt !== null) {
+      setUncontrolledValidAt(null);
+    }
+  }
+
   const resolvedValidAt = controlledValidAt !== undefined ? controlledValidAt : uncontrolledValidAt;
 
   const resolvedUnits = useMemo(

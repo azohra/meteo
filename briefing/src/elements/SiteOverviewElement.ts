@@ -6,20 +6,34 @@ import {
   type SiteOverviewInput,
 } from "../compare.js";
 import { localDateKey } from "../derive/day-window.js";
-import { formatAltitude, formatSpeed, resolveDisplayUnits, type DisplayUnits } from "../units.js";
+import {
+  convertSpeed,
+  formatAltitude,
+  formatSpeed,
+  resolveDisplayUnits,
+  type DisplayUnits,
+} from "../units.js";
 import { MeteoBriefingElement, parseUnitsFromAttributes } from "./lib/base.js";
 import { formatElementDayLabel, h } from "./lib/dom.js";
 
-type SortKey = "flyable" | "site" | "liftTop" | "duration" | "thermal" | "gust";
+type SortKey = "mode" | "flyable" | "site" | "liftTop" | "duration" | "thermal" | "gust";
+type OverviewMode = "factual" | "ranked";
 
 /** Multi-site `<meteo-site-overview>` sortable table powered by `compareSites()`. */
 export class SiteOverviewElement extends MeteoBriefingElement {
-  static readonly observedAttributes = ["day", "units", "speed-unit", "altitude-unit"];
+  static readonly observedAttributes = [
+    "day",
+    "heading",
+    "mode",
+    "units",
+    "speed-unit",
+    "altitude-unit",
+  ];
 
   #overview: SiteOverview | null | undefined = undefined;
   #inputs: ReadonlyArray<SiteOverviewInput> | undefined;
   #units: DisplayUnits | undefined;
-  #sortKey: SortKey = "flyable";
+  #sortKey: SortKey | null = null;
   #ascending = false;
 
   constructor() {
@@ -94,12 +108,21 @@ export class SiteOverviewElement extends MeteoBriefingElement {
   }
 
   #toggleSort(key: SortKey): void {
-    if (this.#sortKey === key) this.#ascending = !this.#ascending;
+    const activeSort = this.#activeSortKey();
+    if (activeSort === key) this.#ascending = !this.#ascending;
     else {
       this.#sortKey = key;
       this.#ascending = key === "site";
     }
     this.requestRender();
+  }
+
+  #mode(): OverviewMode {
+    return this.getAttribute("mode") === "ranked" ? "ranked" : "factual";
+  }
+
+  #activeSortKey(): SortKey {
+    return this.#sortKey ?? (this.#mode() === "ranked" ? "flyable" : "mode");
   }
 
   protected override render(): void {
@@ -111,6 +134,11 @@ export class SiteOverviewElement extends MeteoBriefingElement {
       return;
     }
 
+    const mode = this.#mode();
+    const heading = this.getAttribute("heading") ?? "Site overview";
+    const activeSort = this.#activeSortKey();
+    const primarySortKey: SortKey = mode === "ranked" ? "flyable" : "mode";
+
     const ambient = this.ambient();
     const units = resolveDisplayUnits({
       ...ambient?.units,
@@ -119,10 +147,19 @@ export class SiteOverviewElement extends MeteoBriefingElement {
     });
     const flyableSet = new Set(overview.flyableSiteIds);
     const flyableOrder = new Map(overview.flyableSiteIds.map((id, idx) => [id, idx]));
+    const modeRank = (site: SiteDaySummary): number => {
+      if (site.truncatedOrMissing) return 3;
+      if (site.modes.length === 2) return 0;
+      if (site.modes.length === 1) return 1;
+      return 2;
+    };
 
     const sorted: SiteDaySummary[] = [...overview.sites].sort((a, b) => {
       let cmp = 0;
-      switch (this.#sortKey) {
+      switch (activeSort) {
+        case "mode":
+          cmp = modeRank(a) - modeRank(b) || a.siteName.localeCompare(b.siteName);
+          return this.#ascending ? -cmp : cmp;
         case "flyable":
           cmp =
             (flyableOrder.get(a.siteId) ?? Number.MAX_SAFE_INTEGER) -
@@ -156,7 +193,7 @@ export class SiteOverviewElement extends MeteoBriefingElement {
       const btn = h(
         "button",
         { type: "button", class: "meteo-briefing-sort-btn" },
-        `${label}${this.#sortKey === key ? (this.#ascending ? " ↑" : " ↓") : ""}`,
+        `${label}${activeSort === key ? (this.#ascending ? " ↑" : " ↓") : ""}`,
       );
       btn.addEventListener("click", () => this.#toggleSort(key));
       return h("th", null, btn);
@@ -166,6 +203,16 @@ export class SiteOverviewElement extends MeteoBriefingElement {
     for (const site of sorted) {
       const isFlyable = flyableSet.has(site.siteId);
       const isSelected = ambient?.selectedSite === site.siteId;
+      const notes: string[] = [];
+      if (site.launchAlignment?.leeRotorFlag) notes.push("lee rotor");
+      if (site.wind.exceededLimits.length > 0) notes.push("wind limit");
+      if (site.storms.capVerdict === "capBreaks") notes.push("cap breaks");
+      if (site.storms.precipStartsAt) notes.push("rain");
+      if (site.smoke && site.smoke.peakSurfaceUgm3 >= 35) {
+        notes.push(`smoke ${Math.round(site.smoke.peakSurfaceUgm3)} µg/m³`);
+      }
+      if (site.wave?.hasTrappedLeeWave) notes.push("lee wave");
+
       const onSelect = () => {
         ambient?.selectSite(site.siteId);
         this.dispatchEvent(
@@ -188,14 +235,26 @@ export class SiteOverviewElement extends MeteoBriefingElement {
 
       const badge = site.truncatedOrMissing
         ? h("span", { class: "meteo-briefing-badge" }, "partial")
-        : isFlyable
-          ? h(
-              "span",
-              { class: "meteo-briefing-badge", "data-tone": "good" },
-              site.modes.join(" + "),
-            )
+        : mode === "ranked"
+          ? isFlyable
+            ? h(
+                "span",
+                { class: "meteo-briefing-badge", "data-tone": "good" },
+                site.modes.join(" + "),
+              )
+            : site.modes.length > 0
+              ? h(
+                  "span",
+                  { class: "meteo-briefing-badge", "data-tone": "warn" },
+                  `${site.modes.join(" + ")} · flagged`,
+                )
+              : h("span", { class: "meteo-briefing-badge" }, "quiet")
           : site.modes.length > 0
-            ? h("span", { class: "meteo-briefing-badge", "data-tone": "warn" }, "caution")
+            ? h(
+                "span",
+                { class: "meteo-briefing-badge", "data-tone": "accent" },
+                site.modes.join(" + "),
+              )
             : h("span", { class: "meteo-briefing-badge" }, "quiet");
 
       const windowText = site.thermalWindow
@@ -203,6 +262,12 @@ export class SiteOverviewElement extends MeteoBriefingElement {
         : site.ridgeWindow
           ? `${site.ridgeWindow.start.local.slice(11)}–${site.ridgeWindow.end.local.slice(11)} (${site.ridgeWindow.durationHours}h)`
           : "—";
+
+      const wStarText = site.thermalWindow
+        ? units.speed === "kt"
+          ? `${convertSpeed(site.thermalWindow.peakThermalVelocityMps, "kt").toFixed(1)} kt`
+          : `${site.thermalWindow.peakThermalVelocityMps.toFixed(1)} m/s`
+        : "—";
 
       const tr = h(
         "tr",
@@ -217,24 +282,35 @@ export class SiteOverviewElement extends MeteoBriefingElement {
             ? formatAltitude(site.thermalWindow.peakLiftTopM, units.altitude)
             : "—",
         ),
-        h(
-          "td",
-          { class: "meteo-briefing-mono" },
-          site.thermalWindow ? `${site.thermalWindow.peakThermalVelocityMps.toFixed(1)} m/s` : "—",
-        ),
+        h("td", { class: "meteo-briefing-mono" }, wStarText),
         h(
           "td",
           { class: "meteo-briefing-mono" },
           site.wind.maxGustMps !== null ? formatSpeed(site.wind.maxGustMps, units.speed) : "—",
+        ),
+        h(
+          "td",
+          null,
+          notes.length > 0
+            ? h("span", { class: "meteo-briefing-badge", "data-tone": "alert" }, notes.join(" · "))
+            : "—",
         ),
       );
       tr.addEventListener("click", onSelect);
       tbody.appendChild(tr);
     }
 
+    const windowCount = overview.sites.filter(
+      (site) => !site.truncatedOrMissing && site.modes.length > 0,
+    ).length;
+    const subtitle =
+      mode === "ranked"
+        ? `${formatElementDayLabel(overview.day)} · ${overview.flyableSiteIds.length} of ${overview.sites.length} clear of flags`
+        : `${formatElementDayLabel(overview.day)} · ${windowCount} of ${overview.sites.length} with thermal/ridge window`;
+
     const table = h(
       "table",
-      { class: "meteo-briefing-table", "aria-label": "Where to fly today" },
+      { class: "meteo-briefing-table", "aria-label": heading },
       h(
         "thead",
         null,
@@ -242,11 +318,12 @@ export class SiteOverviewElement extends MeteoBriefingElement {
           "tr",
           null,
           sortHead("Site", "site"),
-          sortHead("Status", "flyable"),
+          sortHead(mode === "ranked" ? "Status" : "Lift", primarySortKey),
           sortHead("Window", "duration"),
           sortHead("Lift top", "liftTop"),
           sortHead("w*", "thermal"),
           sortHead("Max gust", "gust"),
+          h("th", null, "Notes"),
         ),
       ),
       tbody,
@@ -259,12 +336,8 @@ export class SiteOverviewElement extends MeteoBriefingElement {
         h(
           "div",
           { class: "meteo-briefing-header" },
-          h("span", { class: "meteo-briefing-microlabel" }, "Where to fly"),
-          h(
-            "span",
-            { class: "meteo-briefing-subtitle" },
-            `${formatElementDayLabel(overview.day)} · ${overview.flyableSiteIds.length} of ${overview.sites.length} flyable`,
-          ),
+          h("span", { class: "meteo-briefing-microlabel" }, heading),
+          h("span", { class: "meteo-briefing-subtitle" }, subtitle),
         ),
         h("div", { class: "meteo-briefing-overview-scroll" }, table),
       ),

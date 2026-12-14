@@ -292,7 +292,8 @@
   touch-action: pan-y;
 }
 
-.meteo-briefing-stage svg {
+.meteo-briefing-stage svg,
+.meteo-briefing-key svg {
   display: block;
   width: 100%;
   height: auto;

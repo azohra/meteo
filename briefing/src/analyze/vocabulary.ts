@@ -131,7 +131,7 @@ export type AnalyzeThresholdOverrides = {
 export interface AnalyzeOptions {
   /** IANA timezone for local timestamps and day keys. Defaults to `site.timeZone`, or UTC (with a `timesAreUtc` caveat) if absent. */
   timeZone?: string;
-  /** Launch elevation for launch-relative calculations. When omitted, falls back to `siteContext` elevation when supplied, else `site.modelElevationM` (and `terrainMismatch` is not emitted). */
+  /** Launch elevation for launch-relative calculations. When omitted or null, falls back to `siteContext` elevation when supplied, else `site.modelElevationM` (and `terrainMismatch` is not emitted). */
   launch?: { elevationM: number } | null;
   /** Acceptable launch-wind arcs as meteorological FROM bearings (core's `DirectionArc`). Enables `launchWindow` and `ridgeWindow` findings. */
   launchWindows?: ReadonlyArray<DirectionArc> | null;

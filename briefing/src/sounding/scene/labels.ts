@@ -111,3 +111,131 @@ export function solveLabelRows(
     return { id: entry.id, x, row };
   });
 }
+
+export interface LabelBox {
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+}
+
+export interface TriggerLabelInput {
+  markerX: number;
+  markerY: number;
+  widthPx: number;
+}
+
+export interface TriggerLabelPlacement {
+  x: number;
+  y: number;
+  anchor: "start" | "end";
+}
+
+export interface TriggerLabelSolveOptions {
+  plotLeft: number;
+  plotRight: number;
+  plotTop: number;
+  plotBottom: number;
+  rowHeightPx: number;
+  baseOffsetPx: number;
+  gapX?: number;
+  gapY?: number;
+}
+
+const LABEL_ASCENT_PX = 10;
+const LABEL_DESCENT_PX = 3;
+
+export function boxesOverlap(a: LabelBox, b: LabelBox, padX = 0, padY = 0): boolean {
+  return a.x1 < b.x2 + padX && a.x2 + padX > b.x1 && a.y1 < b.y2 + padY && a.y2 + padY > b.y1;
+}
+
+/**
+ * Places the trigger-temperature (`Tc`) label inside the sounding plot without
+ * overlapping any trace identity label, altitude mark label, or the trigger
+ * marker triangle itself. Starts beside the marker on the base row and climbs
+ * upward row-by-row until a clear slot is found.
+ */
+export function solveTriggerLabel(
+  input: TriggerLabelInput,
+  obstacles: ReadonlyArray<LabelBox>,
+  options: TriggerLabelSolveOptions,
+): TriggerLabelPlacement {
+  const minX = options.plotLeft + 4;
+  const maxX = options.plotRight - 4;
+  const minY = options.plotTop + 12;
+  const gapX = options.gapX ?? 6;
+  const gapY = options.gapY ?? 2;
+  const tx = Math.min(maxX, Math.max(minX, input.markerX));
+  const preferEnd = tx > options.plotLeft + (options.plotRight - options.plotLeft) * 0.62;
+
+  const makeCandidate = (
+    rawX: number,
+    y: number,
+    anchor: "start" | "end",
+  ): { placement: TriggerLabelPlacement; box: LabelBox } => {
+    const x =
+      anchor === "start"
+        ? Math.max(minX, Math.min(rawX, Math.max(minX, maxX - input.widthPx)))
+        : Math.min(maxX, Math.max(rawX, Math.min(maxX, minX + input.widthPx)));
+    const x1 = anchor === "start" ? x : x - input.widthPx;
+    const x2 = anchor === "start" ? x + input.widthPx : x;
+    return {
+      placement: { x, y, anchor },
+      box: { x1, x2, y1: y - LABEL_ASCENT_PX, y2: y + LABEL_DESCENT_PX },
+    };
+  };
+
+  let fallback: TriggerLabelPlacement = makeCandidate(
+    preferEnd ? tx - 6 : tx + 6,
+    Math.max(minY, options.plotBottom - options.baseOffsetPx),
+    preferEnd ? "end" : "start",
+  ).placement;
+  let bestOverlapArea = Number.POSITIVE_INFINITY;
+
+  for (let row = 0; ; row += 1) {
+    const y = options.plotBottom - options.baseOffsetPx - row * options.rowHeightPx;
+    if (y < minY) break;
+
+    const candidates = preferEnd
+      ? [
+          makeCandidate(tx - 6, y, "end"),
+          makeCandidate(tx + 6, y, "start"),
+          makeCandidate(maxX, y, "end"),
+          makeCandidate(minX, y, "start"),
+        ]
+      : [
+          makeCandidate(tx + 6, y, "start"),
+          makeCandidate(tx - 6, y, "end"),
+          makeCandidate(maxX, y, "end"),
+          makeCandidate(minX, y, "start"),
+        ];
+
+    for (const candidate of candidates) {
+      const collides = obstacles.some((obstacle) =>
+        boxesOverlap(candidate.box, obstacle, gapX, gapY),
+      );
+      if (!collides) return candidate.placement;
+
+      let overlapArea = 0;
+      for (const obstacle of obstacles) {
+        const ox = Math.max(
+          0,
+          Math.min(candidate.box.x2 + gapX, obstacle.x2) -
+            Math.max(candidate.box.x1, obstacle.x1 - gapX),
+        );
+        const oy = Math.max(
+          0,
+          Math.min(candidate.box.y2 + gapY, obstacle.y2) -
+            Math.max(candidate.box.y1, obstacle.y1 - gapY),
+        );
+        overlapArea += ox * oy;
+      }
+      if (overlapArea < bestOverlapArea) {
+        bestOverlapArea = overlapArea;
+        fallback = candidate.placement;
+      }
+    }
+  }
+
+  return fallback;
+}

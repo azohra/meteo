@@ -457,6 +457,8 @@ export interface MeteogramDataModel {
     point: NormalizedStationSeries["points"][number];
     offset: number;
   }>;
+  /** True when supplied `stationObservations` overlap the rendered hour window (independent of the `stationObservations` overlay toggle). */
+  readonly hasStationObservationsInWindow: boolean;
   readonly cloudBaseValues: ReadonlyArray<number | null>;
   readonly cloudBaseBands: ReadonlyArray<Band>;
   readonly usableValues: ReadonlyArray<number | null>;
@@ -983,13 +985,12 @@ export function prepareMeteogramData(
     0,
   );
 
-  const stationSeries =
-    overlays.stationObservations && options.stationObservations
-      ? extractObservedStationSeries(options.stationObservations)
-      : null;
-  const stationInWindow =
-    stationSeries && stationSeries.points.length > 0 && hourTimesMs.length > 0
-      ? stationSeries.points
+  const normalizedStationSeries = options.stationObservations
+    ? extractObservedStationSeries(options.stationObservations)
+    : null;
+  const allStationInWindow =
+    normalizedStationSeries && normalizedStationSeries.points.length > 0 && hourTimesMs.length > 0
+      ? normalizedStationSeries.points
           .map((point) => ({ point, offset: columnOffsetAt(hourTimesMs, point.timestampMs) }))
           .filter(
             (
@@ -998,6 +999,9 @@ export function prepareMeteogramData(
               entry.offset !== null,
           )
       : [];
+  const hasStationObservationsInWindow = allStationInWindow.length > 0;
+  const stationSeries = overlays.stationObservations ? normalizedStationSeries : null;
+  const stationInWindow = overlays.stationObservations ? allStationInWindow : [];
 
   const stationByHour = hours.map((_, index) => {
     if (!stationSeries || stationSeries.points.length === 0) return null;
@@ -1078,6 +1082,7 @@ export function prepareMeteogramData(
     aotObservationSource: overlays.observedAot ? aotObservationSource : null,
     stationSeries,
     stationInWindow,
+    hasStationObservationsInWindow,
     cloudBaseValues,
     cloudBaseBands,
     usableValues,
@@ -1628,9 +1633,13 @@ function sameHoursOption(
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
     return a.every((item, index) => item.validAt === b[index].validAt);
   }
-  const objA = a as { timeZone: string; dateKey: string };
-  const objB = b as { timeZone: string; dateKey: string };
-  return objA.timeZone === objB.timeZone && objA.dateKey === objB.dateKey;
+  const objA = a as { timeZone: string; dateKey: string; includeNightHours?: boolean };
+  const objB = b as { timeZone: string; dateKey: string; includeNightHours?: boolean };
+  return (
+    objA.timeZone === objB.timeZone &&
+    objA.dateKey === objB.dateKey &&
+    Boolean(objA.includeNightHours) === Boolean(objB.includeNightHours)
+  );
 }
 
 function sameNumberArray(
