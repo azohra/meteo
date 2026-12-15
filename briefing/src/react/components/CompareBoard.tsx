@@ -1,10 +1,11 @@
 "use client";
-import { useId, useMemo } from "react";
+import { useId, useMemo, useRef } from "react";
 import { analyzeForecast, type ForecastAnalysis } from "../../analyze/index.js";
 import { compareAnalyses, type ForecastComparison } from "../../compare.js";
 import type { SiteForecast } from "../../contract.js";
 import { localDateKey } from "../../derive/day-window.js";
 import {
+  COMPARE_BOARD_LAYOUT,
   buildCompareBoardScene,
   type CompareBoardRow,
   type CompareBoardScene,
@@ -14,6 +15,7 @@ import type { DisplayUnits } from "../../units.js";
 import { useBriefingDataContext } from "../BriefingContext.js";
 import { formatDayLabel } from "../lib/format.js";
 import { CompareBoardSvg } from "../lib/svg-views.js";
+import { useMeasuredWidth } from "../lib/use-measured-width.js";
 
 export interface CompareBoardProps {
   /** Prebuilt compare-board scene; takes precedence over `analyses` / `forecasts`. */
@@ -31,6 +33,8 @@ export interface CompareBoardProps {
   /** Restricts which model rows are interactive/clickable (e.g. deterministic-only consumers skipping ensemble rows). */
   selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
   onSelectModel?: (modelSlug: string, row: CompareBoardRow) => void;
+  /** Optional target SVG width in px; defaults to the measured container width (clamped at `COMPARE_BOARD_MIN_WIDTH`). */
+  widthPx?: number;
   includeStylesheet?: boolean;
   className?: string;
 }
@@ -133,6 +137,13 @@ export function CompareBoard(props: CompareBoardProps) {
     return merged;
   }, [dataCtx?.models, props.modelLabels]);
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const widthPx = useMeasuredWidth(scrollRef, {
+    fallbackWidth: COMPARE_BOARD_LAYOUT.width,
+    fixedWidth: props.widthPx,
+    enabled: boardScene !== null,
+  });
+
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const idPrefix = `meteo-board-${reactId}`;
 
@@ -171,13 +182,14 @@ export function CompareBoard(props: CompareBoardProps) {
           {`${formatDayLabel(boardScene.dateKey)} · ${boardScene.rows.length} ${boardScene.rows.length === 1 ? "model" : "models"}${hasSelectableRow ? ` · ${BRIEFING_STRINGS.compareHint}` : ""}`}
         </span>
       </div>
-      <div className="meteo-briefing-compare-scroll">
+      <div ref={scrollRef} className="meteo-briefing-compare-scroll">
         <CompareBoardSvg
           scene={boardScene}
           units={units}
           selectedModel={selectedModel}
           modelLabels={resolvedModelLabels}
           selectableModels={props.selectableModels}
+          widthPx={widthPx}
           idPrefix={idPrefix}
           includeStylesheet={props.includeStylesheet}
           onSelectModel={handleSelectModel}

@@ -34,7 +34,7 @@ const overlays = onlyOverlays(
 const meteogramIdPrefix = "briefing-sounding-gram";
 const { scene: meteogramScene, svg: meteogramSvg } = renderSyntheticMeteogram(
   scenario,
-  { overlays, columnWidthPx: 56, plotHeightPx: 330 },
+  { overlays, widthPx: 1060, plotHeightPx: 340 },
   meteogramIdPrefix,
 );
 
@@ -47,7 +47,8 @@ const soundingScene =
     launch: scenario.launch,
     floorM: meteogramScene.scales.floorM,
     topM: meteogramScene.scales.topM,
-    heightPx: 410,
+    widthPx: 580,
+    heightPx: 440,
     overlays: {
       dryAdiabats: true,
       moistAdiabats: true,
@@ -60,7 +61,7 @@ const hodographScene =
   buildHodographScene(scenario.profile, {
     validAt,
     launch: scenario.launch,
-    sizePx: 340,
+    sizePx: 440,
   }) ?? fail("the convective-cycle profile no longer builds a hodograph at its selected hour");
 const hodographSvg = renderHodographSvg(hodographScene, { idPrefix: "briefing-hodograph" });
 const keySvg = renderSoundingKeySvg(buildSoundingKeySpec(soundingScene), {
@@ -188,13 +189,9 @@ const caption =
   .bf-sounding-profile :global(svg),
   .bf-sounding-hodo :global(svg) {
     display: block;
-    inline-size: min(100%, 34rem);
-    block-size: auto;
+    max-width: 100%;
+    height: auto;
     margin-inline: auto;
-  }
-
-  .bf-sounding-hodo :global(svg) {
-    inline-size: min(100%, 24rem);
   }
 
   .bf-sounding-key :global(svg) {

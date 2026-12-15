@@ -130,6 +130,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  min-width: 0;
   padding: 0.65rem 0.85rem;
   background: var(--meteo-surface, light-dark(#ffffff, #10161d));
   border: 1px solid var(--meteo-border, light-dark(#dbe2e9, #2b3844));
@@ -344,17 +345,41 @@
 .meteo-briefing-stage {
   position: relative;
   width: 100%;
+  max-width: 100%;
   border-radius: 8px;
   cursor: crosshair;
   touch-action: pan-y;
 }
 
-/* Intrinsic 1:1 sizing on desktop via SVG width/height attributes; scales down smoothly on narrow viewports. */
+/* Intrinsic 1:1 sizing via SVG width/height attributes; soundings, hodographs,
+   and keys scale smoothly to narrow viewports while Meteograms scroll horizontally
+   at 1:1 whenever minColumnWidthPx exceeds the stage width. */
 .meteo-briefing-stage svg,
 .meteo-briefing-key svg {
   display: block;
   max-width: 100%;
   height: auto;
+}
+
+.meteo-briefing-meteogram .meteo-briefing-stage {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+.meteo-briefing-meteogram .meteo-briefing-stage svg {
+  max-width: none;
+}
+
+.meteo-briefing-hodograph .meteo-briefing-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
+.meteo-briefing-hodograph .meteo-briefing-stage svg {
+  margin-inline: auto;
 }
 
 /* ---------- companion Sounding + Hodograph grid ---------- */
@@ -363,7 +388,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
-  align-items: start;
+  align-items: stretch;
+}
+
+.meteo-briefing-companions > * {
+  min-width: 0;
 }
 
 @media (min-width: 780px) {
@@ -377,13 +406,13 @@
 .meteo-briefing-compare-scroll {
   width: 100%;
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
   -webkit-overflow-scrolling: touch;
 }
 
 .meteo-briefing-compare-scroll svg {
   display: block;
-  min-width: 760px;
-  max-width: 100%;
+  max-width: none;
   height: auto;
 }
 

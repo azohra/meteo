@@ -323,8 +323,8 @@ export interface KeyLayout {
 
 const KEY_PAD = 12;
 const KEY_LABEL_CHAR_PX = 5.8;
-const KEY_TITLE_CHAR_PX = 6.3;
-const KEY_GROUP_CHAR_PX = 4.9;
+const KEY_TITLE_CHAR_PX = 6.8;
+const KEY_GROUP_CHAR_PX = 5.5;
 const KEY_SWATCH_W = 26;
 const KEY_CHIP_W = 24;
 const KEY_CHIP_H = 9;

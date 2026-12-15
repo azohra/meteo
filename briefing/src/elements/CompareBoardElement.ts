@@ -3,15 +3,22 @@ import { compareAnalyses } from "../compare.js";
 import type { SiteContext, SiteForecast } from "../contract.js";
 import { localDateKey } from "../derive/day-window.js";
 import {
+  COMPARE_BOARD_LAYOUT,
   buildCompareBoardScene,
   type CompareBoardRow,
   type CompareBoardScene,
 } from "../compare-board/index.js";
 import { BRIEFING_STRINGS, briefingEmptyMessage, briefingEmptyRole } from "../strings.js";
 import type { DisplayUnits } from "../units.js";
-import { MeteoBriefingElement, parseUnitsFromAttributes, resolveBooleanAttr } from "./lib/base.js";
+import {
+  MeteoBriefingElement,
+  parseNumericAttr,
+  parseUnitsFromAttributes,
+  resolveBooleanAttr,
+} from "./lib/base.js";
 import { formatElementDayLabel, h } from "./lib/dom.js";
 import { buildCompareBoardSvgDom } from "./lib/svg-dom.js";
+import { BriefingWidthObserver } from "./lib/width-observer.js";
 
 let boardIdCounter = 0;
 
@@ -45,6 +52,7 @@ interface RenderCache {
     | ((model: string, row: CompareBoardRow) => boolean)
     | undefined;
   unitsKey: string;
+  widthPx: number;
   includeStylesheet: boolean;
   emptyMsg: string;
   emptyRole: string;
@@ -56,6 +64,7 @@ export class CompareBoardElement extends MeteoBriefingElement {
     "day",
     "time-zone",
     "model",
+    "width-px",
     "units",
     "speed-unit",
     "altitude-unit",
@@ -74,7 +83,13 @@ export class CompareBoardElement extends MeteoBriefingElement {
     | undefined;
   #sceneCache: SceneCache | null = null;
   #renderCache: RenderCache | null = null;
+  #card: HTMLElement | null = null;
+  #subtitle: HTMLElement | null = null;
+  #scroll: HTMLElement | null = null;
   readonly #idPrefix = `meteo-board-el-${++boardIdCounter}`;
+  readonly #widthObserver = new BriefingWidthObserver(COMPARE_BOARD_LAYOUT.width, () =>
+    this.requestRender(),
+  );
 
   constructor() {
     super();
@@ -153,6 +168,10 @@ export class CompareBoardElement extends MeteoBriefingElement {
   }
 
   protected override disconnected(): void {
+    this.#widthObserver.disconnect();
+    this.#card = null;
+    this.#subtitle = null;
+    this.#scroll = null;
     this.#renderCache = null;
   }
 
@@ -240,6 +259,61 @@ export class CompareBoardElement extends MeteoBriefingElement {
     const emptyMsg = briefingEmptyMessage(ambient, BRIEFING_STRINGS.emptyCompare);
     const emptyRole = briefingEmptyRole(ambient);
 
+    if (!scene) {
+      this.#widthObserver.disconnect();
+      this.#card = null;
+      this.#subtitle = null;
+      this.#scroll = null;
+      const prevRender = this.#renderCache;
+      if (
+        prevRender &&
+        prevRender.scene === null &&
+        prevRender.emptyMsg === emptyMsg &&
+        prevRender.emptyRole === emptyRole
+      ) {
+        return;
+      }
+      this.#renderCache = {
+        scene: null,
+        selectedModel,
+        modelLabelsKey,
+        selectableModels: this.#selectableModels,
+        unitsKey,
+        widthPx: COMPARE_BOARD_LAYOUT.width,
+        includeStylesheet,
+        emptyMsg,
+        emptyRole,
+      };
+      this.replaceChildren(h("div", { class: "meteo-briefing-empty", role: emptyRole }, emptyMsg));
+      return;
+    }
+
+    if (this.#card == null || this.#card.parentElement !== this) {
+      this.#subtitle = h("span", { class: "meteo-briefing-subtitle" });
+      this.#scroll = h("div", { class: "meteo-briefing-compare-scroll" });
+      this.#card = h(
+        "div",
+        { class: "meteo-briefing-compare-board meteo-briefing-card" },
+        h(
+          "div",
+          { class: "meteo-briefing-header" },
+          h("span", { class: "meteo-briefing-microlabel" }, BRIEFING_STRINGS.compareTitle),
+          this.#subtitle,
+        ),
+        this.#scroll,
+      );
+      this.replaceChildren(this.#card);
+    }
+
+    const fixedWidth = parseNumericAttr(this, "width-px");
+    let widthPx: number;
+    if (fixedWidth !== undefined && fixedWidth > 0) {
+      this.#widthObserver.disconnect();
+      widthPx = fixedWidth;
+    } else {
+      widthPx = this.#widthObserver.observe(this.#scroll!);
+    }
+
     const prevRender = this.#renderCache;
     if (
       prevRender &&
@@ -248,6 +322,7 @@ export class CompareBoardElement extends MeteoBriefingElement {
       prevRender.modelLabelsKey === modelLabelsKey &&
       prevRender.selectableModels === this.#selectableModels &&
       prevRender.unitsKey === unitsKey &&
+      prevRender.widthPx === widthPx &&
       prevRender.includeStylesheet === includeStylesheet &&
       prevRender.emptyMsg === emptyMsg &&
       prevRender.emptyRole === emptyRole
@@ -260,15 +335,11 @@ export class CompareBoardElement extends MeteoBriefingElement {
       modelLabelsKey,
       selectableModels: this.#selectableModels,
       unitsKey,
+      widthPx,
       includeStylesheet,
       emptyMsg,
       emptyRole,
     };
-
-    if (!scene) {
-      this.replaceChildren(h("div", { class: "meteo-briefing-empty", role: emptyRole }, emptyMsg));
-      return;
-    }
 
     const canSelectRow = (row: CompareBoardRow): boolean => {
       if (this.#selectableModels === undefined) return true;
@@ -286,6 +357,7 @@ export class CompareBoardElement extends MeteoBriefingElement {
       selectedModel,
       modelLabels: mergedModelLabels,
       selectableModels: this.#selectableModels,
+      widthPx,
       includeStylesheet,
       onSelectModel: (model: string, row: CompareBoardRow) => {
         if (!canSelectRow(row)) return;
@@ -299,22 +371,7 @@ export class CompareBoardElement extends MeteoBriefingElement {
       },
     });
 
-    this.replaceChildren(
-      h(
-        "div",
-        { class: "meteo-briefing-compare-board meteo-briefing-card" },
-        h(
-          "div",
-          { class: "meteo-briefing-header" },
-          h("span", { class: "meteo-briefing-microlabel" }, BRIEFING_STRINGS.compareTitle),
-          h(
-            "span",
-            { class: "meteo-briefing-subtitle" },
-            `${formatElementDayLabel(scene.dateKey)} · ${scene.rows.length} ${scene.rows.length === 1 ? "model" : "models"}${hasSelectableRow ? ` · ${BRIEFING_STRINGS.compareHint}` : ""}`,
-          ),
-        ),
-        h("div", { class: "meteo-briefing-compare-scroll" }, svg),
-      ),
-    );
+    this.#subtitle!.textContent = `${formatElementDayLabel(scene.dateKey)} · ${scene.rows.length} ${scene.rows.length === 1 ? "model" : "models"}${hasSelectableRow ? ` · ${BRIEFING_STRINGS.compareHint}` : ""}`;
+    this.#scroll!.replaceChildren(svg);
   }
 }

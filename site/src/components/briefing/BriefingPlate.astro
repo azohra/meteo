@@ -34,7 +34,11 @@ for (const [overlay, enabled] of Object.entries(overlays)) {
   }
 }
 const idPrefix = "briefing-meteogram";
-const { scene } = renderSyntheticMeteogram(scenario, { overlays }, idPrefix);
+const { scene } = renderSyntheticMeteogram(
+  scenario,
+  { overlays, widthPx: 840, plotHeightPx: 330 },
+  idPrefix,
+);
 ---
 
 <section class="bf-plate" aria-labelledby="briefing-plate-title">
@@ -71,8 +75,8 @@ const { scene } = renderSyntheticMeteogram(scenario, { overlays }, idPrefix);
           {scenario}
           {idPrefix}
           {overlays}
-          columnWidthPx={64}
-          plotHeightPx={300}
+          widthPx={840}
+          plotHeightPx={330}
           scrollLabel="Scrollable Meteogram rendered from the cloud-base-limits-lift profile"
         />
         <MeteogramKey

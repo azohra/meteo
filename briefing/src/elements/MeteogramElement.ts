@@ -47,6 +47,7 @@ import {
   type ResolvedDisplayUnits,
   type SpeedUnit,
 } from "../units.js";
+import { responsiveMeteogramPlotHeight } from "../responsive.js";
 import {
   MeteoBriefingElement,
   parseNumericAttr,
@@ -369,8 +370,11 @@ export class MeteogramElement extends MeteoBriefingElement {
       widthPx = this.#widthObserver.observe(this.#stage!);
     }
 
-    const plotHeightPx = parseNumericAttr(this, "plot-height-px");
+    const explicitPlotHeightPx = parseNumericAttr(this, "plot-height-px");
     const svgHeightPx = parseNumericAttr(this, "svg-height-px");
+    const plotHeightPx =
+      explicitPlotHeightPx ??
+      (svgHeightPx === undefined ? responsiveMeteogramPlotHeight(widthPx) : undefined);
 
     const timeZone =
       this.getAttribute("time-zone") ?? ambient?.timeZone ?? profile.site.timeZone ?? "UTC";
@@ -457,7 +461,6 @@ export class MeteogramElement extends MeteoBriefingElement {
       const scene = layoutMeteogramScene(this.#dataModel, {
         widthPx,
         minColumnWidthPx: 28,
-        maxColumnWidthPx: 68,
         plotHeightPx,
         svgHeightPx,
         markerStride: this.#markerStride,

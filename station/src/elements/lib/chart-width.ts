@@ -24,6 +24,9 @@ export class ChartWidthObserver {
       return this.#width;
     }
     if (this.#target === element && this.#observer != null) {
+      if (this.#width == null && element.clientWidth > 0) {
+        this.#width = measuredChartWidth(element.clientWidth);
+      }
       return this.#width;
     }
     this.#observer?.disconnect();

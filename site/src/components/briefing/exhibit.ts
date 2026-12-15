@@ -335,7 +335,7 @@ export function timingBoard(): TimingBoard {
     earlier,
     later,
     scene,
-    svg: renderCompareBoardSvg(scene, { idPrefix: "briefing-board-svg" }),
+    svg: renderCompareBoardSvg(scene, { idPrefix: "briefing-board-svg", widthPx: 1054 }),
   };
 }
 

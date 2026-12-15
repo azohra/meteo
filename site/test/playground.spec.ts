@@ -40,6 +40,21 @@ test.describe("/playground/ interactive workbench", () => {
     expect(gramBox, "Meteogram bounding box").not.toBeNull();
     expect(gramBox!.y).toBeLessThan(370);
 
+    // Responsive 1:1 filling: Meteogram and Hodograph fill their stage containers cleanly.
+    const gramStageBox = await page
+      .locator("#pg-forecast-deck meteo-meteogram .meteo-briefing-stage")
+      .boundingBox();
+    expect(gramStageBox).not.toBeNull();
+    expect(gramBox!.width / gramStageBox!.width).toBeGreaterThanOrEqual(0.98);
+
+    const hodoSvgBox = await page.locator("#pg-forecast-deck meteo-hodograph svg").boundingBox();
+    const hodoStageBox = await page
+      .locator("#pg-forecast-deck meteo-hodograph .meteo-briefing-stage")
+      .boundingBox();
+    expect(hodoSvgBox).not.toBeNull();
+    expect(hodoStageBox).not.toBeNull();
+    expect(hodoSvgBox!.width / hodoStageBox!.width).toBeGreaterThanOrEqual(0.98);
+
     // Unified picker carries dynamic ensemble member count (9 members, not hardcoded 20).
     await expect(page.locator('#pg-scenario option[value="ensemble-wide"]')).toHaveText(
       "Wide ensemble spread (9 members)",
@@ -65,6 +80,11 @@ test.describe("/playground/ interactive workbench", () => {
     await expect(stationCard.locator(".meteo-wind-dial")).toBeVisible();
     await expect(page.locator("#pg-sample-strip svg")).toBeVisible();
     await expect(page.locator("#pg-station-rose svg")).toBeVisible();
+    const stripSvgBox = await page.locator("#pg-sample-strip svg").boundingBox();
+    const stripWrapBox = await page.locator("#pg-sample-strip .meteo-sample-strip").boundingBox();
+    expect(stripSvgBox).not.toBeNull();
+    expect(stripWrapBox).not.toBeNull();
+    expect(stripSvgBox!.width / stripWrapBox!.width).toBeGreaterThanOrEqual(0.98);
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -109,7 +129,15 @@ test.describe("/playground/ interactive workbench", () => {
 
     // Multi-model scenario reveals the compare board and syncs findings on model pill switch
     await page.locator("#pg-scenario").selectOption("multi-model-timing");
-    await expect(page.locator("#pg-forecast-deck meteo-compare-board svg")).toBeVisible();
+    const boardSvg = page.locator("#pg-forecast-deck meteo-compare-board svg");
+    await expect(boardSvg).toBeVisible();
+    const boardBox = await boardSvg.boundingBox();
+    const boardScrollBox = await page
+      .locator("#pg-forecast-deck meteo-compare-board .meteo-briefing-compare-scroll")
+      .boundingBox();
+    expect(boardBox).not.toBeNull();
+    expect(boardScrollBox).not.toBeNull();
+    expect(boardBox!.width / boardScrollBox!.width).toBeGreaterThanOrEqual(0.98);
     const findingsBeforeModel = await page.locator("#pg-launch-findings").textContent();
     await page
       .locator("#pg-forecast-deck")

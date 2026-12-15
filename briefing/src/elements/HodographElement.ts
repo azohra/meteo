@@ -22,6 +22,7 @@ import {
   type DisplayUnits,
   type ResolvedDisplayUnits,
 } from "../units.js";
+import { responsiveHodographDimensions } from "../responsive.js";
 import {
   MeteoBriefingElement,
   parseNumericAttr,
@@ -179,13 +180,17 @@ export class HodographElement extends MeteoBriefingElement {
     this.#stage!.setAttribute("aria-label", hodographStageAriaLabel(profile.site.name));
 
     const fixedSize = parseNumericAttr(this, "size-px");
-    let sizePx: number;
+    let widthPx: number;
+    let heightPx: number;
     if (fixedSize !== undefined && fixedSize > 0) {
       this.#widthObserver.disconnect();
-      sizePx = fixedSize;
+      widthPx = fixedSize;
+      heightPx = fixedSize;
     } else {
       const measured = this.#widthObserver.observe(this.#stage!);
-      sizePx = Math.min(340, Math.max(240, measured));
+      const dims = responsiveHodographDimensions(measured);
+      widthPx = dims.widthPx;
+      heightPx = dims.heightPx;
     }
 
     const floorM = parseNumericAttr(this, "floor-m");
@@ -208,7 +213,8 @@ export class HodographElement extends MeteoBriefingElement {
       profile.run.referenceTime,
       profile.site.id,
       validAt,
-      sizePx,
+      widthPx,
+      heightPx,
       floorM ?? null,
       topM ?? null,
       launch?.elevationM ?? null,
@@ -222,7 +228,8 @@ export class HodographElement extends MeteoBriefingElement {
       const scene = buildHodographScene(profile, {
         validAt,
         launch,
-        sizePx,
+        widthPx,
+        heightPx,
         floorM,
         topM,
         units,

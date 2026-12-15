@@ -31,6 +31,7 @@ import {
   resolveDisplayUnits,
   type DisplayUnits,
 } from "../../units.js";
+import { responsiveHodographDimensions } from "../../responsive.js";
 import { useBriefingDataContext, useBriefingSelectionContext } from "../BriefingContext.js";
 import { formatLocalTime } from "../lib/format.js";
 import { HodographSvg } from "../lib/svg-views.js";
@@ -87,9 +88,12 @@ export function Hodograph(props: HodographProps) {
   const measuredW = useMeasuredWidth(wrapRef, {
     fallbackWidth: 320,
     fixedWidth: props.sizePx,
-    enabled: profile !== null,
+    enabled: Boolean(profile && validAt),
   });
-  const sizePx = props.sizePx ?? Math.min(340, Math.max(240, measuredW));
+  const dims =
+    props.sizePx !== undefined
+      ? { widthPx: props.sizePx, heightPx: props.sizePx }
+      : responsiveHodographDimensions(measuredW);
   const showReadout = props.showReadout !== false;
   const showCaption = !showReadout;
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -100,13 +104,24 @@ export function Hodograph(props: HodographProps) {
     return buildHodographScene(profile, {
       validAt,
       launch,
-      sizePx,
+      widthPx: dims.widthPx,
+      heightPx: dims.heightPx,
       floorM: props.floorM,
       topM: props.topM,
       units,
       showCaption,
     });
-  }, [profile, validAt, launch, sizePx, props.floorM, props.topM, units, showCaption]);
+  }, [
+    profile,
+    validAt,
+    launch,
+    dims.widthPx,
+    dims.heightPx,
+    props.floorM,
+    props.topM,
+    units,
+    showCaption,
+  ]);
 
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [pinIdx, setPinIdx] = useState<number | null>(null);

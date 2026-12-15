@@ -1030,4 +1030,67 @@ describe("React briefing components", () => {
       );
     });
   });
+
+  it("fills wide containers edge-to-edge without artificial caps across Meteogram, Sounding, Hodograph, and CompareBoard", () => {
+    const profile = deterministicSceneProfile();
+    const fiveHourProfile = { ...profile, hours: profile.hours.slice(0, 5) };
+    const forecasts = twoModelForecasts();
+
+    // 5-hour Meteogram (like 3-hourly GFS) fills 1310px instead of stopping at 5*68+120=460px,
+    // and adapts its default plot height upward for wide cards.
+    const { container: gramNarrow } = render(
+      <Meteogram profile={fiveHourProfile} timeZone="America/Vancouver" widthPx={640} />,
+    );
+    const narrowSvg = gramNarrow.querySelector("svg.meteo-gram") as SVGSVGElement;
+    expect(Number(narrowSvg.getAttribute("width"))).toBe(640);
+    const narrowHeight = Number(narrowSvg.getAttribute("height"));
+
+    const { container: gramWide } = render(
+      <Meteogram profile={fiveHourProfile} timeZone="America/Vancouver" widthPx={1310} />,
+    );
+    const wideSvg = gramWide.querySelector("svg.meteo-gram") as SVGSVGElement;
+    expect(Number(wideSvg.getAttribute("width"))).toBe(1310);
+    expect(Number(wideSvg.getAttribute("height"))).toBeGreaterThan(narrowHeight);
+
+    // Sounding opens vertically to 480px on wide cards while staying compact at 420px.
+    const { container: soundingWide } = render(
+      <Sounding profile={profile} timeZone="America/Vancouver" widthPx={704} />,
+    );
+    const wideSoundingSvg = soundingWide.querySelector("svg.meteo-sounding") as SVGSVGElement;
+    expect(Number(wideSoundingSvg.getAttribute("width"))).toBe(704);
+    expect(Number(wideSoundingSvg.getAttribute("height"))).toBe(480);
+
+    // Hodograph fills measured stage width and aligns its height cap (480px) with Sounding.
+    const originalRO = globalThis.ResizeObserver;
+    class ImmediateRO {
+      constructor(private readonly cb: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.cb(
+          [{ target, contentRect: { width: 557.8 } as DOMRectReadOnly } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = ImmediateRO as unknown as typeof ResizeObserver;
+    try {
+      const { container: hodoWide } = render(
+        <Hodograph profile={profile} timeZone="America/Vancouver" />,
+      );
+      const hodoSvg = hodoWide.querySelector("svg.meteo-hodo") as SVGSVGElement;
+      // Floors subpixel width (557.8 -> 557) and caps polar-dial height at 480.
+      expect(Number(hodoSvg.getAttribute("width"))).toBe(557);
+      expect(Number(hodoSvg.getAttribute("height"))).toBe(480);
+    } finally {
+      globalThis.ResizeObserver = originalRO;
+    }
+
+    // CompareBoard expands to fill wide containers cleanly.
+    const { container: boardWide } = render(
+      <CompareBoard forecasts={forecasts} timeZone="America/Vancouver" widthPx={1310} />,
+    );
+    const boardSvg = boardWide.querySelector("svg.meteo-board") as SVGSVGElement;
+    expect(Number(boardSvg.getAttribute("width"))).toBe(1310);
+  });
 });

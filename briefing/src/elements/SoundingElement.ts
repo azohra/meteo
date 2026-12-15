@@ -27,6 +27,7 @@ import {
   type DisplayUnits,
   type ResolvedDisplayUnits,
 } from "../units.js";
+import { responsiveSoundingHeight } from "../responsive.js";
 import {
   MeteoBriefingElement,
   parseNumericAttr,
@@ -205,9 +206,7 @@ export class SoundingElement extends MeteoBriefingElement {
 
     const fixedH = parseNumericAttr(this, "height-px");
     const heightPx =
-      fixedH !== undefined && fixedH > 0
-        ? fixedH
-        : Math.round(Math.min(400, Math.max(300, widthPx * 0.78)));
+      fixedH !== undefined && fixedH > 0 ? fixedH : responsiveSoundingHeight(widthPx);
 
     const floorM = parseNumericAttr(this, "floor-m");
     const topM = parseNumericAttr(this, "top-m");

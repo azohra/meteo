@@ -160,6 +160,7 @@ export function buildCompareBoardSvgDom(
     selectedModel?: string | null;
     modelLabels?: Readonly<Record<string, string>>;
     selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
+    widthPx?: number;
     onSelectModel?: (model: string, row: CompareBoardRow) => void;
     includeStylesheet?: boolean;
   },
@@ -171,6 +172,7 @@ export function buildCompareBoardSvgDom(
       selectedModel: options.selectedModel,
       modelLabels: options.modelLabels,
       selectableModels: options.selectableModels,
+      widthPx: options.widthPx,
       onSelectModel: options.onSelectModel,
       stylesheet: options.includeStylesheet === false ? null : undefined,
     }),

@@ -17,7 +17,7 @@ import {
   type SvgChild,
   type SvgNode,
 } from "../svg/node.js";
-import { COMPARE_BOARD_LAYOUT } from "./hit-test.js";
+import { COMPARE_BOARD_LAYOUT, compareBoardLayout } from "./hit-test.js";
 import type { CompareBoardRow, CompareBoardScene, CompareBoardVote } from "./types.js";
 import { DEFAULT_BOARD_STYLESHEET } from "./theme.js";
 
@@ -36,6 +36,8 @@ export interface RenderCompareBoardSvgOptions {
   selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
   /** Optional row selection handler; enables interactive `role="button"` rows and switches root `<svg>` from `role="img"` to `role="group"`. */
   onSelectModel?: (model: string, row: CompareBoardRow) => void;
+  /** Optional target SVG width in px; defaults to `COMPARE_BOARD_LAYOUT.width` (1012px). Clamped at `COMPARE_BOARD_MIN_WIDTH`. */
+  widthPx?: number;
 }
 
 /** Short numeric attribute value (two decimals, no trailing zeros). */
@@ -72,8 +74,6 @@ const BAR_TOP = COMPARE_BOARD_LAYOUT.barTop;
 const BAR_H = COMPARE_BOARD_LAYOUT.barHeight;
 const LIMIT_TOPS = COMPARE_BOARD_LAYOUT.limitTops;
 const LIMIT_H = COMPARE_BOARD_LAYOUT.limitHeight;
-const COLS = { pad: COMPARE_BOARD_LAYOUT.pad, ...COMPARE_BOARD_LAYOUT.cols };
-const WIDTH = COMPARE_BOARD_LAYOUT.width;
 const HEAD_H = COMPARE_BOARD_LAYOUT.headHeight;
 const ROW_H = COMPARE_BOARD_LAYOUT.rowHeight;
 
@@ -216,7 +216,7 @@ interface Cell {
 
 const BLANK: Cell = { lines: ["—"], class: "meteo-board-cell-blank", title: "Not available" };
 
-function launchCell(row: CompareBoardRow, speedUnit: SpeedUnit): Cell {
+function launchCell(row: CompareBoardRow, speedUnit: SpeedUnit, colWidthPx: number): Cell {
   if (!row.launch) return BLANK;
   const sUnit = speedUnitLabel(speedUnit);
   const sample = (endpoint: { directionDeg: number | null; speedMps: number }) =>
@@ -235,7 +235,7 @@ function launchCell(row: CompareBoardRow, speedUnit: SpeedUnit): Cell {
   const line0 = `${sample(row.launch.start)} → ${sample(row.launch.end)} ${sUnit}`;
   return {
     lines: [
-      fitColumnText(line0, COLS.launch.w + 4, 5.6),
+      fitColumnText(line0, colWidthPx + 4, 5.6),
       row.launch.netVeerDeg === null ? "" : `veer ${Math.round(row.launch.netVeerDeg)}°`,
     ].filter(Boolean),
     class: row.overCeiling.surfaceWind ? "meteo-board-cell-over" : "meteo-board-cell",
@@ -381,8 +381,11 @@ export function buildCompareBoardSvgNode(
   const altUnit: AltitudeUnit = options.units?.altitude ?? scene.units?.altitude ?? "m";
   const sUnit = speedUnitLabel(speedUnit);
   const aUnit = altitudeUnitLabel(altUnit);
-  const height = HEAD_H + scene.rows.length * ROW_H + COLS.pad;
-  const laneX = (fraction: number) => COLS.lane.x + fraction * COLS.lane.w;
+  const layout = compareBoardLayout(options.widthPx);
+  const cols = layout.cols;
+  const width = layout.width;
+  const height = HEAD_H + scene.rows.length * ROW_H + layout.pad;
+  const laneX = (fraction: number) => cols.lane.x + fraction * cols.lane.w;
   const titleId = `${idPrefix}-title`;
   const modelClipId = `${idPrefix}-col-model-clip`;
   const launchClipId = `${idPrefix}-col-launch-clip`;
@@ -416,19 +419,19 @@ export function buildCompareBoardSvgNode(
         "clip-model",
         "clipPath",
         { id: modelClipId },
-        svgEl("rect", { x: COLS.model.x - 1, y: 0, width: COLS.model.w + 4, height }),
+        svgEl("rect", { x: cols.model.x - 1, y: 0, width: cols.model.w + 4, height }),
       ),
       svgKeyed(
         "clip-launch",
         "clipPath",
         { id: launchClipId },
-        svgEl("rect", { x: COLS.launch.x - 1, y: 0, width: COLS.launch.w + 6, height }),
+        svgEl("rect", { x: cols.launch.x - 1, y: 0, width: cols.launch.w + 6, height }),
       ),
     ),
     svgKeyed("frame", "rect", {
       x: 0.5,
       y: 0.5,
-      width: WIDTH - 1,
+      width: width - 1,
       height: height - 1,
       class: "meteo-board-frame",
     }),
@@ -436,16 +439,16 @@ export function buildCompareBoardSvgNode(
 
   const headY = 19;
   body.push(
-    svgText({ x: COLS.model.x, y: headY, class: "meteo-board-head" }, "MODEL", "h-model"),
+    svgText({ x: cols.model.x, y: headY, class: "meteo-board-head" }, "MODEL", "h-model"),
     svgText(
-      { x: COLS.launch.x, y: headY, class: "meteo-board-head" },
+      { x: cols.launch.x, y: headY, class: "meteo-board-head" },
       `LAUNCH ${sUnit}`,
       "h-launch",
     ),
-    svgText({ x: COLS.gust.x, y: headY, class: "meteo-board-head" }, `GUST ${sUnit}`, "h-gust"),
-    svgText({ x: COLS.aloft.x, y: headY, class: "meteo-board-head" }, `ALOFT ${sUnit}`, "h-aloft"),
-    svgText({ x: COLS.top.x, y: headY, class: "meteo-board-head" }, `TOP ${aUnit}`, "h-top"),
-    svgText({ x: COLS.storms.x, y: headY, class: "meteo-board-head" }, "STORMS", "h-storms"),
+    svgText({ x: cols.gust.x, y: headY, class: "meteo-board-head" }, `GUST ${sUnit}`, "h-gust"),
+    svgText({ x: cols.aloft.x, y: headY, class: "meteo-board-head" }, `ALOFT ${sUnit}`, "h-aloft"),
+    svgText({ x: cols.top.x, y: headY, class: "meteo-board-head" }, `TOP ${aUnit}`, "h-top"),
+    svgText({ x: cols.storms.x, y: headY, class: "meteo-board-head" }, "STORMS", "h-storms"),
   );
   for (const tick of scene.axis.ticks) {
     body.push(
@@ -479,7 +482,7 @@ export function buildCompareBoardSvgNode(
         svgKeyed("bg", "rect", {
           x: 1,
           y: rowY,
-          width: WIDTH - 2,
+          width: width - 2,
           height: ROW_H,
           ...(isSelected ? { class: "meteo-board-row-selected" } : { fill: "transparent" }),
         }),
@@ -488,8 +491,8 @@ export function buildCompareBoardSvgNode(
 
     const modelTexts: SvgNode[] = [
       svgText(
-        { x: COLS.model.x, y: rowY + 20, class: "meteo-board-model" },
-        fitColumnText(modelLabel, COLS.model.w, 6.2),
+        { x: cols.model.x, y: rowY + 20, class: "meteo-board-model" },
+        fitColumnText(modelLabel, cols.model.w, 6.2),
         "m-name",
       ),
     ];
@@ -498,14 +501,14 @@ export function buildCompareBoardSvgNode(
     const note = voteWords(row.vote, altUnit);
     if (note) {
       noteLines.push({
-        content: fitColumnText(note, COLS.model.w, 4.9),
+        content: fitColumnText(note, cols.model.w, 4.9),
         class: "meteo-board-note",
       });
     }
     noteLines.forEach((line, lineIndex) => {
       modelTexts.push(
         svgText(
-          { x: COLS.model.x, y: rowY + 32 + lineIndex * 11, class: line.class },
+          { x: cols.model.x, y: rowY + 32 + lineIndex * 11, class: line.class },
           line.content,
           `m-n-${lineIndex}`,
         ),
@@ -515,9 +518,9 @@ export function buildCompareBoardSvgNode(
 
     parts.push(
       svgKeyed("lane", "rect", {
-        x: COLS.lane.x,
+        x: cols.lane.x,
         y: rowY + LANE_TOP,
-        width: COLS.lane.w,
+        width: cols.lane.w,
         height: LANE_H,
         class: "meteo-board-lane",
       }),
@@ -536,11 +539,17 @@ export function buildCompareBoardSvgNode(
     parts.push(...laneMarkNodes(row, rowY, laneX));
 
     parts.push(
-      cellNode(launchCell(row, speedUnit), COLS.launch.x, rowY, "c-launch", launchClipId),
-      cellNode(gustCell(row, speedUnit), COLS.gust.x, rowY, "c-gust"),
-      cellNode(aloftCell(row, speedUnit, altUnit), COLS.aloft.x, rowY, "c-aloft"),
-      cellNode(topCell(row, altUnit), COLS.top.x, rowY, "c-top"),
-      cellNode(stormsCell(row), COLS.storms.x, rowY, "c-storms"),
+      cellNode(
+        launchCell(row, speedUnit, cols.launch.w),
+        cols.launch.x,
+        rowY,
+        "c-launch",
+        launchClipId,
+      ),
+      cellNode(gustCell(row, speedUnit), cols.gust.x, rowY, "c-gust"),
+      cellNode(aloftCell(row, speedUnit, altUnit), cols.aloft.x, rowY, "c-aloft"),
+      cellNode(topCell(row, altUnit), cols.top.x, rowY, "c-top"),
+      cellNode(stormsCell(row), cols.storms.x, rowY, "c-storms"),
     );
 
     const rowAttrs: Record<string, SvgAttrValue> = {
@@ -572,8 +581,8 @@ export function buildCompareBoardSvgNode(
     "svg",
     {
       xmlns: "http://www.w3.org/2000/svg",
-      viewBox: `0 0 ${WIDTH} ${height}`,
-      width: WIDTH,
+      viewBox: `0 0 ${width} ${height}`,
+      width,
       height,
       role: anySelectable ? "group" : "img",
       "aria-labelledby": titleId,
