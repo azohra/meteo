@@ -427,11 +427,6 @@
   min-width: 0;
 }
 
-.pg-measure .meteo-briefing-stage {
-  overflow-x: auto;
-  max-width: 100%;
-}
-
 .pg-panel {
   padding: 0.9rem 1rem;
   background: var(--surface);

@@ -90,7 +90,7 @@ export function renderUsableLiftChart(
     overlays: USABLE_LIFT_OVERLAYS,
     sinkRateMps,
     smooth: false,
-    columnWidthPx: 74,
+    widthPx: 920,
     plotHeightPx: 330,
   });
   return { scene, svg: renderMeteogramSvg(scene, { idPrefix: "usable-lift-lab" }) };
@@ -135,7 +135,7 @@ export function renderEnsembleSpreadChart(
     ...launchOption(source),
     overlays: ENSEMBLE_SPREAD_OVERLAYS,
     smooth: false,
-    columnWidthPx: 74,
+    widthPx: 920,
     plotHeightPx: 350,
   });
   return { scene, svg: renderMeteogramSvg(scene, { idPrefix: `ensemble-spread-lab-${key}` }) };
@@ -160,7 +160,7 @@ export function renderParcelChart(
     hourIndices: source.profile.hours.slice(0, hourCount).map((_, index) => index),
     overlays: PARCEL_OVERLAYS,
     smooth: false,
-    columnWidthPx: 74,
+    columnWidthPx: 120,
     plotHeightPx: 330,
   });
   return { scene, svg: renderMeteogramSvg(scene, { idPrefix: `parcel-lab-${key}` }) };
@@ -305,7 +305,7 @@ export function renderSmokeLabChart(
     overlays: SMOKE_LAB_OVERLAYS,
     smokeAdjusted: true,
     smooth: false,
-    columnWidthPx: 74,
+    widthPx: 920,
     plotHeightPx: 330,
   });
   return { scene, svg: renderMeteogramSvg(scene, { idPrefix: "smoke-lab" }) };

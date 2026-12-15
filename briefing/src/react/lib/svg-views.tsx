@@ -274,6 +274,7 @@ export function CompareBoardSvg({
   selectedModel,
   modelLabels,
   selectableModels,
+  widthPx,
   idPrefix,
   includeStylesheet = true,
   onSelectModel,
@@ -283,6 +284,7 @@ export function CompareBoardSvg({
   selectedModel?: string | null;
   modelLabels?: Readonly<Record<string, string>>;
   selectableModels?: ReadonlySet<string> | ((model: string, row: CompareBoardRow) => boolean);
+  widthPx?: number;
   idPrefix: string;
   includeStylesheet?: boolean;
   onSelectModel?: (model: string, row: CompareBoardRow) => void;
@@ -294,6 +296,7 @@ export function CompareBoardSvg({
       selectedModel,
       modelLabels,
       selectableModels,
+      widthPx,
       onSelectModel,
       stylesheet: includeStylesheet ? undefined : null,
     }),

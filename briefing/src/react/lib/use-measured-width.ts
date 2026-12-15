@@ -24,17 +24,17 @@ export function useMeasuredWidth(
     const element = ref.current;
     if (!enabled || element == null) return;
     if (typeof ResizeObserver === "undefined") {
-      if (element.clientWidth > 0) setMeasured(Math.round(element.clientWidth));
+      if (element.clientWidth > 0) setMeasured(Math.floor(element.clientWidth));
       return;
     }
     if (element.clientWidth > 0) {
-      setMeasured(Math.round(element.clientWidth));
+      setMeasured(Math.floor(element.clientWidth));
     }
     const observer = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? 0;
       if (width > 0) {
-        const rounded = Math.round(width);
-        setMeasured((prev) => (prev === rounded ? prev : rounded));
+        const floored = Math.floor(width);
+        setMeasured((prev) => (prev === floored ? prev : floored));
       }
     });
     observer.observe(element);

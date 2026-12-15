@@ -6,11 +6,15 @@ export { compareBoardDayAxis, DEFAULT_TICK_HOURS, xForBoardTime } from "./axis.j
 export { DEFAULT_DAY_END_HOUR, DEFAULT_DAY_START_HOUR } from "../derive/day-window.js";
 export {
   COMPARE_BOARD_LAYOUT,
+  COMPARE_BOARD_MIN_WIDTH,
   compareBoardClientPointToScene,
   compareBoardDimensions,
   compareBoardHitTest,
+  compareBoardLayout,
   type CompareBoardColumnKey,
+  type CompareBoardColumnRect,
   type CompareBoardHit,
+  type CompareBoardLayout,
   type CompareBoardMountRect,
 } from "./hit-test.js";
 export { buildCompareBoardScene } from "./scene.js";

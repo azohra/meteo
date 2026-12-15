@@ -3,7 +3,12 @@ import { compareAnalyses } from "../src/compare.js";
 import {
   BOARD_BASE_TOKENS,
   BOARD_TOKEN_DEFAULTS,
+  COMPARE_BOARD_LAYOUT,
+  COMPARE_BOARD_MIN_WIDTH,
   buildCompareBoardScene,
+  compareBoardDimensions,
+  compareBoardHitTest,
+  compareBoardLayout,
   DEFAULT_BOARD_STYLESHEET,
   renderCompareBoardSvg,
 } from "../src/compare-board/index.js";
@@ -124,5 +129,48 @@ describe("renderCompareBoardSvg structure", () => {
     expect(interactive).toContain('role="button"');
     expect(interactive).toContain("meteo-briefing-compare-row");
     expect(interactive).toContain("…");
+  });
+
+  it("adapts compareBoardLayout, SVG width, and hit-testing cleanly to responsive container widths", () => {
+    const analyses = boardAnalyses();
+    const scene = buildCompareBoardScene(analyses, compareAnalyses(analyses), {
+      dateKey: "2026-08-09",
+      timeZone: "America/Vancouver",
+    });
+
+    // Omitting widthPx preserves the canonical 1012px reference layout.
+    expect(compareBoardLayout()).toBe(COMPARE_BOARD_LAYOUT);
+
+    // Wide containers expand timeline lane and text columns to fill 100% cleanly.
+    const wideLayout = compareBoardLayout(1310);
+    expect(wideLayout.width).toBe(1310);
+    expect(wideLayout.cols.lane.w).toBeGreaterThan(COMPARE_BOARD_LAYOUT.cols.lane.w);
+    expect(wideLayout.cols.model.w).toBeGreaterThan(COMPARE_BOARD_LAYOUT.cols.model.w);
+    const wideSvg = renderCompareBoardSvg(scene, { widthPx: 1310 });
+    expect(wideSvg).toContain('viewBox="0 0 1310 ');
+    expect(wideSvg).toContain('width="1310"');
+
+    // Mid-width containers (e.g. 956px) trim the timeline lane without triggering overflow.
+    const midLayout = compareBoardLayout(956);
+    expect(midLayout.width).toBe(956);
+    expect(midLayout.cols.lane.w).toBeLessThan(COMPARE_BOARD_LAYOUT.cols.lane.w);
+
+    // Narrow mobile widths clamp at COMPARE_BOARD_MIN_WIDTH so columns stay legible when scrolling.
+    const narrowLayout = compareBoardLayout(360);
+    expect(narrowLayout.width).toBe(COMPARE_BOARD_MIN_WIDTH);
+    expect(compareBoardDimensions(scene, { widthPx: 360 }).width).toBe(COMPARE_BOARD_MIN_WIDTH);
+
+    // Hit-testing uses the same responsive column boundaries.
+    const laneMidX = wideLayout.cols.lane.x + wideLayout.cols.lane.w / 2;
+    const hit = compareBoardHitTest(scene, laneMidX, wideLayout.headHeight + 10, { widthPx: 1310 });
+    expect(hit?.column).toBe("lane");
+    expect(hit?.laneFraction).toBeCloseTo(0.5, 4);
+    const stormsHit = compareBoardHitTest(
+      scene,
+      wideLayout.cols.storms.x + 10,
+      wideLayout.headHeight + 10,
+      { widthPx: 1310 },
+    );
+    expect(stormsHit?.column).toBe("storms");
   });
 });

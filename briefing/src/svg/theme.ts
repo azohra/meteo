@@ -36,9 +36,9 @@ const STABILITY_RULES = Object.entries(STABILITY_TOKEN_DEFAULTS)
 export const TOKEN_DEFAULTS = {
   font: PALETTE.fontSans,
   "font-mono": PALETTE.fontMono,
-  "text-strip-name": "9.5px",
-  "text-strip-unit": "8.5px",
-  "text-strip-scale": "8px",
+  "text-strip-name": "10px",
+  "text-strip-unit": "9px",
+  "text-strip-scale": "9px",
   "text-row-tag": "7px",
   "text-tick": "10.5px",
   "text-hour-tick": "11px",
@@ -46,10 +46,10 @@ export const TOKEN_DEFAULTS = {
   "text-series-label": "10.5px",
   "text-launch": "10.5px",
   "text-surface-temp": "9.5px",
-  "text-station-wind": "8px",
-  "text-key-title": "9px",
-  "text-key-boundary": "8px",
-  "text-key-group": "8px",
+  "text-station-wind": "9px",
+  "text-key-title": "10px",
+  "text-key-boundary": "9px",
+  "text-key-group": "9px",
   "key-group-ink": "#ffffff",
   "key-group-halo": "#00000066",
   surface: palettePair("surface"),
@@ -222,9 +222,9 @@ export const DEFAULT_STYLESHEET = `
 .meteo-gram-strip-observedAot-dot { fill: ${v("smoke")}; }
 .meteo-gram-strip-observedAot-degraded-dot { fill: ${v("smoke")}; opacity: 0.45; }
 .meteo-gram-strip-pending { fill: ${v("ink-mute")}; opacity: 0.07; }
-.meteo-gram-strip-source { fill: ${v("ink-mute")}; font-size: 8px; font-style: italic; }
+.meteo-gram-strip-source { fill: ${v("ink-mute")}; font-size: 9px; font-style: italic; }
 .meteo-gram-strip-divider { stroke: ${v("rule")}; stroke-dasharray: 2 3; stroke-width: 0.8; }
-.meteo-gram-strip-divider-label { fill: ${v("ink-mute")}; font-size: 8px; font-style: italic; letter-spacing: 0.04em; }
+.meteo-gram-strip-divider-label { fill: ${v("ink-mute")}; font-size: 9px; font-style: italic; letter-spacing: 0.04em; }
 .meteo-gram-strip-cape { stroke: ${v("cape")}; }
 .meteo-gram-strip-cape-area, .meteo-gram-strip-cape-band { fill: ${v("cape")}; }
 .meteo-gram-cape-calm { fill: ${v("cape-calm")}; opacity: 0.6; }

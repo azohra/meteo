@@ -37,6 +37,7 @@ import {
   temperatureUnitLabel,
   type DisplayUnits,
 } from "../../units.js";
+import { responsiveSoundingHeight } from "../../responsive.js";
 import { useBriefingDataContext, useBriefingSelectionContext } from "../BriefingContext.js";
 import { formatLocalTime } from "../lib/format.js";
 import { SoundingSvg } from "../lib/svg-views.js";
@@ -110,9 +111,9 @@ export function Sounding(props: SoundingProps) {
   const widthPx = useMeasuredWidth(wrapRef, {
     fallbackWidth: 420,
     fixedWidth: props.widthPx,
-    enabled: profile !== null,
+    enabled: Boolean(profile && validAt),
   });
-  const heightPx = props.heightPx ?? Math.round(Math.min(400, Math.max(300, widthPx * 0.78)));
+  const heightPx = props.heightPx ?? responsiveSoundingHeight(widthPx);
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const idPrefix = `meteo-sounding-${reactId}`;
 

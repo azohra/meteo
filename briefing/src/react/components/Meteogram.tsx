@@ -62,6 +62,7 @@ import {
   type ResolvedDisplayUnits,
   type SpeedUnit,
 } from "../../units.js";
+import { responsiveMeteogramPlotHeight } from "../../responsive.js";
 import { useBriefingDataContext, useBriefingSelectionContext } from "../BriefingContext.js";
 import { formatLocalTime } from "../lib/format.js";
 import { MeteogramSvg } from "../lib/svg-views.js";
@@ -287,13 +288,16 @@ export function Meteogram(props: MeteogramProps) {
     resolvedUnits,
   ]);
 
+  const effectivePlotHeightPx =
+    props.plotHeightPx ??
+    (props.svgHeightPx === undefined ? responsiveMeteogramPlotHeight(widthPx) : undefined);
+
   const baseScene = useMemo(() => {
     if (!dataModel) return null;
     return layoutMeteogramScene(dataModel, {
       widthPx,
       minColumnWidthPx: 28,
-      maxColumnWidthPx: 68,
-      plotHeightPx: props.plotHeightPx,
+      plotHeightPx: effectivePlotHeightPx,
       svgHeightPx: props.svgHeightPx,
       hourLabel: props.hourLabel,
       markerStride: props.markerStride,
@@ -302,7 +306,7 @@ export function Meteogram(props: MeteogramProps) {
   }, [
     dataModel,
     widthPx,
-    props.plotHeightPx,
+    effectivePlotHeightPx,
     props.svgHeightPx,
     props.hourLabel,
     props.markerStride,

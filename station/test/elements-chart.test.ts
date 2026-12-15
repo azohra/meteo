@@ -276,6 +276,32 @@ describe("chart element lifecycle & ResizeObserver discipline", () => {
     vi.unstubAllGlobals();
   });
 
+  it("recovers synchronously when a hidden element becomes visible before ResizeObserver ticks", () => {
+    class SilentResizeObserver {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal("ResizeObserver", SilentResizeObserver);
+    let fakeWidth = 0;
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => fakeWidth);
+
+    const element = document.createElement("meteo-wind-history-chart") as WindHistoryChartElement;
+    element.station = slidStation(0);
+    document.body.appendChild(element);
+    expect(element.querySelector("svg")).toBeNull();
+
+    /* Tab becomes visible and receives a fresh station update before ResizeObserver fires. */
+    fakeWidth = 540;
+    element.station = slidStation(1);
+    expect(element.querySelector("svg")?.getAttribute("width")).toBe("540");
+
+    clientWidthSpy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("StationCardElement reuses child instrument and chart instances across poll ticks", () => {
     mockChartBounds();
     const card = document.createElement("meteo-station-card") as StationCardElement;

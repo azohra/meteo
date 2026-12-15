@@ -623,6 +623,53 @@ describe("Custom Elements (<meteo-briefing> family)", () => {
     expect(gram.querySelector(".meteo-briefing-readout")?.textContent).toContain("Td");
     expect(gram.querySelector(".meteo-briefing-readout")?.textContent).toContain("Air");
   });
+
+  it("fills wide containers in custom elements and recovers synchronously from hidden tabs", () => {
+    const profile = deterministicSceneProfile();
+    const fiveHourProfile = { ...profile, hours: profile.hours.slice(0, 5) };
+
+    const gram = document.createElement("meteo-meteogram") as MeteogramElement;
+    gram.profile = fiveHourProfile;
+    gram.setAttribute("width-px", "1280");
+    document.body.append(gram);
+    expect(Number(gram.querySelector("svg.meteo-gram")?.getAttribute("width"))).toBe(1280);
+
+    const board = document.createElement("meteo-compare-board") as CompareBoardElement;
+    board.forecasts = twoModelForecasts();
+    board.setAttribute("time-zone", "America/Vancouver");
+    board.setAttribute("width-px", "1280");
+    document.body.append(board);
+    expect(Number(board.querySelector("svg.meteo-board")?.getAttribute("width"))).toBe(1280);
+
+    // Simulate hidden tab mount (clientWidth = 0) followed by unhiding before ResizeObserver fires.
+    class SilentResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const origRO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = SilentResizeObserver as unknown as typeof ResizeObserver;
+    let fakeWidth = 0;
+    const widthSpy = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => fakeWidth);
+    try {
+      const hodo = document.createElement("meteo-hodograph") as HodographElement;
+      hodo.profile = profile;
+      document.body.append(hodo);
+      // Starts at fallback width (320) while hidden.
+      expect(Number(hodo.querySelector("svg.meteo-hodo")?.getAttribute("width"))).toBe(320);
+
+      // Tab unhides and a re-render occurs before ResizeObserver ticks: picks up real width immediately.
+      fakeWidth = 540;
+      hodo.setAttribute("time-zone", "America/Vancouver");
+      expect(Number(hodo.querySelector("svg.meteo-hodo")?.getAttribute("width"))).toBe(540);
+      expect(Number(hodo.querySelector("svg.meteo-hodo")?.getAttribute("height"))).toBe(480);
+    } finally {
+      widthSpy.mockRestore();
+      globalThis.ResizeObserver = origRO;
+    }
+  });
 });
 
 describe("briefing boundary hygiene", () => {
