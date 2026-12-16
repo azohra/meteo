@@ -3,9 +3,10 @@ export interface PlotPoint {
   y: number;
 }
 
-/** Rounds to two decimals without reintroducing float noise in the string. */
+/** Rounds to two decimals without float noise, `-0`, or string-formatting overhead. */
 export function short(value: number): number {
-  return Number(value.toFixed(2));
+  const rounded = Math.round(value * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
 }
 
 /**

@@ -35,8 +35,14 @@ const CPD_J_PER_KG_K = STANDARD_GRAVITY_MPS2 / DRY_ADIABATIC_LAPSE_C_PER_M;
  */
 export const DEFAULT_ENTRAINMENT_PER_M = 0;
 
-/** Integration step for the ascent, metres; published levels are always landed on exactly. */
+/** Integration step for entraining ascent, metres; published levels are always landed on exactly. */
 const ASCENT_STEP_M = 10;
+
+/** RK4 step for the smooth undiluted moist pseudo-adiabat, metres (global error < 1e-9 °C). */
+const MOIST_RK4_STEP_M = 200;
+
+/** Root-finding height tolerance for the analytic dry-leg LCL, metres. */
+const LCL_TOLERANCE_M = 1e-9;
 
 export interface ParcelLevelSample {
   heightM: number; // MSL
@@ -105,30 +111,50 @@ interface PressureNode {
   temperatureC: number;
 }
 
-/** Linear interpolation of the environment column in height — internal integration support only; output samples sit exactly on published levels. */
-function environmentAt(nodes: readonly EnvNode[], heightM: number): EnvNode {
-  if (heightM <= nodes[0].heightM) return nodes[0];
-  for (let index = 1; index < nodes.length; index += 1) {
-    const upper = nodes[index];
-    if (heightM <= upper.heightM) {
-      const lower = nodes[index - 1];
-      const span = upper.heightM - lower.heightM;
-      if (span <= 0) return upper;
-      const fraction = (heightM - lower.heightM) / span;
-      return {
-        heightM,
-        temperatureC: lower.temperatureC + fraction * (upper.temperatureC - lower.temperatureC),
-        dewPointC: lower.dewPointC + fraction * (upper.dewPointC - lower.dewPointC),
-      };
-    }
-  }
-  return nodes[nodes.length - 1];
+/** Monotonic-cursor linear interpolation of the environment column in height (zero per-call allocation). */
+function createEnvironmentLookup(nodes: readonly EnvNode[]): {
+  tempAt: (heightM: number) => number;
+  dewPointAt: (heightM: number) => number;
+} {
+  let cursor = 0;
+  const lastIdx = nodes.length - 1;
+  const locate = (heightM: number): number => {
+    if (heightM < nodes[cursor].heightM) cursor = 0;
+    while (cursor + 1 < lastIdx && heightM > nodes[cursor + 1].heightM) cursor += 1;
+    return cursor;
+  };
+  const tempAt = (heightM: number): number => {
+    if (heightM <= nodes[0].heightM) return nodes[0].temperatureC;
+    if (heightM >= nodes[lastIdx].heightM) return nodes[lastIdx].temperatureC;
+    const idx = locate(heightM);
+    const lower = nodes[idx];
+    const upper = nodes[idx + 1];
+    const span = upper.heightM - lower.heightM;
+    if (span <= 0) return upper.temperatureC;
+    return (
+      lower.temperatureC +
+      ((heightM - lower.heightM) / span) * (upper.temperatureC - lower.temperatureC)
+    );
+  };
+  const dewPointAt = (heightM: number): number => {
+    if (heightM <= nodes[0].heightM) return nodes[0].dewPointC;
+    if (heightM >= nodes[lastIdx].heightM) return nodes[lastIdx].dewPointC;
+    const idx = locate(heightM);
+    const lower = nodes[idx];
+    const upper = nodes[idx + 1];
+    const span = upper.heightM - lower.heightM;
+    if (span <= 0) return upper.dewPointC;
+    return (
+      lower.dewPointC + ((heightM - lower.heightM) / span) * (upper.dewPointC - lower.dewPointC)
+    );
+  };
+  return { tempAt, dewPointAt };
 }
 
 /**
  * Builds a log-pressure vertical profile from published level pressures and/or
  * surface/sea-level pressure, falling back to ISA only when no pressure
- * information is supplied.
+ * information is supplied. Uses a monotonic level cursor for O(1) ascending lookup.
  */
 function buildPressureLookup(
   surface: {
@@ -138,7 +164,7 @@ function buildPressureLookup(
     seaLevelPressureHpa?: number;
   },
   levels: ReadonlyArray<{ heightM: number; temperatureC: number; pressureHpa?: number }>,
-  envNodes: readonly EnvNode[],
+  envTempAt: (heightM: number) => number,
 ): (heightM: number) => number {
   const rawNodes: PressureNode[] = [];
   if (
@@ -173,57 +199,122 @@ function buildPressureLookup(
       Number.isFinite(surface.seaLevelPressureHpa) &&
       surface.seaLevelPressureHpa > 0
     ) {
-      const mslp = surface.seaLevelPressureHpa;
-      return (heightM: number) => Math.max(1, mslp * (isaPressureHpa(heightM) / 1013.25));
+      const scale = surface.seaLevelPressureHpa / 1013.25;
+      return (heightM: number) => Math.max(1, scale * isaPressureHpa(heightM));
     }
     return isaPressureHpa;
   }
 
-  rawNodes.sort((a, b) => a.heightM - b.heightM);
-  const nodes: PressureNode[] = [];
-  for (const node of rawNodes) {
-    const prev = nodes[nodes.length - 1];
-    if (prev && prev.heightM === node.heightM) {
-      nodes[nodes.length - 1] = node;
-    } else {
-      nodes.push(node);
+  let sorted = true;
+  for (let i = 1; i < rawNodes.length; i += 1) {
+    if (rawNodes[i].heightM <= rawNodes[i - 1].heightM) {
+      sorted = false;
+      break;
+    }
+  }
+  let nodes: PressureNode[];
+  if (sorted) {
+    nodes = rawNodes;
+  } else {
+    rawNodes.sort((a, b) => a.heightM - b.heightM);
+    nodes = [];
+    for (const node of rawNodes) {
+      const prev = nodes[nodes.length - 1];
+      if (prev && prev.heightM === node.heightM) {
+        nodes[nodes.length - 1] = node;
+      } else {
+        nodes.push(node);
+      }
     }
   }
 
+  let cursor = 0;
+  const lastIdx = nodes.length - 1;
   return (heightM: number): number => {
     const first = nodes[0];
     if (heightM <= first.heightM) {
-      const envT = environmentAt(envNodes, heightM).temperatureC;
+      const envT = envTempAt(heightM);
       const meanK = Math.max(150, (envT + first.temperatureC) / 2 + 273.15);
       const lnP =
         first.lnPressure +
         (STANDARD_GRAVITY_MPS2 * (first.heightM - heightM)) / (RD_J_PER_KG_K * meanK);
       return Math.max(1, Math.exp(lnP));
     }
-    const last = nodes[nodes.length - 1];
+    const last = nodes[lastIdx];
     if (heightM >= last.heightM) {
-      const envT = environmentAt(envNodes, heightM).temperatureC;
+      const envT = envTempAt(heightM);
       const meanK = Math.max(150, (envT + last.temperatureC) / 2 + 273.15);
       const lnP =
         last.lnPressure -
         (STANDARD_GRAVITY_MPS2 * (heightM - last.heightM)) / (RD_J_PER_KG_K * meanK);
       return Math.max(1, Math.exp(lnP));
     }
-    for (let index = 1; index < nodes.length; index += 1) {
-      const upper = nodes[index];
-      if (heightM <= upper.heightM) {
-        const lower = nodes[index - 1];
-        const span = upper.heightM - lower.heightM;
-        if (span <= 0) return Math.max(1, Math.exp(upper.lnPressure));
-        const fraction = (heightM - lower.heightM) / span;
-        return Math.max(
-          1,
-          Math.exp(lower.lnPressure + fraction * (upper.lnPressure - lower.lnPressure)),
-        );
-      }
-    }
-    return Math.max(1, Math.exp(last.lnPressure));
+    if (heightM < nodes[cursor].heightM) cursor = 0;
+    while (cursor + 1 < lastIdx && heightM > nodes[cursor + 1].heightM) cursor += 1;
+    const lower = nodes[cursor];
+    const upper = nodes[cursor + 1];
+    const span = upper.heightM - lower.heightM;
+    if (span <= 0) return Math.max(1, Math.exp(upper.lnPressure));
+    const fraction = (heightM - lower.heightM) / span;
+    return Math.max(
+      1,
+      Math.exp(lower.lnPressure + fraction * (upper.lnPressure - lower.lnPressure)),
+    );
   };
+}
+
+/**
+ * Finds the exact LCL height in `(zLo, zHi]` where conserved mixing ratio `w0`
+ * meets `w_s(T_dry(z), p(z))` using Illinois false-position on `ln(w0 / w_s)`
+ * (which is nearly linear in height, converging to < 1 mm in 3-5 iterations).
+ */
+function refineUndilutedLcl(
+  zLo: number,
+  wsLo: number,
+  zHi: number,
+  wsHi: number,
+  surfaceHeightM: number,
+  surfaceTempC: number,
+  w0: number,
+  pressureAt: (heightM: number) => number,
+): number {
+  const lnW0 = Math.log(w0);
+  let lo = zLo;
+  let hi = zHi;
+  let fLo = lnW0 - Math.log(Math.max(Number.MIN_VALUE, wsLo));
+  let fHi = lnW0 - Math.log(Math.max(Number.MIN_VALUE, wsHi));
+  if (fHi <= 0) return hi;
+  let side = 0;
+  let zMid = lo;
+  for (let iter = 0; iter < 32; iter += 1) {
+    if (hi - lo <= LCL_TOLERANCE_M) {
+      return 0.5 * (lo + hi);
+    }
+    const denom = fHi - fLo;
+    let cand = denom > 0 ? lo - (fLo * (hi - lo)) / denom : 0.5 * (lo + hi);
+    if (!(cand > lo && cand < hi)) {
+      cand = 0.5 * (lo + hi);
+    }
+    const wsCand = saturationMixingRatioKgKg(
+      surfaceTempC - DRY_ADIABATIC_LAPSE_C_PER_M * (cand - surfaceHeightM),
+      pressureAt(cand),
+    );
+    const fCand = lnW0 - Math.log(Math.max(Number.MIN_VALUE, wsCand));
+    zMid = cand;
+    if (Math.abs(fCand) < 1e-14) return zMid;
+    if (fCand < 0) {
+      lo = cand;
+      fLo = fCand;
+      if (side === -1) fHi *= 0.5;
+      side = -1;
+    } else {
+      hi = cand;
+      fHi = fCand;
+      if (side === 1) fLo *= 0.5;
+      side = 1;
+    }
+  }
+  return zMid;
 }
 
 /**
@@ -259,104 +350,205 @@ export function parcelAscent(
   const surfaceHeightM = surface.elevationM;
   const surfaceDewPointC = Math.min(surface.dewPointC, surface.temperatureC);
 
-  const rawEnvNodes: EnvNode[] = [
+  // Build sorted, deduplicated environment nodes only once, skipping sort when already ascending.
+  let envNodes: EnvNode[] = [
     { heightM: surfaceHeightM, temperatureC: surface.temperatureC, dewPointC: surfaceDewPointC },
-    ...[...levels]
-      .filter((level) => level.heightM > surfaceHeightM)
-      .sort((a, b) => a.heightM - b.heightM)
-      .map((level) => ({
-        heightM: level.heightM,
-        temperatureC: level.temperatureC,
-        dewPointC: Math.min(level.dewPointC, level.temperatureC),
-      })),
   ];
-  const envNodes: EnvNode[] = [];
-  for (const node of rawEnvNodes) {
-    const prev = envNodes[envNodes.length - 1];
-    if (prev && prev.heightM === node.heightM) {
-      envNodes[envNodes.length - 1] = node;
-    } else {
-      envNodes.push(node);
+  let envSorted = true;
+  let prevEnvHeight = surfaceHeightM;
+  for (let i = 0; i < levels.length; i += 1) {
+    const level = levels[i];
+    if (level.heightM <= surfaceHeightM) continue;
+    if (level.heightM <= prevEnvHeight) envSorted = false;
+    prevEnvHeight = level.heightM;
+    envNodes.push({
+      heightM: level.heightM,
+      temperatureC: level.temperatureC,
+      dewPointC: Math.min(level.dewPointC, level.temperatureC),
+    });
+  }
+  if (!envSorted) {
+    const rest = envNodes.slice(1).sort((a, b) => a.heightM - b.heightM);
+    const deduped: EnvNode[] = [envNodes[0]];
+    for (const node of rest) {
+      const prev = deduped[deduped.length - 1];
+      if (prev.heightM === node.heightM) {
+        deduped[deduped.length - 1] = node;
+      } else {
+        deduped.push(node);
+      }
     }
+    envNodes = deduped;
   }
 
-  const pressureAt = buildPressureLookup(surface, levels, envNodes);
+  const envLookup = createEnvironmentLookup(envNodes);
+  const pressureAt = buildPressureLookup(surface, levels, envLookup.tempAt);
   const surfacePressureHpa = pressureAt(surfaceHeightM);
   const surfaceVapourKgKg = mixingRatioKgKg(surfaceDewPointC, surfacePressureHpa);
+  const surfaceSatVapour = saturationMixingRatioKgKg(surface.temperatureC, surfacePressureHpa);
 
   let heightM = surfaceHeightM;
   let tempC = surface.temperatureC;
   let vapourKgKg = surfaceVapourKgKg;
-  let saturated =
-    surfaceVapourKgKg >= saturationMixingRatioKgKg(surface.temperatureC, surfacePressureHpa);
+  let saturated = surfaceVapourKgKg >= surfaceSatVapour;
   let lclM: number | null = saturated ? surfaceHeightM : null;
 
-  // dT/dz and dw/dz for the current phase — the entraining-parcel terms
-  // vanish at the default entrainmentPerM of 0.
-  const derivative = (z: number, t: number, w: number): { dT: number; dW: number } => {
-    const env = environmentAt(envNodes, z);
-    const entrainT = -entrainmentPerM * (t - env.temperatureC);
-    const pressureHpa = pressureAt(z);
-    if (saturated) {
-      return { dT: -moistLapseCPerM(t, pressureHpa) + entrainT, dW: 0 };
+  // Fast check whether levels are already strictly ascending (common case).
+  let strictlyAscending = true;
+  for (let i = 1; i < levels.length; i += 1) {
+    if (levels[i].heightM <= levels[i - 1].heightM) {
+      strictlyAscending = false;
+      break;
     }
-    const envVapour = mixingRatioKgKg(env.dewPointC, pressureHpa);
-    return {
-      dT: -DRY_ADIABATIC_LAPSE_C_PER_M + entrainT,
-      dW: -entrainmentPerM * (w - envVapour),
-    };
-  };
-
-  const stepTo = (targetM: number): void => {
-    while (heightM < targetM) {
-      const stepM = Math.min(ASCENT_STEP_M, targetM - heightM);
-      // Midpoint (RK2) step.
-      const k1 = derivative(heightM, tempC, vapourKgKg);
-      const k2 = derivative(
-        heightM + stepM / 2,
-        tempC + (k1.dT * stepM) / 2,
-        vapourKgKg + (k1.dW * stepM) / 2,
-      );
-      const nextTempC = tempC + k2.dT * stepM;
-      const nextVapour = saturated ? vapourKgKg : vapourKgKg + k2.dW * stepM;
-      const nextHeightM = heightM + stepM;
-
-      if (!saturated) {
-        const excessBefore = vapourKgKg - saturationMixingRatioKgKg(tempC, pressureAt(heightM));
-        const excessAfter =
-          nextVapour - saturationMixingRatioKgKg(nextTempC, pressureAt(nextHeightM));
-        if (excessAfter >= 0) {
-          // Saturation crossed inside this step: place the LCL by linear
-          // interpolation of the excess, switch branches there.
-          const fraction = excessBefore < 0 ? excessBefore / (excessBefore - excessAfter) : 0;
-          const crossM = heightM + fraction * stepM;
-          tempC = tempC + fraction * (nextTempC - tempC);
-          heightM = crossM;
-          saturated = true;
-          lclM = crossM;
-          vapourKgKg = saturationMixingRatioKgKg(tempC, pressureAt(heightM));
-          continue;
-        }
-      }
-
-      tempC = nextTempC;
-      heightM = nextHeightM;
-      vapourKgKg = saturated ? saturationMixingRatioKgKg(tempC, pressureAt(heightM)) : nextVapour;
-    }
-  };
+  }
+  const targets: number[] = strictlyAscending
+    ? levels.map((level) => level.heightM)
+    : [...new Set(levels.map((level) => level.heightM))].sort((a, b) => a - b);
 
   const sampleByHeight = new Map<number, { parcelTempC: number; parcelVapourKgKg: number }>();
-  const targets = [...new Set(levels.map((level) => level.heightM))].sort((a, b) => a - b);
-  for (const targetM of targets) {
-    if (targetM <= surfaceHeightM) {
-      sampleByHeight.set(targetM, {
-        parcelTempC: surface.temperatureC,
-        parcelVapourKgKg: surfaceVapourKgKg,
-      });
-      continue;
+
+  if (entrainmentPerM === 0) {
+    // Analytic dry leg below LCL + RK4 moist pseudo-adiabat above LCL.
+    let prevDryZ = surfaceHeightM;
+    let prevDryWs = surfaceSatVapour;
+    let currentP = surfacePressureHpa;
+
+    const stepMoistTo = (targetM: number): void => {
+      while (heightM < targetM) {
+        const stepM = Math.min(MOIST_RK4_STEP_M, targetM - heightM);
+        const halfStep = stepM * 0.5;
+        const pMid = pressureAt(heightM + halfStep);
+        const pNext = pressureAt(heightM + stepM);
+        const k1 = -moistLapseCPerM(tempC, currentP);
+        const k2 = -moistLapseCPerM(tempC + k1 * halfStep, pMid);
+        const k3 = -moistLapseCPerM(tempC + k2 * halfStep, pMid);
+        const k4 = -moistLapseCPerM(tempC + k3 * stepM, pNext);
+        tempC += ((k1 + 2 * k2 + 2 * k3 + k4) * stepM) / 6;
+        heightM += stepM;
+        currentP = pNext;
+      }
+    };
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const targetM = targets[i];
+      if (targetM <= surfaceHeightM) {
+        sampleByHeight.set(targetM, {
+          parcelTempC: surface.temperatureC,
+          parcelVapourKgKg: surfaceVapourKgKg,
+        });
+        continue;
+      }
+
+      if (!saturated) {
+        const dryTempC =
+          surface.temperatureC - DRY_ADIABATIC_LAPSE_C_PER_M * (targetM - surfaceHeightM);
+        const targetP = pressureAt(targetM);
+        const targetWs = saturationMixingRatioKgKg(dryTempC, targetP);
+        if (surfaceVapourKgKg < targetWs || surfaceVapourKgKg <= 0) {
+          prevDryZ = targetM;
+          prevDryWs = targetWs;
+          heightM = targetM;
+          tempC = dryTempC;
+          sampleByHeight.set(targetM, {
+            parcelTempC: dryTempC,
+            parcelVapourKgKg: surfaceVapourKgKg,
+          });
+          continue;
+        }
+        // Saturation crossed in (prevDryZ, targetM]: locate the exact LCL and switch to moist leg.
+        const crossM = refineUndilutedLcl(
+          prevDryZ,
+          prevDryWs,
+          targetM,
+          targetWs,
+          surfaceHeightM,
+          surface.temperatureC,
+          surfaceVapourKgKg,
+          pressureAt,
+        );
+        lclM = crossM;
+        heightM = crossM;
+        tempC = surface.temperatureC - DRY_ADIABATIC_LAPSE_C_PER_M * (crossM - surfaceHeightM);
+        currentP = pressureAt(crossM);
+        saturated = true;
+      }
+
+      stepMoistTo(targetM);
+      vapourKgKg = saturationMixingRatioKgKg(tempC, currentP);
+      sampleByHeight.set(targetM, { parcelTempC: tempC, parcelVapourKgKg: vapourKgKg });
     }
-    stepTo(targetM);
-    sampleByHeight.set(targetM, { parcelTempC: tempC, parcelVapourKgKg: vapourKgKg });
+  } else {
+    // Entraining ascent: 10 m RK2 integration with monotonic environment/pressure cursors.
+    const stepTo = (targetM: number): void => {
+      while (heightM < targetM) {
+        const stepM = Math.min(ASCENT_STEP_M, targetM - heightM);
+        const halfStep = stepM * 0.5;
+        const p1 = pressureAt(heightM);
+        const envT1 = envLookup.tempAt(heightM);
+        let dT1: number;
+        let dW1: number;
+        if (saturated) {
+          dT1 = -moistLapseCPerM(tempC, p1) - entrainmentPerM * (tempC - envT1);
+          dW1 = 0;
+        } else {
+          dT1 = -DRY_ADIABATIC_LAPSE_C_PER_M - entrainmentPerM * (tempC - envT1);
+          dW1 =
+            -entrainmentPerM * (vapourKgKg - mixingRatioKgKg(envLookup.dewPointAt(heightM), p1));
+        }
+
+        const midZ = heightM + halfStep;
+        const midT = tempC + dT1 * halfStep;
+        const midW = vapourKgKg + dW1 * halfStep;
+        const p2 = pressureAt(midZ);
+        const envT2 = envLookup.tempAt(midZ);
+        let dT2: number;
+        let dW2: number;
+        if (saturated) {
+          dT2 = -moistLapseCPerM(midT, p2) - entrainmentPerM * (midT - envT2);
+          dW2 = 0;
+        } else {
+          dT2 = -DRY_ADIABATIC_LAPSE_C_PER_M - entrainmentPerM * (midT - envT2);
+          dW2 = -entrainmentPerM * (midW - mixingRatioKgKg(envLookup.dewPointAt(midZ), p2));
+        }
+
+        const nextTempC = tempC + dT2 * stepM;
+        const nextVapour = saturated ? vapourKgKg : vapourKgKg + dW2 * stepM;
+        const nextHeightM = heightM + stepM;
+
+        if (!saturated) {
+          const excessBefore = vapourKgKg - saturationMixingRatioKgKg(tempC, p1);
+          const excessAfter =
+            nextVapour - saturationMixingRatioKgKg(nextTempC, pressureAt(nextHeightM));
+          if (excessAfter >= 0) {
+            const fraction = excessBefore < 0 ? excessBefore / (excessBefore - excessAfter) : 0;
+            const crossM = heightM + fraction * stepM;
+            tempC = tempC + fraction * (nextTempC - tempC);
+            heightM = crossM;
+            saturated = true;
+            lclM = crossM;
+            vapourKgKg = saturationMixingRatioKgKg(tempC, pressureAt(heightM));
+            continue;
+          }
+        }
+
+        tempC = nextTempC;
+        heightM = nextHeightM;
+        vapourKgKg = saturated ? saturationMixingRatioKgKg(tempC, pressureAt(heightM)) : nextVapour;
+      }
+    };
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const targetM = targets[i];
+      if (targetM <= surfaceHeightM) {
+        sampleByHeight.set(targetM, {
+          parcelTempC: surface.temperatureC,
+          parcelVapourKgKg: surfaceVapourKgKg,
+        });
+        continue;
+      }
+      stepTo(targetM);
+      sampleByHeight.set(targetM, { parcelTempC: tempC, parcelVapourKgKg: vapourKgKg });
+    }
   }
 
   const samples: ParcelLevelSample[] = levels.map((level) => {
@@ -438,7 +630,8 @@ export function triggerTemperature(
       dewPointC: Math.min(level.dewPointC, level.temperatureC),
     })),
   ];
-  const pressureAt = buildPressureLookup(input.surface, above, envNodes);
+  const envLookup = createEnvironmentLookup(envNodes);
+  const pressureAt = buildPressureLookup(input.surface, above, envLookup.tempAt);
   const surfaceMixingRatio = mixingRatioKgKg(surfaceDewPointC, pressureAt(floorM));
 
   let cclM: number | null = null;
@@ -452,7 +645,7 @@ export function triggerTemperature(
   } else {
     for (let z = floorM + stepM; z <= topHeightM + 1e-6; z += stepM) {
       const clampedZ = Math.min(z, topHeightM);
-      const envT = environmentAt(envNodes, clampedZ).temperatureC;
+      const envT = envLookup.tempAt(clampedZ);
       const excess = surfaceMixingRatio - saturationMixingRatioKgKg(envT, pressureAt(clampedZ));
       if (excess >= 0) {
         const denom = prevExcess - excess;
@@ -478,7 +671,7 @@ export function triggerTemperature(
   ];
   let requiredTempC = Number.NEGATIVE_INFINITY;
   for (const z of sampleAltitudes) {
-    const envT = environmentAt(envNodes, z).temperatureC;
+    const envT = envLookup.tempAt(z);
     const surfaceRequired = envT + DRY_ADIABATIC_LAPSE_C_PER_M * (z - floorM);
     if (surfaceRequired > requiredTempC) requiredTempC = surfaceRequired;
   }

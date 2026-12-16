@@ -12,6 +12,7 @@ import {
 } from "../contract-climatology.js";
 import { historyPointSchema, type HistoryPoint, type Reading } from "../contract.js";
 import { isCalm, thresholdsToMps, type SpeedThresholds } from "../derive.js";
+import { parsedTimestampsOf } from "../geometry.js";
 
 /** One archived observation sample; reuses the canonical HistoryPoint shape. */
 export type StationSample = HistoryPoint;
@@ -81,7 +82,11 @@ export function memoryStationArchive(
         list = [];
         byStation.set(stationId, list);
       }
-      for (const sample of samples) {
+
+      /* Fast path: append strictly ascending / tail-overwriting samples in O(1) each. */
+      let outOfOrderIndex = -1;
+      for (let index = 0; index < samples.length; index += 1) {
+        const sample = samples[index] as StationSample;
         const ms = Date.parse(sample.observedAt);
         const last = list[list.length - 1];
         if (!last || ms > last.ms) {
@@ -89,14 +94,75 @@ export function memoryStationArchive(
         } else if (ms === last.ms) {
           list[list.length - 1] = { ms, sample };
         } else {
-          const index = lowerBoundSample(list, ms);
-          if (list[index]?.ms === ms) {
-            list[index] = { ms, sample };
-          } else {
-            list.splice(index, 0, { ms, sample });
-          }
+          outOfOrderIndex = index;
+          break;
         }
       }
+
+      /* Out-of-order / backfill batch: sort+dedupe the remaining incoming slice once
+       * and merge with the existing sorted list in a single O(N + M) pass. */
+      if (outOfOrderIndex !== -1) {
+        const remaining = samples.length - outOfOrderIndex;
+        if (remaining === 1) {
+          const sample = samples[outOfOrderIndex] as StationSample;
+          const ms = Date.parse(sample.observedAt);
+          const pos = lowerBoundSample(list, ms);
+          if (list[pos]?.ms === ms) {
+            list[pos] = { ms, sample };
+          } else {
+            list.splice(pos, 0, { ms, sample });
+          }
+        } else {
+          const batch: IndexedSample[] = [];
+          for (let i = outOfOrderIndex; i < samples.length; i += 1) {
+            const sample = samples[i] as StationSample;
+            batch.push({ ms: Date.parse(sample.observedAt), sample });
+          }
+          /* Array.prototype.sort is stable, so later samples win on identical timestamps. */
+          batch.sort((a, b) => a.ms - b.ms);
+          let uniqueCount = 0;
+          for (let i = 0; i < batch.length; i += 1) {
+            const entry = batch[i] as IndexedSample;
+            if (uniqueCount > 0 && (batch[uniqueCount - 1] as IndexedSample).ms === entry.ms) {
+              batch[uniqueCount - 1] = entry;
+            } else {
+              batch[uniqueCount] = entry;
+              uniqueCount += 1;
+            }
+          }
+          batch.length = uniqueCount;
+
+          const merged: IndexedSample[] = [];
+          let i = 0;
+          let j = 0;
+          while (i < list.length && j < batch.length) {
+            const existing = list[i] as IndexedSample;
+            const incoming = batch[j] as IndexedSample;
+            if (existing.ms < incoming.ms) {
+              merged.push(existing);
+              i += 1;
+            } else if (incoming.ms < existing.ms) {
+              merged.push(incoming);
+              j += 1;
+            } else {
+              merged.push(incoming);
+              i += 1;
+              j += 1;
+            }
+          }
+          while (i < list.length) {
+            merged.push(list[i] as IndexedSample);
+            i += 1;
+          }
+          while (j < batch.length) {
+            merged.push(batch[j] as IndexedSample);
+            j += 1;
+          }
+          list = merged;
+          byStation.set(stationId, list);
+        }
+      }
+
       if (list.length > maxSamples) {
         list.splice(0, list.length - maxSamples);
       }
@@ -120,34 +186,177 @@ export function memoryStationArchive(
   };
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isPositiveFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/* Fast structural validator matching `historyPointSchema`; delegates to Zod on
+ * any mismatch so invalid records report identical ZodError paths and messages. */
+function parseArchiveSample(parsed: unknown): IndexedSample {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    const sample = historyPointSchema.parse(parsed);
+    return { ms: Date.parse(sample.observedAt), sample };
+  }
+  const raw = parsed as Record<string, unknown>;
+  const observedAt = raw.observedAt;
+  const windAvgMps = raw.windAvgMps;
+  const windGustMps = raw.windGustMps;
+  const windLullMps = raw.windLullMps;
+  const windDirectionDeg = raw.windDirectionDeg;
+  const temperatureC = raw.temperatureC;
+
+  const ms = typeof observedAt === "string" ? Date.parse(observedAt) : Number.NaN;
+  if (
+    !Number.isFinite(ms) ||
+    !isNonNegativeFinite(windAvgMps) ||
+    !(windGustMps === null || isNonNegativeFinite(windGustMps)) ||
+    !(windLullMps === null || isNonNegativeFinite(windLullMps)) ||
+    !(
+      windDirectionDeg === null ||
+      (typeof windDirectionDeg === "number" &&
+        Number.isFinite(windDirectionDeg) &&
+        windDirectionDeg >= 0 &&
+        windDirectionDeg < 360)
+    ) ||
+    !(temperatureC === null || isFiniteNumber(temperatureC))
+  ) {
+    const sample = historyPointSchema.parse(parsed);
+    return { ms: Date.parse(sample.observedAt), sample };
+  }
+
+  const seaLevelPressureHpa = raw.seaLevelPressureHpa;
+  const windVectorAvgMps = raw.windVectorAvgMps;
+  const temperatureMinC = raw.temperatureMinC;
+  const temperatureMaxC = raw.temperatureMaxC;
+  const seaLevelPressureMinHpa = raw.seaLevelPressureMinHpa;
+  const seaLevelPressureMaxHpa = raw.seaLevelPressureMaxHpa;
+
+  if (
+    !(
+      seaLevelPressureHpa === undefined ||
+      seaLevelPressureHpa === null ||
+      isPositiveFinite(seaLevelPressureHpa)
+    ) ||
+    !(
+      windVectorAvgMps === undefined ||
+      windVectorAvgMps === null ||
+      isNonNegativeFinite(windVectorAvgMps)
+    ) ||
+    !(
+      temperatureMinC === undefined ||
+      temperatureMinC === null ||
+      isFiniteNumber(temperatureMinC)
+    ) ||
+    !(
+      temperatureMaxC === undefined ||
+      temperatureMaxC === null ||
+      isFiniteNumber(temperatureMaxC)
+    ) ||
+    !(
+      seaLevelPressureMinHpa === undefined ||
+      seaLevelPressureMinHpa === null ||
+      isPositiveFinite(seaLevelPressureMinHpa)
+    ) ||
+    !(
+      seaLevelPressureMaxHpa === undefined ||
+      seaLevelPressureMaxHpa === null ||
+      isPositiveFinite(seaLevelPressureMaxHpa)
+    )
+  ) {
+    const sample = historyPointSchema.parse(parsed);
+    return { ms: Date.parse(sample.observedAt), sample };
+  }
+
+  const sample: StationSample = {
+    observedAt: observedAt as string,
+    windAvgMps,
+    windGustMps,
+    windLullMps,
+    windDirectionDeg,
+    temperatureC,
+  };
+  if (seaLevelPressureHpa !== undefined) sample.seaLevelPressureHpa = seaLevelPressureHpa;
+  if (windVectorAvgMps !== undefined) sample.windVectorAvgMps = windVectorAvgMps;
+  if (temperatureMinC !== undefined) sample.temperatureMinC = temperatureMinC;
+  if (temperatureMaxC !== undefined) sample.temperatureMaxC = temperatureMaxC;
+  if (seaLevelPressureMinHpa !== undefined) sample.seaLevelPressureMinHpa = seaLevelPressureMinHpa;
+  if (seaLevelPressureMaxHpa !== undefined) sample.seaLevelPressureMaxHpa = seaLevelPressureMaxHpa;
+
+  return { ms, sample };
+}
+
 /** Serializes archive samples to newline-delimited JSON, sorted ascending by time. */
 export function serializeArchiveJsonl(samples: ReadonlyArray<StationSample>): string {
+  if (samples.length === 0) return "";
   const deduped = new Map<string, StationSample>();
   for (const sample of samples) deduped.set(sample.observedAt, sample);
-  const sorted = [...deduped.values()].sort(
-    (a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt),
-  );
-  if (sorted.length === 0) return "";
-  return `${sorted.map((sample) => JSON.stringify(sample)).join("\n")}\n`;
+  const indexed: IndexedSample[] = [];
+  let sorted = true;
+  let prevMs = Number.NEGATIVE_INFINITY;
+  for (const sample of deduped.values()) {
+    const ms = Date.parse(sample.observedAt);
+    if (ms < prevMs) sorted = false;
+    prevMs = ms;
+    indexed.push({ ms, sample });
+  }
+  if (!sorted) indexed.sort((a, b) => a.ms - b.ms);
+  const lines: string[] = [];
+  for (let i = 0; i < indexed.length; i += 1) {
+    lines.push(JSON.stringify((indexed[i] as IndexedSample).sample));
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 /** Parses newline-delimited JSON into validated, deduplicated, ascending StationSample records. */
 export function parseArchiveJsonl(text: string): StationSample[] {
-  const deduped = new Map<string, StationSample>();
-  const lines = text.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = (lines[index] ?? "").trim();
-    if (line === "") continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      throw new Error(`archive JSONL line ${index + 1} is not valid JSON`);
+  const deduped = new Map<string, IndexedSample>();
+  let lineNumber = 0;
+  let pos = 0;
+  const length = text.length;
+  while (pos <= length) {
+    lineNumber += 1;
+    const newline = text.indexOf("\n", pos);
+    const end = newline === -1 ? length : newline;
+    const rawLine =
+      end > pos && text.charCodeAt(end - 1) === 13
+        ? text.slice(pos, end - 1)
+        : text.slice(pos, end);
+    const line = rawLine.trim();
+    if (line !== "") {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        throw new Error(`archive JSONL line ${lineNumber} is not valid JSON`);
+      }
+      const entry = parseArchiveSample(parsed);
+      deduped.set(entry.sample.observedAt, entry);
     }
-    const sample = historyPointSchema.parse(parsed);
-    deduped.set(sample.observedAt, sample);
+    if (newline === -1) break;
+    pos = newline + 1;
   }
-  return [...deduped.values()].sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
+  const entries: IndexedSample[] = [];
+  let sorted = true;
+  let prevMs = Number.NEGATIVE_INFINITY;
+  for (const entry of deduped.values()) {
+    if (entry.ms < prevMs) sorted = false;
+    prevMs = entry.ms;
+    entries.push(entry);
+  }
+  if (!sorted) entries.sort((a, b) => a.ms - b.ms);
+  const out: StationSample[] = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    out.push((entries[i] as IndexedSample).sample);
+  }
+  return out;
 }
 
 /** Infers the median sample spacing in minutes (at least 1), or returns fallbackMinutes. */
@@ -156,11 +365,10 @@ export function inferArchivePeriodMinutes(
   fallbackMinutes = 5,
 ): number {
   if (samples.length < 2) return fallbackMinutes;
+  const { ms } = parsedTimestampsOf(samples);
   const gaps: number[] = [];
-  for (let index = 1; index < samples.length; index += 1) {
-    const delta =
-      Date.parse((samples[index] as StationSample).observedAt) -
-      Date.parse((samples[index - 1] as StationSample).observedAt);
+  for (let index = 1; index < ms.length; index += 1) {
+    const delta = (ms[index] as number) - (ms[index - 1] as number);
     if (delta > 0) gaps.push(delta);
   }
   if (gaps.length === 0) return fallbackMinutes;
@@ -347,17 +555,28 @@ export async function buildArchiveClimatology(input: {
     ? await input.archive.readAll(input.stationId)
     : await input.archive.readRange(input.stationId, rangeFromMs, nowMs + 1);
 
-  const points = rawPoints.filter((point) => {
-    const ms = Date.parse(point.observedAt);
-    return ms >= rangeFromMs && ms <= nowMs;
-  });
+  const rawMs = parsedTimestampsOf(rawPoints).ms;
+  const points: StationSample[] = [];
+  for (let index = 0; index < rawPoints.length; index += 1) {
+    const ms = rawMs[index] as number;
+    if (ms >= rangeFromMs && ms <= nowMs) points.push(rawPoints[index] as StationSample);
+  }
 
   foldClimatologyPoints(accumulator, points);
 
   const sampleCountByYear = new Map<number, number>();
-  for (const point of points) {
-    const localYear = new Date(Date.parse(point.observedAt) + offsetMs).getUTCFullYear();
-    sampleCountByYear.set(localYear, (sampleCountByYear.get(localYear) ?? 0) + 1);
+  const pointMs = parsedTimestampsOf(points).ms;
+  const dayMs = 86_400_000;
+  let lastDay = Number.NaN;
+  let lastYear = 0;
+  for (let index = 0; index < pointMs.length; index += 1) {
+    const localMs = (pointMs[index] as number) + offsetMs;
+    const day = Math.floor(localMs / dayMs);
+    if (day !== lastDay) {
+      lastDay = day;
+      lastYear = new Date(day * dayMs).getUTCFullYear();
+    }
+    sampleCountByYear.set(lastYear, (sampleCountByYear.get(lastYear) ?? 0) + 1);
   }
   const coveredByYear = coveredSlotCountByYear(accumulator);
   const periodMinutes = inferArchivePeriodMinutes(points, slotMinutes);

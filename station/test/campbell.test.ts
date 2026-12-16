@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   campbellStationConfigSchema,
   loadCampbellCurrent,
@@ -127,6 +127,74 @@ describe("naiveLocalToIso", () => {
     expect(() => naiveLocalToIso("yesterday", "America/Vancouver")).toThrow();
     expect(() => naiveLocalToIso("2025-02-30T00:00:00", "America/Vancouver")).toThrow();
     expect(() => naiveLocalToIso("2025-07-01T12:00:00Z", "America/Vancouver")).toThrow();
+  });
+
+  it("caches offset brackets across a DST half-year while staying exact across spring-forward, fall-back, and half-hour DST zones", () => {
+    /* Warm bracket across a 40-day series crossing Nov 2 fall-back in America/Vancouver. */
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const fmt = (ms: number) => {
+      const d = new Date(ms);
+      return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+    };
+
+    const formatSpy = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const startSummer = Date.UTC(2025, 5, 1, 0, 0, 0);
+    let prev: number | null = null;
+    for (let i = 0; i < 1_000; i += 1) {
+      const iso = naiveLocalToIso(fmt(startSummer + i * 5 * 60_000), "America/Vancouver", {
+        afterMs: prev,
+      });
+      prev = Date.parse(iso);
+    }
+    /* 1,000 consecutive 5-minute stamps (~3.5 days) in summer should hit Intl only a few times, never 4,000x. */
+    expect(formatSpy.mock.calls.length).toBeLessThan(20);
+    formatSpy.mockRestore();
+
+    /* Crossing spring-forward after warming the winter bracket (America/Vancouver, 2025-03-09). */
+    expect(naiveLocalToIso("2025-02-20T12:00:00", "America/Vancouver")).toBe(
+      "2025-02-20T20:00:00.000Z",
+    );
+    expect(naiveLocalToIso("2025-03-08T23:00:00", "America/Vancouver")).toBe(
+      "2025-03-09T07:00:00.000Z",
+    );
+    expect(naiveLocalToIso("2025-03-09T01:55:00", "America/Vancouver")).toBe(
+      "2025-03-09T09:55:00.000Z",
+    );
+    expect(naiveLocalToIso("2025-03-09T02:30:00", "America/Vancouver")).toBe(
+      "2025-03-09T10:00:00.000Z",
+    );
+    expect(naiveLocalToIso("2025-03-09T03:00:00", "America/Vancouver")).toBe(
+      "2025-03-09T10:00:00.000Z",
+    );
+    expect(naiveLocalToIso("2025-03-25T12:00:00", "America/Vancouver")).toBe(
+      "2025-03-25T19:00:00.000Z",
+    );
+
+    /* Southern Hemisphere (Australia/Sydney) fall-back (Apr 6) and spring-forward (Oct 5). */
+    expect(naiveLocalToIso("2025-04-06T01:30:00", "Australia/Sydney")).toBe(
+      "2025-04-05T14:30:00.000Z",
+    );
+    expect(
+      naiveLocalToIso("2025-04-06T02:30:00", "Australia/Sydney", {
+        afterMs: Date.parse("2025-04-05T15:55:00Z"),
+      }),
+    ).toBe("2025-04-05T16:30:00.000Z");
+    expect(naiveLocalToIso("2025-10-05T02:30:00", "Australia/Sydney")).toBe(
+      "2025-10-04T16:00:00.000Z",
+    );
+
+    /* Half-hour DST shift (Australia/Lord_Howe: UTC+11 <-> UTC+10:30). */
+    expect(naiveLocalToIso("2025-04-06T01:45:00", "Australia/Lord_Howe")).toBe(
+      "2025-04-05T14:45:00.000Z",
+    );
+    expect(
+      naiveLocalToIso("2025-04-06T01:45:00", "Australia/Lord_Howe", {
+        afterMs: Date.parse("2025-04-05T14:55:00Z"),
+      }),
+    ).toBe("2025-04-05T15:15:00.000Z");
+    expect(naiveLocalToIso("2025-10-05T02:15:00", "Australia/Lord_Howe")).toBe(
+      "2025-10-04T15:30:00.000Z",
+    );
   });
 });
 

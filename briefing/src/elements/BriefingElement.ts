@@ -9,11 +9,13 @@ import type {
 import { localDateKey } from "../derive/day-window.js";
 import type { ObservedStationSeries } from "../observations.js";
 import type { LaunchWindowArc } from "../scene/types.js";
-import { createBriefingStore, type BriefingStore } from "../client/index.js";
+import { createBriefingStore, type BriefingSnapshot, type BriefingStore } from "../client/index.js";
 import type { TransportFetch } from "../transport.js";
 import { resolveDisplayUnits, type DisplayUnits, type ResolvedDisplayUnits } from "../units.js";
 import { MeteoBriefingElement, parseUnitsFromAttributes } from "./lib/base.js";
 import { provideBriefingContext, type AmbientBriefingContext } from "./lib/context.js";
+
+const EMPTY_DAYS: readonly string[] = Object.freeze([]);
 
 function normalizeForecastMap(
   profile: SiteForecast | null,
@@ -80,6 +82,35 @@ export class BriefingElement extends MeteoBriefingElement {
   #listeners = new Set<() => void>();
   #batchDepth = 0;
   #batchDirty = false;
+
+  #cachedContext: AmbientBriefingContext | null = null;
+  #cachedSnap: BriefingSnapshot | null = null;
+
+  #mergedForecastsProfile: SiteForecast | null = null;
+  #mergedForecastsProp:
+    | ReadonlyArray<SiteForecast>
+    | Readonly<Record<string, SiteForecast>>
+    | null = null;
+  #mergedForecastsSnapMap: Readonly<Record<string, SiteForecast>> | null = null;
+  #mergedForecastsCache: Record<string, SiteForecast> | null = null;
+  #mergedForecastsFirstDoc: SiteForecast | null = null;
+
+  #forecastsByModelMerged: Record<string, SiteForecast> | null = null;
+  #forecastsByModelModels: ModelCatalogue | null = null;
+  #forecastsByModelSite: string | null = null;
+  #forecastsByModelCache: Record<string, SiteForecast> | null = null;
+  #forecastsByModelFirstSlug: string | null = null;
+  #forecastsByModelFirstDoc: SiteForecast | null = null;
+
+  #availableDaysProfile: SiteForecast | null = null;
+  #availableDaysTimeZone: string | null = null;
+  #availableDaysCache: ReadonlyArray<string> = EMPTY_DAYS;
+
+  readonly #onSelectSite = (s: string) => this.selectSite(s);
+  readonly #onSelectModel = (m: string) => this.selectModel(m);
+  readonly #onSelectDay = (d: string | null) => this.selectDay(d);
+  readonly #onSelectValidAt = (v: string | null) => this.selectValidAt(v);
+  readonly #onSetUnits = (u: DisplayUnits) => this.setUnits(u);
 
   constructor() {
     super();
@@ -312,6 +343,7 @@ export class BriefingElement extends MeteoBriefingElement {
   }
 
   #notify(): void {
+    this.#cachedContext = null;
     if (this.#batchDepth > 0) {
       this.#batchDirty = true;
       return;
@@ -325,15 +357,32 @@ export class BriefingElement extends MeteoBriefingElement {
 
   #contextValue(): AmbientBriefingContext {
     const snap = this.#activeStore()?.getSnapshot() ?? null;
-    const staticMap = normalizeForecastMap(this.#profile, this.#forecasts);
-    const mergedForecasts: Record<string, SiteForecast> = snap
-      ? { ...staticMap, ...snap.forecasts }
-      : staticMap;
+    if (this.#cachedContext !== null && this.#cachedSnap === snap) {
+      return this.#cachedContext;
+    }
+
+    const snapForecasts = snap?.forecasts ?? null;
+    let mergedForecasts = this.#mergedForecastsCache;
+    if (
+      mergedForecasts === null ||
+      this.#mergedForecastsProfile !== this.#profile ||
+      this.#mergedForecastsProp !== this.#forecasts ||
+      this.#mergedForecastsSnapMap !== snapForecasts
+    ) {
+      const staticMap = normalizeForecastMap(this.#profile, this.#forecasts);
+      mergedForecasts = snapForecasts ? { ...staticMap, ...snapForecasts } : staticMap;
+      const values = Object.values(mergedForecasts);
+      this.#mergedForecastsProfile = this.#profile;
+      this.#mergedForecastsProp = this.#forecasts;
+      this.#mergedForecastsSnapMap = snapForecasts;
+      this.#mergedForecastsCache = mergedForecasts;
+      this.#mergedForecastsFirstDoc = values[0] ?? null;
+    }
 
     const sites = this.#sites ?? snap?.sites ?? null;
     const models = this.#models ?? snap?.models ?? null;
     const siteContext = this.#siteContext ?? snap?.siteContext ?? null;
-    const firstDoc = this.#profile ?? Object.values(mergedForecasts)[0] ?? null;
+    const firstDoc = this.#profile ?? this.#mergedForecastsFirstDoc;
 
     const selectedSite =
       this.#selectedSite ??
@@ -343,17 +392,43 @@ export class BriefingElement extends MeteoBriefingElement {
       sites?.sites[0]?.slug ??
       null;
 
-    const forecastsByModel: Record<string, SiteForecast> = {};
-    if (selectedSite !== null) {
-      for (const m of models?.models ?? []) {
-        const doc = mergedForecasts[`${m.slug}/${selectedSite}`];
-        if (doc) forecastsByModel[m.slug] = doc;
-      }
-      for (const doc of Object.values(mergedForecasts)) {
-        if (doc.site.id === selectedSite && !(doc.model in forecastsByModel)) {
-          forecastsByModel[doc.model] = doc;
+    let forecastsByModel = this.#forecastsByModelCache;
+    if (
+      forecastsByModel === null ||
+      this.#forecastsByModelMerged !== mergedForecasts ||
+      this.#forecastsByModelModels !== models ||
+      this.#forecastsByModelSite !== selectedSite
+    ) {
+      forecastsByModel = {};
+      let firstSlug: string | null = null;
+      let firstModelDoc: SiteForecast | null = null;
+      if (selectedSite !== null) {
+        for (const m of models?.models ?? []) {
+          const doc = mergedForecasts[`${m.slug}/${selectedSite}`];
+          if (doc) {
+            forecastsByModel[m.slug] = doc;
+            if (firstSlug === null) {
+              firstSlug = m.slug;
+              firstModelDoc = doc;
+            }
+          }
+        }
+        for (const doc of Object.values(mergedForecasts)) {
+          if (doc.site.id === selectedSite && !(doc.model in forecastsByModel)) {
+            forecastsByModel[doc.model] = doc;
+            if (firstSlug === null) {
+              firstSlug = doc.model;
+              firstModelDoc = doc;
+            }
+          }
         }
       }
+      this.#forecastsByModelMerged = mergedForecasts;
+      this.#forecastsByModelModels = models;
+      this.#forecastsByModelSite = selectedSite;
+      this.#forecastsByModelCache = forecastsByModel;
+      this.#forecastsByModelFirstSlug = firstSlug;
+      this.#forecastsByModelFirstDoc = firstModelDoc;
     }
 
     const selectedModel =
@@ -361,12 +436,12 @@ export class BriefingElement extends MeteoBriefingElement {
       this.getAttribute("model") ??
       snap?.selectedModel ??
       this.#profile?.model ??
-      Object.keys(forecastsByModel)[0] ??
+      this.#forecastsByModelFirstSlug ??
       null;
 
     const profile =
       (selectedModel !== null ? forecastsByModel[selectedModel] : null) ??
-      Object.values(forecastsByModel)[0] ??
+      this.#forecastsByModelFirstDoc ??
       this.#profile ??
       null;
 
@@ -374,17 +449,27 @@ export class BriefingElement extends MeteoBriefingElement {
     const timeZone =
       this.getAttribute("time-zone") ?? profile?.site.timeZone ?? siteEntry?.timeZone ?? "UTC";
 
-    const availableDays: string[] = [];
-    if (profile) {
+    let availableDays: ReadonlyArray<string>;
+    if (profile === null) {
+      availableDays = EMPTY_DAYS;
+    } else if (this.#availableDaysProfile === profile && this.#availableDaysTimeZone === timeZone) {
+      availableDays = this.#availableDaysCache;
+    } else {
+      const days: string[] = [];
       const seen = new Set<string>();
       for (const hour of profile.hours) {
         const key = localDateKey(hour.validAt, timeZone);
         if (!seen.has(key)) {
           seen.add(key);
-          availableDays.push(key);
+          days.push(key);
         }
       }
+      this.#availableDaysProfile = profile;
+      this.#availableDaysTimeZone = timeZone;
+      this.#availableDaysCache = days;
+      availableDays = days;
     }
+
     const requestedDay = this.#selectedDay ?? this.getAttribute("day");
     const selectedDay =
       requestedDay && (availableDays.length === 0 || availableDays.includes(requestedDay))
@@ -405,7 +490,7 @@ export class BriefingElement extends MeteoBriefingElement {
             }
           : null;
 
-    return {
+    const context: AmbientBriefingContext = {
       status: snap ? snap.status : "ready",
       refreshing: snap ? snap.refreshing : false,
       error: snap ? snap.error : null,
@@ -428,15 +513,19 @@ export class BriefingElement extends MeteoBriefingElement {
       availableDays,
       selectedValidAt,
       units,
-      selectSite: (s) => this.selectSite(s),
-      selectModel: (m) => this.selectModel(m),
-      selectDay: (d) => this.selectDay(d),
-      selectValidAt: (v) => this.selectValidAt(v),
-      setUnits: (u) => this.setUnits(u),
+      selectSite: this.#onSelectSite,
+      selectModel: this.#onSelectModel,
+      selectDay: this.#onSelectDay,
+      selectValidAt: this.#onSelectValidAt,
+      setUnits: this.#onSetUnits,
     };
+    this.#cachedSnap = snap;
+    this.#cachedContext = context;
+    return context;
   }
 
   protected override connected(): void {
+    this.#cachedContext = null;
     this.addCleanup(
       provideBriefingContext(this, {
         getValue: () => this.#contextValue(),
@@ -479,6 +568,7 @@ export class BriefingElement extends MeteoBriefingElement {
   }
 
   override attributeChangedCallback(name: string): void {
+    this.#cachedContext = null;
     if (!this.isConnected) return;
     if (name === "site") {
       const nextSite = this.getAttribute("site");
@@ -524,6 +614,7 @@ export class BriefingElement extends MeteoBriefingElement {
   }
 
   #teardownStore(): void {
+    this.#cachedContext = null;
     this.#unsubscribeStore?.();
     this.#unsubscribeStore = null;
     this.#ownedStore?.destroy();
@@ -532,6 +623,7 @@ export class BriefingElement extends MeteoBriefingElement {
   }
 
   #syncStore(): void {
+    this.#cachedContext = null;
     if (this.#externalStore) {
       this.#unsubscribeStore?.();
       this.#ownedStore?.destroy();

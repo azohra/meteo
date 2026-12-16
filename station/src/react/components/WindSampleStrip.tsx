@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { resolveDisplay } from "../../display.js";
 import {
   SAMPLE_STRIP_CLASS,
@@ -7,12 +7,12 @@ import {
   sampleStripGate,
   sampleStripScene,
 } from "../../scene/index.js";
-import { renderScene } from "./SceneTree.js";
 import type { FavorableDirection } from "../../instruments.js";
 import type { LiveSamples, Station } from "../../contract.js";
 import type { SpeedUnit } from "../../derive.js";
 import type { FormatTime, StationStringOverrides, StationStrings } from "../../strings.js";
 import { useMeasuredChartWidth } from "../hooks/useMeasuredChartWidth.js";
+import { InteractivePlotSvg } from "../lib/interactive-plot.js";
 import { usePinnedCursor } from "../lib/use-pinned-cursor.js";
 import { Readout } from "./Readout.js";
 import { resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
@@ -108,16 +108,20 @@ function MeasuredStrip({
   width: number;
   words: StationStrings;
 }) {
-  const scene = sampleStripScene({
-    favorableDirections,
-    formatTime,
-    plotHeight,
-    samples,
-    stationName,
-    unit,
-    width,
-    words,
-  });
+  const scene = useMemo(
+    () =>
+      sampleStripScene({
+        favorableDirections,
+        formatTime,
+        plotHeight,
+        samples,
+        stationName,
+        unit,
+        width,
+        words,
+      }),
+    [favorableDirections, formatTime, plotHeight, samples, stationName, unit, width, words],
+  );
   const pinned = usePinnedCursor(scene);
   const { readout, cursor } = scene.inspect(pinned.activeIndex);
 
@@ -130,15 +134,18 @@ function MeasuredStrip({
         parts={readout.span}
         strong={readout.strong}
       />
-      {renderScene(
-        scene.draw(cursor, {
+      <InteractivePlotSvg
+        cursor={cursor}
+        frame={scene.frame}
+        hit={{
           onClick: pinned.handleClick,
           onKeyDown: pinned.handleKeyDown,
           onPointerLeave: pinned.handlePointerLeave,
           onPointerMove: pinned.handlePointerMove,
-          tabindex: 0,
-        }),
-      )}
+        }}
+        staticChildren={scene.staticChildren}
+        svg={scene.svg}
+      />
     </>
   );
 }

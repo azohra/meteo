@@ -117,6 +117,78 @@ describe("memoryStationArchive & JSONL persistence", () => {
     ]);
   });
 
+  it("merges large reversed backfill batches with exact overwrite and capacity trimming semantics", async () => {
+    const archive = memoryStationArchive({ maxSamplesPerStation: 5 });
+    const baseMs = Date.parse("2026-08-05T12:00:00.000Z");
+    await archive.append("s1", [
+      sample(new Date(baseMs + 2 * 60_000).toISOString(), 2),
+      sample(new Date(baseMs + 4 * 60_000).toISOString(), 4),
+      sample(new Date(baseMs + 6 * 60_000).toISOString(), 6),
+    ]);
+    /* Incoming batch has newer + older + duplicate overwrites of existing timestamps. */
+    await archive.append("s1", [
+      sample(new Date(baseMs + 8 * 60_000).toISOString(), 8),
+      sample(new Date(baseMs + 4 * 60_000).toISOString(), 40),
+      sample(new Date(baseMs + 4 * 60_000).toISOString(), 41),
+      sample(new Date(baseMs + 1 * 60_000).toISOString(), 1),
+      sample(new Date(baseMs + 3 * 60_000).toISOString(), 3),
+      sample(new Date(baseMs + 5 * 60_000).toISOString(), 5),
+    ]);
+    const all = await archive.readAll?.("s1");
+    expect(all?.map((p) => [p.observedAt, p.windAvgMps])).toEqual([
+      [new Date(baseMs + 3 * 60_000).toISOString(), 3],
+      [new Date(baseMs + 4 * 60_000).toISOString(), 41],
+      [new Date(baseMs + 5 * 60_000).toISOString(), 5],
+      [new Date(baseMs + 6 * 60_000).toISOString(), 6],
+      [new Date(baseMs + 8 * 60_000).toISOString(), 8],
+    ]);
+
+    /* Large reversed batch stays strictly sorted ascending. */
+    const big = memoryStationArchive();
+    const reversed = Array.from({ length: 2_000 }, (_, i) =>
+      sample(new Date(baseMs + (1_999 - i) * 60_000).toISOString(), (i % 10) + 1),
+    );
+    await big.append("s2", reversed);
+    const bigAll = (await big.readAll?.("s2")) ?? [];
+    expect(bigAll).toHaveLength(2_000);
+    expect(bigAll[0]?.observedAt).toBe(new Date(baseMs).toISOString());
+    expect(bigAll[1_999]?.observedAt).toBe(new Date(baseMs + 1_999 * 60_000).toISOString());
+  });
+
+  it("parseArchiveJsonl strips unknown keys, preserves optional metrics, handles CRLF, and rejects schema violations", () => {
+    const rich = {
+      ...sample("2026-08-05T12:00:00.000Z", 5, 180),
+      windVectorAvgMps: 4.5,
+      temperatureMinC: 16,
+      temperatureMaxC: 20,
+      seaLevelPressureMinHpa: 1012,
+      seaLevelPressureMaxHpa: 1015,
+      unknownExtraKey: "drop-me",
+    };
+    const parsed = parseArchiveJsonl(`${JSON.stringify(rich)}\r\n`);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).not.toHaveProperty("unknownExtraKey");
+    expect(parsed[0]?.windVectorAvgMps).toBe(4.5);
+    expect(parsed[0]?.seaLevelPressureMaxHpa).toBe(1015);
+
+    /* Rejects every schema constraint just like historyPointSchema.parse. */
+    expect(() => parseArchiveJsonl("[]\n")).toThrow();
+    expect(() => parseArchiveJsonl("null\n")).toThrow();
+    expect(() => parseArchiveJsonl(`${JSON.stringify(sample("not-a-date", 5))}\n`)).toThrow();
+    expect(() =>
+      parseArchiveJsonl(`${JSON.stringify(sample("2026-08-05T12:00:00.000Z", -1))}\n`),
+    ).toThrow();
+    expect(() =>
+      parseArchiveJsonl(`${JSON.stringify(sample("2026-08-05T12:00:00.000Z", 5, 360))}\n`),
+    ).toThrow();
+    expect(() =>
+      parseArchiveJsonl(
+        `${JSON.stringify({ ...sample("2026-08-05T12:00:00.000Z", 5), seaLevelPressureHpa: 0 })}\n`,
+      ),
+    ).toThrow();
+    expect(() => parseArchiveJsonl("\nnot json\n")).toThrow("line 2");
+  });
+
   it("skips redundant archive.append calls on repeated polls with unchanged observations", async () => {
     const backing = memoryStationArchive();
     let appendCalls = 0;

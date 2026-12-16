@@ -47,11 +47,14 @@ export class PinnedCursor {
 
   handlePointerMove(event: PointerEvent): void {
     if (event.pointerType === "touch") return;
-    this.#previewIndex = this.#indexAtPoint(event.clientX);
+    const next = this.#indexAtPoint(event.clientX);
+    if (next === this.#previewIndex) return;
+    this.#previewIndex = next;
     this.#onChange();
   }
 
   handlePointerLeave(): void {
+    if (this.#previewIndex === null) return;
     this.#previewIndex = null;
     this.#onChange();
   }

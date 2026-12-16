@@ -3,7 +3,7 @@ import type { DirectionArc } from "@azohra/meteo.core";
 import type { HistoryPoint } from "./contract.js";
 import type { ClimatologyCell, StationClimatology } from "./contract-climatology.js";
 import { CALM_THRESHOLD_MPS, isCalm, normalizeDegrees } from "./derive.js";
-import { speedBand } from "./geometry.js";
+import { parsedTimestampsOf, speedBand } from "./geometry.js";
 import type { DailyPatternSlot, RoseSector, WindRoseSummary } from "./geometry.js";
 
 /* Sums (not means) accumulate into (month, slot, sector) buckets so any
@@ -54,58 +54,86 @@ export function createClimatologyAccumulator(
   return { params, cells: new Map(), coveredSlots: new Map() };
 }
 
+const DAY_MS = 86_400_000;
+
 export function foldClimatologyPoints(
   accumulator: ClimatologyAccumulator,
   points: ReadonlyArray<HistoryPoint>,
 ): void {
   const { sectorCount, slotMinutes, thresholdsMps, utcOffsetMinutes } = accumulator.params;
   const sectorWidth = 360 / sectorCount;
-  for (const point of points) {
-    const localMs = Date.parse(point.observedAt) + utcOffsetMinutes * 60_000;
-    const local = new Date(localMs);
-    const month = local.getUTCMonth() + 1;
-    const minuteOfDay = local.getUTCHours() * 60 + local.getUTCMinutes();
+  const offsetMs = utcOffsetMinutes * 60_000;
+  const bandCount = thresholdsMps.length + 1;
+  const { ms: timestamps } = parsedTimestampsOf(points);
+
+  let lastDay = Number.NaN;
+  let lastSlot = -1;
+  let year = 0;
+  let month = 0;
+  let dayOfMonth = 0;
+  let covered: Set<string> | undefined;
+  let cell: MutableCell | undefined;
+
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index] as HistoryPoint;
+    const localMs = (timestamps[index] as number) + offsetMs;
+    const dayNumber = Math.floor(localMs / DAY_MS);
+    const minuteOfDay = Math.floor((localMs - dayNumber * DAY_MS) / 60_000);
     const slot = Math.floor(minuteOfDay / slotMinutes);
-    const year = local.getUTCFullYear();
-    let covered = accumulator.coveredSlots.get(year);
-    if (covered == null) {
-      covered = new Set();
-      accumulator.coveredSlots.set(year, covered);
+
+    if (dayNumber !== lastDay) {
+      lastDay = dayNumber;
+      lastSlot = -1;
+      const localDate = new Date(dayNumber * DAY_MS);
+      year = localDate.getUTCFullYear();
+      month = localDate.getUTCMonth() + 1;
+      dayOfMonth = localDate.getUTCDate();
+      covered = accumulator.coveredSlots.get(year);
+      if (covered == null) {
+        covered = new Set();
+        accumulator.coveredSlots.set(year, covered);
+      }
     }
-    covered.add(`${month}/${local.getUTCDate()}/${slot}`);
-    const key = `${month}/${slot}`;
-    let cell = accumulator.cells.get(key);
-    if (cell == null) {
-      cell = { sampleCount: 0, calmCount: 0, sectors: new Map() };
-      accumulator.cells.set(key, cell);
+
+    if (slot !== lastSlot) {
+      lastSlot = slot;
+      (covered as Set<string>).add(`${month}/${dayOfMonth}/${slot}`);
+      const key = `${month}/${slot}`;
+      cell = accumulator.cells.get(key);
+      if (cell == null) {
+        cell = { sampleCount: 0, calmCount: 0, sectors: new Map() };
+        accumulator.cells.set(key, cell);
+      }
     }
-    cell.sampleCount += 1;
+
+    const activeCell = cell as MutableCell;
+    activeCell.sampleCount += 1;
     if (isCalm(point.windAvgMps)) {
-      cell.calmCount += 1;
+      activeCell.calmCount += 1;
       continue;
     }
     if (point.windDirectionDeg == null) continue;
     const bearing = normalizeDegrees(point.windDirectionDeg);
     const sectorIndex = Math.round(bearing / sectorWidth) % sectorCount;
-    let sector = cell.sectors.get(sectorIndex);
+    let sector = activeCell.sectors.get(sectorIndex);
     if (sector == null) {
       sector = {
         count: 0,
         uSum: 0,
         vSum: 0,
         speedSumMps: 0,
-        bandCounts: Array.from({ length: thresholdsMps.length + 1 }, () => 0),
+        bandCounts: Array.from({ length: bandCount }, () => 0),
         maxGustMps: null,
       };
-      cell.sectors.set(sectorIndex, sector);
+      activeCell.sectors.set(sectorIndex, sector);
     }
     const components = windToComponents(point.windAvgMps, bearing);
     sector.count += 1;
     sector.uSum += components.uMps;
     sector.vSum += components.vMps;
     sector.speedSumMps += point.windAvgMps;
-    sector.bandCounts[speedBand(point.windAvgMps, thresholdsMps)] =
-      (sector.bandCounts[speedBand(point.windAvgMps, thresholdsMps)] ?? 0) + 1;
+    const band = speedBand(point.windAvgMps, thresholdsMps);
+    sector.bandCounts[band] = (sector.bandCounts[band] ?? 0) + 1;
     if (point.windGustMps != null) {
       sector.maxGustMps =
         sector.maxGustMps == null

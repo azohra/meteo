@@ -46,6 +46,6 @@ export function renderOptional(node: SceneNode | null): ReactNode {
 }
 
 /** A run of children with no element of their own to sit in. */
-export function renderChildren(children: SceneChild[]): ReactNode {
+export function renderChildren(children: ReadonlyArray<SceneChild>): ReactNode {
   return children.map(renderChild);
 }

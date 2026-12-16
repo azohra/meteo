@@ -1,6 +1,6 @@
 import { normalizeDegrees, type DirectionArc } from "@azohra/meteo.core";
 import type { ForecastHour, SiteContext, SiteContextEntry, SiteForecast } from "../../contract.js";
-import { localDateKey } from "../../derive/day-window.js";
+import { ensureTimeZone, localDateKey, localIsoMinute } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
 import type { AnalyzeThresholds, WindCeilings } from "../vocabulary.js";
 
@@ -85,32 +85,12 @@ export function stepHoursOf(profile: SiteForecast): number {
   return Math.max(1, Math.round((second - first) / 3_600_000));
 }
 
-const localClockFormatters = new Map<string, Intl.DateTimeFormat>();
-
 export function citedInstantFactory(timeZone: string): (validAt: string) => CitedInstant {
-  let formatter = localClockFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-CA", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-      timeZone,
-    });
-    localClockFormatters.set(timeZone, formatter);
-  }
-  const format = formatter;
-  return (validAt: string) => {
-    const parts = Object.fromEntries(
-      format.formatToParts(new Date(validAt)).map(({ type, value }) => [type, value]),
-    );
-    return {
-      validAt,
-      local: `${parts["year"]}-${parts["month"]}-${parts["day"]}T${parts["hour"]}:${parts["minute"]}`,
-    };
-  };
+  ensureTimeZone(timeZone);
+  return (validAt: string) => ({
+    validAt,
+    local: localIsoMinute(validAt, timeZone),
+  });
 }
 
 /** Rounds to one decimal place (contract precision for altitude and distance values in metres). */

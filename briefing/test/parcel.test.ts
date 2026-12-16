@@ -175,6 +175,42 @@ describe("parcelAscent", () => {
       expect(Number.isFinite(sample.buoyancyC)).toBe(true);
     }
   });
+
+  it("matches the zero-entrainment RK2 limit across dry, saturated, and pressure-profile columns", () => {
+    const cases = [
+      {
+        surface: { temperatureC: 26, dewPointC: 12, elevationM: 900, pressureHpa: 912 },
+        levels: [
+          { heightM: 1400, pressureHpa: 860, temperatureC: 21, dewPointC: 6 },
+          { heightM: 2200, pressureHpa: 780, temperatureC: 14, dewPointC: 1 },
+          { heightM: 3200, pressureHpa: 690, temperatureC: 5, dewPointC: -8 },
+          { heightM: 4400, pressureHpa: 590, temperatureC: -5, dewPointC: -18 },
+        ],
+      },
+      {
+        surface: { temperatureC: 18, dewPointC: 18, elevationM: 500, seaLevelPressureHpa: 1005 },
+        levels: [
+          { heightM: 1200, temperatureC: 14, dewPointC: 12 },
+          { heightM: 2800, temperatureC: 4, dewPointC: -2 },
+          { heightM: 4200, temperatureC: -6, dewPointC: -14 },
+        ],
+      },
+    ];
+    for (const { surface, levels } of cases) {
+      const undiluted = parcelAscent(surface, levels);
+      const rk2Limit = parcelAscent(surface, levels, { entrainmentPerM: 1e-15 });
+      expect(undiluted.lclM).not.toBeNull();
+      expect(Math.abs(undiluted.lclM! - rk2Limit.lclM!)).toBeLessThan(0.05);
+      for (let i = 0; i < levels.length; i += 1) {
+        expect(
+          Math.abs(undiluted.levels[i].parcelTempC - rk2Limit.levels[i].parcelTempC),
+        ).toBeLessThan(1e-3);
+        expect(Math.abs(undiluted.levels[i].buoyancyC - rk2Limit.levels[i].buoyancyC)).toBeLessThan(
+          1e-3,
+        );
+      }
+    }
+  });
 });
 
 describe("triggerTemperature", () => {

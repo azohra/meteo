@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { pressureAltitudeTicks } from "../src/scene/altitude-axis.js";
-import { buildMeteogramScene, DEFAULT_OVERLAYS } from "../src/scene/index.js";
+import {
+  buildMeteogramScene,
+  cursorReading,
+  DEFAULT_OVERLAYS,
+  prepareMeteogramData,
+  xForHour,
+  yForAltitude,
+} from "../src/scene/index.js";
 import {
   deterministicSceneProfile,
   ensembleSceneProfile,
@@ -666,5 +673,38 @@ describe("complete overlay control", () => {
         (label) => label.className === "meteo-gram-isotherm-label" && label.text === "30°",
       ),
     ).toBe(true);
+  });
+
+  it("defers thermal-index and relative-humidity node computation when their overlays are off while preserving cursorReading parity", () => {
+    const profile = deterministicSceneProfile();
+    const defaultData = prepareMeteogramData(profile, TZ);
+    const tiDescriptor = Object.getOwnPropertyDescriptor(defaultData.sampling[0], "thermalIndexC");
+    const rhDescriptor = Object.getOwnPropertyDescriptor(
+      defaultData.sampling[0],
+      "relativeHumidityPercent",
+    );
+    expect(tiDescriptor?.get).toBeTypeOf("function");
+    expect(rhDescriptor?.get).toBeTypeOf("function");
+    expect(tiDescriptor?.enumerable).toBe(true);
+    expect(rhDescriptor?.enumerable).toBe(true);
+
+    // Memoized on demand and identical to eager overlay computation.
+    const firstTi = defaultData.sampling[3].thermalIndexC;
+    expect(defaultData.sampling[3].thermalIndexC).toBe(firstTi);
+
+    const defaultScene = buildMeteogramScene(profile, TZ);
+    const eagerScene = buildMeteogramScene(profile, {
+      ...TZ,
+      overlays: { thermalIndex: true, relativeHumidity: true },
+    });
+    const x = xForHour(defaultScene, 3);
+    const y = yForAltitude(defaultScene, 1800);
+    const lazyReading = cursorReading(defaultScene, x, y);
+    const eagerReading = cursorReading(eagerScene, x, y);
+    expect(lazyReading?.thermalIndexC).toBeCloseTo(eagerReading!.thermalIndexC!, 9);
+    expect(lazyReading?.relativeHumidityPercent).toBeCloseTo(
+      eagerReading!.relativeHumidityPercent!,
+      9,
+    );
   });
 });

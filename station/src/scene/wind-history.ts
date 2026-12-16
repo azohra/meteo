@@ -8,6 +8,7 @@ import {
   compareWindow,
   historyGaps,
   isCalmHistory,
+  parsedTimestampsOf,
   thinVanes,
   windowPoints,
 } from "../geometry.js";
@@ -69,6 +70,8 @@ export type WindChartScene = {
   points: ReadonlyArray<HistoryPoint>;
   readout: { ariaLabel: string; className: string };
   svg: { ariaLabel: string; className: string; height: number; viewBox: string; width: number };
+  /** Static plot layers below the cursor and hit area, built once per scene. */
+  staticChildren: ReadonlyArray<SceneChild>;
   /** The whole drawing; the cursor from `inspect` slots in above the hit area. */
   draw: (cursor: SceneChild[], hit: Record<string, SceneAttrValue>) => SceneNode;
   inspect: (activeIndex: number | null) => WindChartInspection;
@@ -129,6 +132,61 @@ export function windChartScene(input: {
       : compareTracePoints(comparePoints, scales, compareOffsetDays);
 
   const boundsMps = thresholds == null ? null : thresholdsToMps(thresholds);
+  const timestamps = parsedTimestampsOf(points).ms;
+  const [toRowLabel, avgRowLabel] = windRowLabels(frame, words);
+
+  const staticChildren: SceneChild[] = [
+    el(
+      "defs",
+      undefined,
+      gapHatchPattern(hatchId),
+      el(
+        "clipPath",
+        { id: `${hatchId}-plot` },
+        el("rect", {
+          height: frame.plotBottom - frame.plotTop,
+          width: frame.right - frame.left,
+          x: frame.left,
+          y: frame.plotTop,
+        }),
+      ),
+    ),
+    ...windZoneRects(boundsMps, frame, scales),
+    ...nightRects(points, frame, scales, input.night),
+    ...speedGridLines(frame, scales, shown),
+    ...windThresholdLines(thresholds, boundsMps, unit, frame, scales, shown),
+    ...vaneGuideLines(vanes, frame, scales),
+    ...gaps.map(([startMs, endMs]) =>
+      gapHatchRect(
+        hatchId,
+        frame,
+        startMs,
+        scales.xAtMs(startMs),
+        scales.xAtMs(endMs) - scales.xAtMs(startMs),
+      ),
+    ),
+    band == null ? null : el("polygon", { class: "meteo-wind-band", points: band }),
+    compareTrace == null
+      ? null
+      : el("polyline", {
+          class: "meteo-wind-compare",
+          "clip-path": `url(#${hatchId}-plot)`,
+          points: compareTrace,
+        }),
+    ...gradedMeanTrace(points, scales, boundsMps),
+    ...windThresholdLabels(thresholds, boundsMps, unit, frame, scales, shown),
+    isCalmHistory(points) ? calmNoteText(frame, words) : null,
+    toRowLabel,
+    ...vaneCellList.map((vane) => ({ ...vane.mark, key: `vm-${vane.key}` })),
+    ...vaneCellList.flatMap((vane) =>
+      vane.label == null ? [] : [{ ...vane.label, key: `vl-${vane.key}` }],
+    ),
+    avgRowLabel,
+    ...vaneCellList.flatMap((vane) =>
+      vane.value == null ? [] : [{ ...vane.value, key: `vv-${vane.key}` }],
+    ),
+    ...vaneTickTexts(vanes, frame, scales, (timeMs) => formatTime(new Date(timeMs))),
+  ];
 
   return {
     frame,
@@ -142,6 +200,7 @@ export function windChartScene(input: {
       viewBox: `0 0 ${frame.width} ${frame.height}`,
       width: frame.width,
     },
+    staticChildren,
     draw: (cursor, hit) =>
       el(
         "svg",
@@ -153,56 +212,7 @@ export function windChartScene(input: {
           viewBox: `0 0 ${frame.width} ${frame.height}`,
           width: frame.width,
         },
-        el(
-          "defs",
-          undefined,
-          gapHatchPattern(hatchId),
-          el(
-            "clipPath",
-            { id: `${hatchId}-plot` },
-            el("rect", {
-              height: frame.plotBottom - frame.plotTop,
-              width: frame.right - frame.left,
-              x: frame.left,
-              y: frame.plotTop,
-            }),
-          ),
-        ),
-        windZoneRects(boundsMps, frame, scales),
-        nightRects(points, frame, scales, input.night),
-        speedGridLines(frame, scales, shown),
-        windThresholdLines(thresholds, boundsMps, unit, frame, scales, shown),
-        vaneGuideLines(vanes, frame, scales),
-        gaps.map(([startMs, endMs]) =>
-          gapHatchRect(
-            hatchId,
-            frame,
-            startMs,
-            scales.xAtMs(startMs),
-            scales.xAtMs(endMs) - scales.xAtMs(startMs),
-          ),
-        ),
-        band == null ? null : el("polygon", { class: "meteo-wind-band", points: band }),
-        compareTrace == null
-          ? null
-          : el("polyline", {
-              class: "meteo-wind-compare",
-              "clip-path": `url(#${hatchId}-plot)`,
-              points: compareTrace,
-            }),
-        gradedMeanTrace(points, scales, boundsMps),
-        windThresholdLabels(thresholds, boundsMps, unit, frame, scales, shown),
-        isCalmHistory(points) ? calmNoteText(frame, words) : null,
-        windRowLabels(frame, words)[0],
-        vaneCellList.map((vane) => ({ ...vane.mark, key: `vm-${vane.key}` })),
-        vaneCellList.flatMap((vane) =>
-          vane.label == null ? [] : [{ ...vane.label, key: `vl-${vane.key}` }],
-        ),
-        windRowLabels(frame, words)[1],
-        vaneCellList.flatMap((vane) =>
-          vane.value == null ? [] : [{ ...vane.value, key: `vv-${vane.key}` }],
-        ),
-        vaneTickTexts(vanes, frame, scales, (timeMs) => formatTime(new Date(timeMs))),
+        staticChildren,
         cursor,
         keyed("hit", "rect", {
           class: "meteo-hit",
@@ -216,7 +226,7 @@ export function windChartScene(input: {
       ),
     inspect: (activeIndex) => {
       const active = activeIndex == null ? undefined : points[activeIndex];
-      if (active == null) {
+      if (active == null || activeIndex == null) {
         return {
           readout: {
             strong: `${formatTime(new Date(scales.startMs))}–${formatTime(new Date(scales.endMs))}`,
@@ -242,9 +252,10 @@ export function windChartScene(input: {
                 text: ` ${compassDirection(active.windDirectionDeg)} ${Math.round(active.windDirectionDeg)}°`,
               },
             ];
-      const x = scales.xAt(active.observedAt);
+      const observedMs = timestamps[activeIndex] as number;
+      const x = scales.xAtMs(observedMs);
       return {
-        readout: { strong: formatTime(new Date(active.observedAt)), span },
+        readout: { strong: formatTime(new Date(observedMs)), span },
         cursor: [
           {
             ...plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.vaneRow + 9),

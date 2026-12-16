@@ -4,6 +4,7 @@ import {
   VANE_TARGET,
   chartScalesOf,
   meanDirectionDegOf,
+  parsedTimestampsOf,
   thinVanesOf,
   tracePointsOf,
   type ChartFrame,
@@ -32,10 +33,12 @@ export function sampleRuns(
   toleranceFactor: number = SAMPLE_GAP_TOLERANCE_FACTOR,
 ): LiveSample[][] {
   const limitMs = samples.intervalSeconds * 1_000 * toleranceFactor;
+  const { ms: timestamps } = parsedTimestampsOf(samples.points);
   const runs: LiveSample[][] = [];
   let previousMs = Number.NEGATIVE_INFINITY;
-  for (const sample of samples.points) {
-    const ms = Date.parse(sample.observedAt);
+  for (let index = 0; index < samples.points.length; index += 1) {
+    const sample = samples.points[index] as LiveSample;
+    const ms = timestamps[index] as number;
     const run = runs[runs.length - 1];
     if (run && ms - previousMs <= limitMs) {
       run.push(sample);
@@ -101,12 +104,13 @@ export function samplesSummary(samples: LiveSamples): SamplesSummary | null {
     sum += sample.windMps;
     if (sample.windMps > peak.windMps) peak = sample;
   }
+  const { ms } = parsedTimestampsOf(points);
   return {
     latest,
     peakMps: peak.windMps,
     peakAt: peak.observedAt,
     meanMps: sum / points.length,
     meanDirectionDeg: sampleMeanDirectionDeg(points),
-    spanSeconds: (Date.parse(latest.observedAt) - Date.parse(first.observedAt)) / 1_000,
+    spanSeconds: ((ms[points.length - 1] as number) - (ms[0] as number)) / 1_000,
   };
 }

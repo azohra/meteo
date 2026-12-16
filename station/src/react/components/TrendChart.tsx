@@ -1,12 +1,12 @@
 "use client";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { resolveDisplay } from "../../display.js";
 import { TREND_CLASS, readoutAriaLive, trendGate, trendScene } from "../../scene/index.js";
-import { renderScene } from "./SceneTree.js";
 import type { History, Station } from "../../contract.js";
 import type { TrendSeries } from "../../geometry.js";
 import type { FormatTime, StationStringOverrides, StationStrings } from "../../strings.js";
 import { useMeasuredChartWidth } from "../hooks/useMeasuredChartWidth.js";
+import { InteractivePlotSvg } from "../lib/interactive-plot.js";
 import { usePinnedCursor } from "../lib/use-pinned-cursor.js";
 import { Readout } from "./Readout.js";
 import { requireResolved, resolveStation, useStationFeedContext } from "./StationFeedProvider.js";
@@ -78,7 +78,10 @@ function MeasuredTrend({
   width: number;
   words: StationStrings;
 }) {
-  const scene = trendScene({ formatTime, history, series, stationName, width, words });
+  const scene = useMemo(
+    () => trendScene({ formatTime, history, series, stationName, width, words }),
+    [formatTime, history, series, stationName, width, words],
+  );
   const pinned = usePinnedCursor(scene);
   const { readout, cursor } = scene.inspect(pinned.activeIndex);
 
@@ -91,15 +94,18 @@ function MeasuredTrend({
         parts={[{ kind: "text", text: readout.span }]}
         strong={readout.strong}
       />
-      {renderScene(
-        scene.draw(cursor, {
+      <InteractivePlotSvg
+        cursor={cursor}
+        frame={scene.frame}
+        hit={{
           onClick: pinned.handleClick,
           onKeyDown: pinned.handleKeyDown,
           onPointerLeave: pinned.handlePointerLeave,
           onPointerMove: pinned.handlePointerMove,
-          tabindex: 0,
-        }),
-      )}
+        }}
+        staticChildren={scene.staticChildren}
+        svg={scene.svg}
+      />
     </>
   );
 }

@@ -990,8 +990,440 @@ const siteForecastGuard = versionedGuard<SiteForecast>([
   { version: SITE_FORECAST_SCHEMA_VERSION, schema: siteForecastSchema },
 ]);
 
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const UTC_INSTANT_RE =
+  /^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$/;
+const INVALID_SCALAR = Symbol("invalid-scalar");
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isPositiveSafeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function isNonNegativeSafeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isUtcInstantString(value: unknown): value is string {
+  return typeof value === "string" && UTC_INSTANT_RE.test(value);
+}
+
+function isSlugString(value: unknown): value is string {
+  return typeof value === "string" && SLUG_RE.test(value);
+}
+
+/**
+ * Direct-dispatch validator for `Scalar` (`number | EnsembleValue`), avoiding
+ * Zod union branch backtracking and issue allocations on every ensemble cell.
+ * Any rejected value falls back to `siteForecastGuard` for canonical Zod errors.
+ */
+function parseFastScalar(value: unknown): Scalar | typeof INVALID_SCALAR {
+  if (typeof value === "number") return Number.isFinite(value) ? value : INVALID_SCALAR;
+  if (!isPlainObject(value)) return INVALID_SCALAR;
+  const members = value["members"];
+  if (Object.is(members, 0)) {
+    if (
+      value["p10"] !== null ||
+      value["p25"] !== null ||
+      value["p50"] !== null ||
+      value["p75"] !== null ||
+      value["p90"] !== null
+    ) {
+      return INVALID_SCALAR;
+    }
+    const ceiledMembers = value["ceiledMembers"];
+    if (ceiledMembers === undefined) {
+      return "ceiledMembers" in value && Object.hasOwn(value, "ceiledMembers")
+        ? {
+            members: 0,
+            p10: null,
+            p25: null,
+            p50: null,
+            p75: null,
+            p90: null,
+            ceiledMembers: undefined,
+          }
+        : { members: 0, p10: null, p25: null, p50: null, p75: null, p90: null };
+    }
+    if (Object.is(ceiledMembers, 0)) {
+      return {
+        members: 0,
+        p10: null,
+        p25: null,
+        p50: null,
+        p75: null,
+        p90: null,
+        ceiledMembers: 0,
+      };
+    }
+    return INVALID_SCALAR;
+  }
+  if (!isPositiveSafeInt(members)) return INVALID_SCALAR;
+  const p10 = value["p10"];
+  const p25 = value["p25"];
+  const p50 = value["p50"];
+  const p75 = value["p75"];
+  const p90 = value["p90"];
+  if (
+    !isFiniteNumber(p10) ||
+    !isFiniteNumber(p25) ||
+    !isFiniteNumber(p50) ||
+    !isFiniteNumber(p75) ||
+    !isFiniteNumber(p90)
+  ) {
+    return INVALID_SCALAR;
+  }
+  const ceiledMembers = value["ceiledMembers"];
+  if (ceiledMembers === undefined) {
+    return "ceiledMembers" in value && Object.hasOwn(value, "ceiledMembers")
+      ? { members, p10, p25, p50, p75, p90, ceiledMembers: undefined }
+      : { members, p10, p25, p50, p75, p90 };
+  }
+  if (!isNonNegativeSafeInt(ceiledMembers)) return INVALID_SCALAR;
+  return { members, p10, p25, p50, p75, p90, ceiledMembers };
+}
+
+function parseFastNullableScalar(value: unknown): Scalar | null | typeof INVALID_SCALAR {
+  if (value === null) return null;
+  return parseFastScalar(value);
+}
+
+function assignOptionalScalar<T extends object, K extends keyof T>(
+  raw: Record<string, unknown>,
+  out: T,
+  key: K & string,
+): boolean {
+  const value = raw[key];
+  if (value !== undefined) {
+    const parsed = parseFastScalar(value);
+    if (parsed === INVALID_SCALAR) return false;
+    (out as Record<string, unknown>)[key] = parsed;
+  } else if (key in raw && Object.hasOwn(raw, key)) {
+    (out as Record<string, unknown>)[key] = undefined;
+  }
+  return true;
+}
+
+function parseFastSurface(value: unknown): ForecastSurface | null {
+  if (!isPlainObject(value)) return null;
+  const seaLevelPressureHpa = parseFastScalar(value["seaLevelPressureHpa"]);
+  if (seaLevelPressureHpa === INVALID_SCALAR) return null;
+  const temperatureC = parseFastScalar(value["temperatureC"]);
+  if (temperatureC === INVALID_SCALAR) return null;
+  const dewPointC = parseFastScalar(value["dewPointC"]);
+  if (dewPointC === INVALID_SCALAR) return null;
+  const windSpeedMps = parseFastScalar(value["windSpeedMps"]);
+  if (windSpeedMps === INVALID_SCALAR) return null;
+  const windDirectionDeg = parseFastScalar(value["windDirectionDeg"]);
+  if (windDirectionDeg === INVALID_SCALAR) return null;
+  const cloudCoverPercent = parseFastScalar(value["cloudCoverPercent"]);
+  if (cloudCoverPercent === INVALID_SCALAR) return null;
+  const precipitationMmHr = parseFastScalar(value["precipitationMmHr"]);
+  if (precipitationMmHr === INVALID_SCALAR) return null;
+  const sensibleHeatFluxWm2 = parseFastScalar(value["sensibleHeatFluxWm2"]);
+  if (sensibleHeatFluxWm2 === INVALID_SCALAR) return null;
+  const latentHeatFluxWm2 = parseFastScalar(value["latentHeatFluxWm2"]);
+  if (latentHeatFluxWm2 === INVALID_SCALAR) return null;
+
+  const out: ForecastSurface = {
+    seaLevelPressureHpa,
+    temperatureC,
+    dewPointC,
+    windSpeedMps,
+    windDirectionDeg,
+    cloudCoverPercent,
+    precipitationMmHr,
+    sensibleHeatFluxWm2,
+    latentHeatFluxWm2,
+  };
+  if (
+    !assignOptionalScalar(value, out, "windGustMps") ||
+    !assignOptionalScalar(value, out, "capeJkg") ||
+    !assignOptionalScalar(value, out, "cinJkg") ||
+    !assignOptionalScalar(value, out, "pblHeightM") ||
+    !assignOptionalScalar(value, out, "lowCloudPercent") ||
+    !assignOptionalScalar(value, out, "midCloudPercent") ||
+    !assignOptionalScalar(value, out, "highCloudPercent")
+  ) {
+    return null;
+  }
+  return out;
+}
+
+function parseFastLevel(value: unknown): ForecastLevel | null {
+  if (!isPlainObject(value)) return null;
+  const pressureHpa = parseFastScalar(value["pressureHpa"]);
+  if (pressureHpa === INVALID_SCALAR) return null;
+  const heightM = parseFastScalar(value["heightM"]);
+  if (heightM === INVALID_SCALAR) return null;
+  const temperatureC = parseFastScalar(value["temperatureC"]);
+  if (temperatureC === INVALID_SCALAR) return null;
+  const dewPointC = parseFastScalar(value["dewPointC"]);
+  if (dewPointC === INVALID_SCALAR) return null;
+  const windSpeedMps = parseFastScalar(value["windSpeedMps"]);
+  if (windSpeedMps === INVALID_SCALAR) return null;
+  const windDirectionDeg = parseFastScalar(value["windDirectionDeg"]);
+  if (windDirectionDeg === INVALID_SCALAR) return null;
+
+  const out: ForecastLevel = {
+    pressureHpa,
+    heightM,
+    temperatureC,
+    dewPointC,
+    windSpeedMps,
+    windDirectionDeg,
+  };
+  if (
+    !assignOptionalScalar(value, out, "verticalVelocityPaS") ||
+    !assignOptionalScalar(value, out, "cloudFractionPercent")
+  ) {
+    return null;
+  }
+  return out;
+}
+
+function parseFastDerived(value: unknown): ForecastDerived | null {
+  if (!isPlainObject(value)) return null;
+  const boundaryLayerTopM = parseFastNullableScalar(value["boundaryLayerTopM"]);
+  if (boundaryLayerTopM === INVALID_SCALAR) return null;
+  const thermalVelocityMps = parseFastScalar(value["thermalVelocityMps"]);
+  if (thermalVelocityMps === INVALID_SCALAR) return null;
+  const cloudBaseM = parseFastScalar(value["cloudBaseM"]);
+  if (cloudBaseM === INVALID_SCALAR) return null;
+  const usableLiftTopM = parseFastNullableScalar(value["usableLiftTopM"]);
+  if (usableLiftTopM === INVALID_SCALAR) return null;
+  return { boundaryLayerTopM, thermalVelocityMps, cloudBaseM, usableLiftTopM };
+}
+
+function parseFastSmoke(value: unknown): ForecastSmoke | null {
+  if (!isPlainObject(value)) return null;
+  const surfaceUgm3 = parseFastScalar(value["surfaceUgm3"]);
+  if (surfaceUgm3 === INVALID_SCALAR) return null;
+  const columnMgm2 = parseFastScalar(value["columnMgm2"]);
+  if (columnMgm2 === INVALID_SCALAR) return null;
+  const aot = parseFastScalar(value["aot"]);
+  if (aot === INVALID_SCALAR) return null;
+  return { surfaceUgm3, columnMgm2, aot };
+}
+
+function parseFastSemantics(value: unknown): ForecastSemantics | null {
+  if (!isPlainObject(value)) return null;
+  const out: ForecastSemantics = {};
+  const gust = value["gust"];
+  if (gust !== undefined) {
+    if (gust !== "hourMax" && gust !== "instant") return null;
+    out.gust = gust;
+  } else if (Object.hasOwn(value, "gust")) {
+    out.gust = undefined;
+  }
+  const precipitation = value["precipitation"];
+  if (precipitation !== undefined) {
+    if (precipitation !== "instantRate" && precipitation !== "windowMeanRate") return null;
+    out.precipitation = precipitation;
+  } else if (Object.hasOwn(value, "precipitation")) {
+    out.precipitation = undefined;
+  }
+  const smoke = value["smoke"];
+  if (smoke !== undefined) {
+    if (smoke !== "radiativelyCoupled" && smoke !== "passive") return null;
+    out.smoke = smoke;
+  } else if (Object.hasOwn(value, "smoke")) {
+    out.smoke = undefined;
+  }
+  return out;
+}
+
+/**
+ * Structural fast path for `siteForecastSchema` v2: validates every contract
+ * constraint and strips unknown keys without Zod union backtracking on ensemble
+ * percentiles. Any failure returns null so callers fall back to `siteForecastGuard`.
+ */
+function fastParseSiteForecast(value: unknown): SiteForecast | null {
+  if (!isPlainObject(value)) return null;
+  if (value["schemaVersion"] !== SITE_FORECAST_SCHEMA_VERSION) return null;
+  const model = value["model"];
+  if (!isSlugString(model)) return null;
+
+  const rawRun = value["run"];
+  if (!isPlainObject(rawRun)) return null;
+  const referenceTime = rawRun["referenceTime"];
+  const generatedAt = rawRun["generatedAt"];
+  if (!isUtcInstantString(referenceTime) || !isUtcInstantString(generatedAt)) return null;
+  const run: ForecastRun = { referenceTime, generatedAt };
+  const runMembers = rawRun["members"];
+  if (runMembers !== undefined) {
+    if (!isPositiveSafeInt(runMembers)) return null;
+    run.members = runMembers;
+  } else if (Object.hasOwn(rawRun, "members")) {
+    run.members = undefined;
+  }
+
+  const rawSite = value["site"];
+  if (!isPlainObject(rawSite)) return null;
+  const siteId = rawSite["id"];
+  const siteName = rawSite["name"];
+  const latitude = rawSite["latitude"];
+  const longitude = rawSite["longitude"];
+  const modelElevationM = rawSite["modelElevationM"];
+  if (
+    !isSlugString(siteId) ||
+    typeof siteName !== "string" ||
+    siteName.length === 0 ||
+    !isFiniteNumber(latitude) ||
+    !isFiniteNumber(longitude) ||
+    !isFiniteNumber(modelElevationM)
+  ) {
+    return null;
+  }
+  const site: ForecastSite = {
+    id: siteId,
+    name: siteName,
+    latitude,
+    longitude,
+    modelElevationM,
+  };
+  const timeZone = rawSite["timeZone"];
+  if (timeZone !== undefined) {
+    if (typeof timeZone !== "string" || timeZone.length === 0) return null;
+    site.timeZone = timeZone;
+  } else if (Object.hasOwn(rawSite, "timeZone")) {
+    site.timeZone = undefined;
+  }
+
+  let hasSemantics = false;
+  let semantics: ForecastSemantics | undefined;
+  const rawSemantics = value["semantics"];
+  if (rawSemantics !== undefined) {
+    const parsedSemantics = parseFastSemantics(rawSemantics);
+    if (parsedSemantics === null) return null;
+    semantics = parsedSemantics;
+    hasSemantics = true;
+  } else if (Object.hasOwn(value, "semantics")) {
+    hasSemantics = true;
+  }
+
+  const rawHours = value["hours"];
+  if (!Array.isArray(rawHours)) return null;
+  const hours: ForecastHour[] = [];
+  for (let i = 0; i < rawHours.length; i += 1) {
+    const rawHour = rawHours[i];
+    if (!isPlainObject(rawHour)) return null;
+    const validAt = rawHour["validAt"];
+    if (!isUtcInstantString(validAt)) return null;
+    const surface = parseFastSurface(rawHour["surface"]);
+    if (surface === null) return null;
+    const rawLevels = rawHour["levels"];
+    if (!Array.isArray(rawLevels)) return null;
+    const levels: ForecastLevel[] = [];
+    for (let j = 0; j < rawLevels.length; j += 1) {
+      const level = parseFastLevel(rawLevels[j]);
+      if (level === null) return null;
+      levels.push(level);
+    }
+    const derived = parseFastDerived(rawHour["derived"]);
+    if (derived === null) return null;
+    const hour: ForecastHour = { validAt, surface, levels, derived };
+    const rawSmoke = rawHour["smoke"];
+    if (rawSmoke !== undefined) {
+      const smoke = parseFastSmoke(rawSmoke);
+      if (smoke === null) return null;
+      hour.smoke = smoke;
+    } else if ("smoke" in rawHour && Object.hasOwn(rawHour, "smoke")) {
+      hour.smoke = undefined;
+    }
+    hours.push(hour);
+  }
+
+  const out: SiteForecast = {
+    schemaVersion: SITE_FORECAST_SCHEMA_VERSION,
+    model,
+    run,
+    site,
+    hours,
+  };
+  if (hasSemantics) out.semantics = semantics;
+  return out;
+}
+
+/* Compile-time exhaustiveness guard: adding or renaming a field on any
+   SiteForecast Zod schema fails typecheck here until `fastParseSiteForecast`
+   handles it too. */
+type ExactKeys<T, K extends string> = [Exclude<keyof T, K>, Exclude<K, keyof T>] extends [
+  never,
+  never,
+]
+  ? true
+  : never;
+type AssertFastSiteForecastExhaustive = [
+  ExactKeys<SiteForecast, "schemaVersion" | "model" | "run" | "site" | "semantics" | "hours">,
+  ExactKeys<ForecastRun, "referenceTime" | "generatedAt" | "members">,
+  ExactKeys<
+    ForecastSite,
+    "id" | "name" | "latitude" | "longitude" | "modelElevationM" | "timeZone"
+  >,
+  ExactKeys<ForecastSemantics, "gust" | "precipitation" | "smoke">,
+  ExactKeys<ForecastHour, "validAt" | "surface" | "levels" | "derived" | "smoke">,
+  ExactKeys<
+    ForecastSurface,
+    | "seaLevelPressureHpa"
+    | "temperatureC"
+    | "dewPointC"
+    | "windSpeedMps"
+    | "windDirectionDeg"
+    | "cloudCoverPercent"
+    | "precipitationMmHr"
+    | "sensibleHeatFluxWm2"
+    | "latentHeatFluxWm2"
+    | "windGustMps"
+    | "capeJkg"
+    | "cinJkg"
+    | "pblHeightM"
+    | "lowCloudPercent"
+    | "midCloudPercent"
+    | "highCloudPercent"
+  >,
+  ExactKeys<
+    ForecastLevel,
+    | "pressureHpa"
+    | "heightM"
+    | "temperatureC"
+    | "dewPointC"
+    | "windSpeedMps"
+    | "windDirectionDeg"
+    | "verticalVelocityPaS"
+    | "cloudFractionPercent"
+  >,
+  ExactKeys<
+    ForecastDerived,
+    "boundaryLayerTopM" | "thermalVelocityMps" | "cloudBaseM" | "usableLiftTopM"
+  >,
+  ExactKeys<ForecastSmoke, "surfaceUgm3" | "columnMgm2" | "aot">,
+  ExactKeys<EnsembleValue, "members" | "p10" | "p25" | "p50" | "p75" | "p90" | "ceiledMembers">,
+];
+const _fastSiteForecastExhaustive: AssertFastSiteForecastExhaustive = [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+];
+void _fastSiteForecastExhaustive;
+
 export function parseSiteForecast(value: unknown): SiteForecast | null {
-  return siteForecastGuard.parse(value);
+  const fast = fastParseSiteForecast(value);
+  return fast !== null ? fast : siteForecastGuard.parse(value);
 }
 
 export function parseSiteForecastJson(text: string): SiteForecast | null {
@@ -999,7 +1431,8 @@ export function parseSiteForecastJson(text: string): SiteForecast | null {
 }
 
 export function safeParseSiteForecast(value: unknown): SafeParseResult<SiteForecast> {
-  return siteForecastGuard.safeParse(value);
+  const fast = fastParseSiteForecast(value);
+  return fast !== null ? { ok: true, value: fast } : siteForecastGuard.safeParse(value);
 }
 
 export function safeParseSiteForecastJson(text: string): SafeParseResult<SiteForecast> {
@@ -1269,23 +1702,14 @@ function tryParseJson(text: string): unknown {
   }
 }
 const scratchFloat = new DataView(new ArrayBuffer(8));
+const FAST_ROUND_POW10 = [
+  1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+] as const;
+/** Every IEEE-754 double with |value| >= 2^52 is already an exact integer. */
+const MAX_EXACT_INT = 4_503_599_627_370_496;
+const MAX_FAST_SCALED = 4.5e14;
 
-/**
- * CPython `round(value, decimals)`, exactly — the wire's one rounding
- * primitive: half-even on the decimal rendering of the double's exact
- * binary value, which no JS built-in reproduces, computed in exact BigInt
- * arithmetic.
- */
-export function roundContract(value: number, decimals: number): number {
-  if (!Number.isFinite(value)) {
-    if (decimals === 0) {
-      throw new Error(`cannot round non-finite value ${value} to an integer`);
-    }
-    return value;
-  }
-  if (value === 0) {
-    return decimals === 0 ? 0 : value;
-  }
+function roundContractExact(value: number, decimals: number): number {
   scratchFloat.setFloat64(0, value);
   const hi = scratchFloat.getUint32(0);
   const lo = scratchFloat.getUint32(4);
@@ -1313,4 +1737,50 @@ export function roundContract(value: number, decimals: number): number {
   const magnitude = Number(`${n}e-${decimals}`);
   const result = negative ? -magnitude : magnitude;
   return decimals === 0 && result === 0 ? 0 : result;
+}
+
+/**
+ * CPython `round(value, decimals)`, exactly — the wire's one rounding
+ * primitive: half-even on the decimal rendering of the double's exact
+ * binary value, which no JS built-in reproduces. Uses a proven-exact
+ * IEEE-754 fast path away from half-integer ties, falling back to exact
+ * BigInt arithmetic near ties, at extreme magnitudes, or above 15 decimals.
+ */
+export function roundContract(value: number, decimals: number): number {
+  if (!Number.isFinite(value)) {
+    if (decimals === 0) {
+      throw new Error(`cannot round non-finite value ${value} to an integer`);
+    }
+    return value;
+  }
+  if (value === 0) {
+    return decimals === 0 ? 0 : value;
+  }
+  const abs = value < 0 ? -value : value;
+  if (decimals === 0) {
+    if (abs >= MAX_EXACT_INT) return value;
+    const fl = Math.floor(abs);
+    const frac = abs - fl;
+    const n = frac > 0.5 || (frac === 0.5 && fl % 2 === 1) ? fl + 1 : fl;
+    return n === 0 ? 0 : value < 0 ? -n : n;
+  }
+  if (decimals >= 1 && decimals <= 15 && Number.isInteger(decimals)) {
+    const scale = FAST_ROUND_POW10[decimals];
+    const scaled = abs * scale;
+    if (scaled < MAX_FAST_SCALED) {
+      const fl = Math.floor(scaled);
+      const frac = scaled - fl;
+      // |fl(abs * scale) - exact(abs * scale)| <= 0.5 * ulp(scaled) <= scaled * 2^-53.
+      // A margin > 9x larger (plus subnormal floor) proves no half-integer lies in the error band.
+      const margin = scaled * 1e-15 + 1e-15;
+      if (Math.abs(frac - 0.5) > margin) {
+        const n = frac > 0.5 ? fl + 1 : fl;
+        // Both `n` (<= 4.5e14 < 2^53) and `scale` (<= 10^15 < 10^22) are exact doubles,
+        // so IEEE-754 division is correctly rounded and bit-identical to `Number(`${n}e-${decimals}`)`.
+        const magnitude = n / scale;
+        return value < 0 ? -magnitude : magnitude;
+      }
+    }
+  }
+  return roundContractExact(value, decimals);
 }

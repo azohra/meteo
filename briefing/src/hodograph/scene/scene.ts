@@ -1,5 +1,6 @@
-import type { SiteForecast } from "../../contract.js";
-import { componentsToWind, windToComponents } from "../../derive/index.js";
+import type { ForecastHour, SiteForecast } from "../../contract.js";
+import { parseInstantMs } from "../../derive/day-window.js";
+import { componentsToWind, p50, windToComponents } from "../../derive/index.js";
 import {
   convertAltitude,
   convertSpeed,
@@ -126,6 +127,98 @@ function arrowHead(from: { x: number; y: number }, to: { x: number; y: number })
   return `M${short(to.x)} ${short(to.y)}L${short(leftX)} ${short(leftY)}L${short(rightX)} ${short(rightY)}Z`;
 }
 
+interface HodographProfileIndex {
+  hoursRef: ReadonlyArray<ForecastHour>;
+  hoursLength: number;
+  indexByValidAt: Map<string, number>;
+  indexByMs: Map<number, number>;
+  resolvedHours: Array<ResolvedHour | null | undefined>;
+  maxDomainCandidateM: number | null | undefined;
+}
+
+const hodographProfileIndexCache = new WeakMap<SiteForecast, HodographProfileIndex>();
+
+function getHodographProfileIndex(profile: SiteForecast): HodographProfileIndex {
+  const cached = hodographProfileIndexCache.get(profile);
+  if (
+    cached !== undefined &&
+    cached.hoursRef === profile.hours &&
+    cached.hoursLength === profile.hours.length
+  ) {
+    return cached;
+  }
+  const hours = profile.hours;
+  const indexByValidAt = new Map<string, number>();
+  const indexByMs = new Map<number, number>();
+  for (let i = 0; i < hours.length; i += 1) {
+    const validAt = hours[i].validAt;
+    const ms = parseInstantMs(validAt);
+    if (!Number.isNaN(ms)) {
+      if (!indexByValidAt.has(validAt)) indexByValidAt.set(validAt, i);
+      if (!indexByMs.has(ms)) indexByMs.set(ms, i);
+    }
+  }
+  const index: HodographProfileIndex = {
+    hoursRef: hours,
+    hoursLength: hours.length,
+    indexByValidAt,
+    indexByMs,
+    resolvedHours: Array.from({ length: hours.length }),
+    maxDomainCandidateM: undefined,
+  };
+  hodographProfileIndexCache.set(profile, index);
+  return index;
+}
+
+function profileMaxDomainCandidateM(
+  profile: SiteForecast,
+  index: HodographProfileIndex,
+): number | null {
+  if (index.maxDomainCandidateM !== undefined) return index.maxDomainCandidateM;
+  let maxM: number | null = null;
+  const raise = (candidate: number | null) => {
+    if (candidate !== null && (maxM === null || candidate > maxM)) maxM = candidate;
+  };
+  for (let i = 0; i < profile.hours.length; i += 1) {
+    const raw = profile.hours[i];
+    const cloudBaseM = p50(raw.derived.cloudBaseM);
+    if (
+      p50(raw.surface.seaLevelPressureHpa) === null ||
+      p50(raw.surface.temperatureC) === null ||
+      p50(raw.surface.dewPointC) === null ||
+      p50(raw.surface.windSpeedMps) === null ||
+      p50(raw.surface.windDirectionDeg) === null ||
+      p50(raw.surface.cloudCoverPercent) === null ||
+      p50(raw.surface.precipitationMmHr) === null ||
+      p50(raw.derived.thermalVelocityMps) === null ||
+      cloudBaseM === null
+    ) {
+      index.resolvedHours[i] = null;
+      continue;
+    }
+    raise(cloudBaseM);
+    raise(p50(raw.derived.usableLiftTopM));
+    raise(p50(raw.derived.boundaryLayerTopM));
+    for (let j = 0; j < raw.levels.length; j += 1) {
+      const level = raw.levels[j];
+      const heightM = p50(level.heightM);
+      if (
+        heightM === null ||
+        p50(level.pressureHpa) === null ||
+        p50(level.temperatureC) === null ||
+        p50(level.dewPointC) === null ||
+        p50(level.windSpeedMps) === null ||
+        p50(level.windDirectionDeg) === null
+      ) {
+        continue;
+      }
+      raise(heightM);
+    }
+  }
+  index.maxDomainCandidateM = maxM;
+  return maxM;
+}
+
 /**
  * Builds a renderer-independent polar `(u, v)` hodograph scene for a single
  * forecast hour. Wind vectors plot in standard meteorological hodograph space:
@@ -136,32 +229,30 @@ export function buildHodographScene(
   profile: SiteForecast,
   options: HodographSceneOptions,
 ): HodographScene | null {
-  const requestedMs = Date.parse(options.validAt);
-  if (Number.isNaN(requestedMs)) return null;
-  const hourIndex = profile.hours.findIndex((hour) => Date.parse(hour.validAt) === requestedMs);
-  if (hourIndex === -1) return null;
-  const hour = resolveHour(profile.hours[hourIndex]);
+  const profileIndex = getHodographProfileIndex(profile);
+  let hourIndex = profileIndex.indexByValidAt.get(options.validAt);
+  if (hourIndex === undefined) {
+    const requestedMs = parseInstantMs(options.validAt);
+    if (Number.isNaN(requestedMs)) return null;
+    hourIndex = profileIndex.indexByMs.get(requestedMs);
+    if (hourIndex === undefined) return null;
+  }
+  let hour = profileIndex.resolvedHours[hourIndex];
+  if (hour === undefined) {
+    hour = resolveHour(profile.hours[hourIndex]);
+    profileIndex.resolvedHours[hourIndex] = hour;
+  }
   if (hour === null) return null;
 
   const units = resolveDisplayUnits(options.units, { speed: "kmh", altitude: "m" });
   const floorM = options.floorM ?? profile.site.modelElevationM;
   const launchElevationM = options.launch?.elevationM ?? null;
-  const allHours = profile.hours
-    .map(resolveHour)
-    .filter((entry): entry is ResolvedHour => entry !== null);
 
   const topM =
     options.topM ??
-    altitudeDomainTopM(
-      floorM,
-      launchElevationM,
-      allHours.flatMap((entry) => [
-        entry.derived.cloudBaseM,
-        entry.derived.usableLiftTopM,
-        entry.derived.boundaryLayerTopM,
-        ...entry.levels.map((level) => level.heightM),
-      ]),
-    );
+    altitudeDomainTopM(floorM, launchElevationM, [
+      profileMaxDomainCandidateM(profile, profileIndex),
+    ]);
 
   const levels = hour.levels.filter((level) => level.heightM > floorM && level.heightM <= topM);
 

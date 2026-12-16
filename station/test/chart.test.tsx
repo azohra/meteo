@@ -2,7 +2,8 @@
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindHistoryChart } from "../src/react/index.js";
-import { defaultStrings } from "../src/index.js";
+import { chartFrame, chartScales, defaultStrings } from "../src/index.js";
+import { gradedMeanTrace } from "../src/scene/wind-plot.js";
 import { MINUTE_MS, iso, makePoints, okStation } from "./fixtures.js";
 
 const isoTime = (date: Date) => date.toISOString();
@@ -41,14 +42,21 @@ describe("WindHistoryChart", () => {
     expect(container.querySelectorAll(".meteo-tick").length).toBe(4);
   });
 
-  it("grades the mean per segment, tints band zones, and labels threshold guides", () => {
+  it("grades the mean into grouped band paths, tints band zones, and labels threshold guides", () => {
     const { container } = render(
       <WindHistoryChart station={okStation()} thresholds={{ unit: "kmh", values: [12, 20] }} />,
     );
     expect(container.querySelector("polyline.meteo-wind-mean")).toBeNull();
-    expect(container.querySelectorAll(".meteo-wind-mean-segment").length).toBe(11);
-    expect(container.querySelector(".meteo-wind-mean-segment.meteo-band-0")).not.toBeNull();
-    expect(container.querySelector(".meteo-wind-mean-segment.meteo-band-2")).not.toBeNull();
+    const bandPaths = Array.from(container.querySelectorAll("path.meteo-wind-mean-segment"));
+    expect(bandPaths.map((el) => el.getAttribute("class"))).toEqual([
+      "meteo-wind-mean-segment meteo-band-0",
+      "meteo-wind-mean-segment meteo-band-1",
+      "meteo-wind-mean-segment meteo-band-2",
+    ]);
+    for (const path of bandPaths) {
+      const d = path.getAttribute("d") ?? "";
+      expect(d).toMatch(/^M \S+ \S+ L \S+ \S+/);
+    }
     expect(container.querySelectorAll(".meteo-wind-threshold").length).toBe(2);
     expect(container.querySelector(".meteo-wind-threshold.meteo-band-1")).not.toBeNull();
     expect(container.querySelector(".meteo-wind-threshold-label.meteo-band-2")?.textContent).toBe(
@@ -57,6 +65,74 @@ describe("WindHistoryChart", () => {
     expect(container.querySelectorAll(".meteo-wind-zone").length).toBe(3);
     expect(container.querySelector(".meteo-wind-zone.meteo-band-0")).not.toBeNull();
     expect(container.querySelector(".meteo-wind-zone.meteo-band-2")).not.toBeNull();
+  });
+
+  it("bounds gradedMeanTrace to at most one path per speed band even at 4,000 points and chains consecutive segments", () => {
+    const dense = makePoints(4_000, (point, index) => ({
+      ...point,
+      windAvgMps: 1 + ((index % 50) / 50) * 14,
+    }));
+    const frame = chartFrame(960);
+    const scales = chartScales(dense, frame);
+    const boundsMps = [3, 6, 9, 12];
+    const nodes = gradedMeanTrace(dense, scales, boundsMps);
+
+    expect(nodes.length).toBeLessThanOrEqual(5);
+    expect(nodes.length).toBe(5);
+    expect(nodes.map((node) => (typeof node === "object" && node ? node.key : null))).toEqual([
+      "band-0",
+      "band-1",
+      "band-2",
+      "band-3",
+      "band-4",
+    ]);
+    for (const node of nodes) {
+      if (typeof node !== "object" || node == null) throw new Error("expected path node");
+      expect(node.tag).toBe("path");
+      const d = String(node.attrs?.d ?? "");
+      /* Consecutive segments within a band extend via L without repeating M,
+       * while each cycle through higher bands starts a fresh M subpath. */
+      const moveCount = (d.match(/\bM /g) ?? []).length;
+      const lineCount = (d.match(/\bL /g) ?? []).length;
+      expect(moveCount).toBeGreaterThan(1);
+      expect(lineCount).toBeGreaterThan(moveCount);
+    }
+  });
+
+  it("keeps the static scene and static SVG nodes intact across pointer hover updates", () => {
+    mockChartBounds();
+    const formatSpy = vi.fn((date: Date) => date.toISOString());
+    const { container } = render(
+      <WindHistoryChart
+        formatTime={formatSpy}
+        station={okStation()}
+        thresholds={{ unit: "kmh", values: [12, 20] }}
+      />,
+    );
+
+    const bandBefore = container.querySelector("polygon.meteo-wind-band");
+    const meanPathBefore = container.querySelector("path.meteo-wind-mean-segment.meteo-band-0");
+    const hitBefore = container.querySelector(".meteo-hit") as SVGRectElement;
+    expect(bandBefore).not.toBeNull();
+    expect(meanPathBefore).not.toBeNull();
+
+    /* Initial render formats axis ticks + idle readout range; hover must only format the single hovered point. */
+    formatSpy.mockClear();
+    fireEvent.pointerMove(hitBefore, { clientX: 120, pointerType: "mouse" });
+    expect(formatSpy).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".meteo-cursor")).not.toBeNull();
+
+    fireEvent.pointerMove(hitBefore, { clientX: 240, pointerType: "mouse" });
+    expect(formatSpy).toHaveBeenCalledTimes(2);
+
+    fireEvent.pointerLeave(hitBefore);
+    expect(container.querySelector(".meteo-cursor")).toBeNull();
+
+    expect(container.querySelector("polygon.meteo-wind-band")).toBe(bandBefore);
+    expect(container.querySelector("path.meteo-wind-mean-segment.meteo-band-0")).toBe(
+      meanPathBefore,
+    );
+    expect(container.querySelector(".meteo-hit")).toBe(hitBefore);
   });
 
   it("rounds the axis in the DISPLAY unit and prints declared threshold numbers", () => {
