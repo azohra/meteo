@@ -1,5 +1,7 @@
-import type { ForecastHour, SiteForecast } from "../../contract.js";
-import { localDateKey, msToKmh, p50, windToComponents } from "../../derive/index.js";
+import type { ForecastHour, Scalar, SiteForecast } from "../../contract.js";
+import { localDateKey, localIsoMinute, parseInstantMs } from "../../derive/day-window.js";
+import { msToKmh, p50, windToComponents } from "../../derive/index.js";
+import { isEnsembleValue } from "../../ensemble-guard.js";
 import {
   DRY_ADIABATIC_LAPSE_C_PER_M,
   isaPressureHpa,
@@ -21,6 +23,7 @@ import { bandOf, resolveHour, type Band, type ResolvedHour } from "../../scene/r
 import {
   altitudeAxisTicks,
   altitudeDomainTopM,
+  median,
   pressureAltitudeTicks,
   yForAltitude,
 } from "../../scene/altitude-axis.js";
@@ -137,18 +140,163 @@ function levelBandsByHeight(hour: ForecastHour): Map<number, TraceBands> {
 function formatLocalClock(instant: string, timeZone: string | undefined): string {
   if (!timeZone) return `${instant.slice(11, 16)}Z`;
   try {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(new Date(instant));
-    const hh = parts.find((p) => p.type === "hour")?.value ?? "00";
-    const mm = parts.find((p) => p.type === "minute")?.value ?? "00";
-    return `${hh === "24" ? "00" : hh}:${mm}`;
+    return localIsoMinute(instant, timeZone).slice(11, 16);
   } catch {
     return `${instant.slice(11, 16)}Z`;
   }
+}
+
+interface SoundingProfileIndex {
+  hoursRef: ReadonlyArray<ForecastHour>;
+  hoursLength: number;
+  indexByValidAt: Map<string, number>;
+  indexByMs: Map<number, number>;
+  resolvedHours: Array<ResolvedHour | null | undefined>;
+  maxLevelHeightM: number | null;
+  maxCloudBaseM: number | null;
+  maxUsableLiftTopM: number | null;
+  maxBoundaryLayerTopM: number | null;
+  medianPressureLevels: ReadonlyArray<{ pressureHpa: number; heightM: number }>;
+  surfaceTemps: ReadonlyArray<{ validAt: string; temperatureC: number }>;
+  dayHoursByZone: Map<string, Map<string, Array<{ validAt: string; temperatureC: number }>>>;
+}
+
+const soundingProfileIndexCache = new WeakMap<SiteForecast, SoundingProfileIndex>();
+
+function p75Of(value: Scalar | null | undefined): number | null {
+  if (value == null || !isEnsembleValue(value)) return null;
+  if (value.p25 === null || value.p75 === null) return null;
+  return value.p75;
+}
+
+function maxNullable(current: number | null, candidate: number | null): number | null {
+  if (candidate === null) return current;
+  return current === null || candidate > current ? candidate : current;
+}
+
+function getSoundingProfileIndex(profile: SiteForecast): SoundingProfileIndex {
+  const cached = soundingProfileIndexCache.get(profile);
+  if (
+    cached !== undefined &&
+    cached.hoursRef === profile.hours &&
+    cached.hoursLength === profile.hours.length
+  ) {
+    return cached;
+  }
+
+  const hours = profile.hours;
+  const indexByValidAt = new Map<string, number>();
+  const indexByMs = new Map<number, number>();
+  const resolvedHours: Array<ResolvedHour | null | undefined> = Array.from({
+    length: hours.length,
+  });
+  const byPressure = new Map<number, number[]>();
+  const surfaceTemps: Array<{ validAt: string; temperatureC: number }> = [];
+
+  let maxLevelHeightM: number | null = null;
+  let maxCloudBaseM: number | null = null;
+  let maxUsableLiftTopM: number | null = null;
+  let maxBoundaryLayerTopM: number | null = null;
+
+  for (let i = 0; i < hours.length; i += 1) {
+    const raw = hours[i];
+    const ms = parseInstantMs(raw.validAt);
+    if (!Number.isNaN(ms)) {
+      if (!indexByValidAt.has(raw.validAt)) indexByValidAt.set(raw.validAt, i);
+      if (!indexByMs.has(ms)) indexByMs.set(ms, i);
+    }
+
+    const seaLevelPressureHpa = p50(raw.surface.seaLevelPressureHpa);
+    const temperatureC = p50(raw.surface.temperatureC);
+    const dewPointC = p50(raw.surface.dewPointC);
+    const windSpeedMps = p50(raw.surface.windSpeedMps);
+    const windDirectionDeg = p50(raw.surface.windDirectionDeg);
+    const cloudCoverPercent = p50(raw.surface.cloudCoverPercent);
+    const precipitationMmHr = p50(raw.surface.precipitationMmHr);
+    const thermalVelocityMps = p50(raw.derived.thermalVelocityMps);
+    const cloudBaseM = p50(raw.derived.cloudBaseM);
+    if (
+      seaLevelPressureHpa === null ||
+      temperatureC === null ||
+      dewPointC === null ||
+      windSpeedMps === null ||
+      windDirectionDeg === null ||
+      cloudCoverPercent === null ||
+      precipitationMmHr === null ||
+      thermalVelocityMps === null ||
+      cloudBaseM === null
+    ) {
+      resolvedHours[i] = null;
+      continue;
+    }
+
+    surfaceTemps.push({ validAt: raw.validAt, temperatureC });
+    maxCloudBaseM = maxNullable(maxCloudBaseM, cloudBaseM);
+    maxCloudBaseM = maxNullable(maxCloudBaseM, p75Of(raw.derived.cloudBaseM));
+    maxUsableLiftTopM = maxNullable(maxUsableLiftTopM, p50(raw.derived.usableLiftTopM));
+    maxUsableLiftTopM = maxNullable(maxUsableLiftTopM, p75Of(raw.derived.usableLiftTopM));
+    maxBoundaryLayerTopM = maxNullable(maxBoundaryLayerTopM, p50(raw.derived.boundaryLayerTopM));
+    maxBoundaryLayerTopM = maxNullable(maxBoundaryLayerTopM, p75Of(raw.derived.boundaryLayerTopM));
+
+    let validLevels: Array<{ pressureHpa: number; heightM: number }> | null = null;
+    let prevHeightM = Number.NEGATIVE_INFINITY;
+    let isSorted = true;
+    const rawLevels = raw.levels;
+    for (let j = 0; j < rawLevels.length; j += 1) {
+      const level = rawLevels[j];
+      const pressureHpa = p50(level.pressureHpa);
+      const heightM = p50(level.heightM);
+      if (
+        pressureHpa === null ||
+        heightM === null ||
+        p50(level.temperatureC) === null ||
+        p50(level.dewPointC) === null ||
+        p50(level.windSpeedMps) === null ||
+        p50(level.windDirectionDeg) === null
+      ) {
+        continue;
+      }
+      maxLevelHeightM = maxNullable(maxLevelHeightM, heightM);
+      if (heightM < prevHeightM) isSorted = false;
+      prevHeightM = heightM;
+      if (validLevels === null) validLevels = [];
+      validLevels.push({ pressureHpa, heightM });
+    }
+    if (validLevels !== null) {
+      if (!isSorted) validLevels.sort((left, right) => left.heightM - right.heightM);
+      for (let j = 0; j < validLevels.length; j += 1) {
+        const entry = validLevels[j];
+        let heights = byPressure.get(entry.pressureHpa);
+        if (heights === undefined) {
+          heights = [];
+          byPressure.set(entry.pressureHpa, heights);
+        }
+        heights.push(entry.heightM);
+      }
+    }
+  }
+
+  const medianPressureLevels: Array<{ pressureHpa: number; heightM: number }> = [];
+  for (const [pressureHpa, heights] of byPressure) {
+    medianPressureLevels.push({ pressureHpa, heightM: Math.round(median(heights)) });
+  }
+
+  const index: SoundingProfileIndex = {
+    hoursRef: hours,
+    hoursLength: hours.length,
+    indexByValidAt,
+    indexByMs,
+    resolvedHours,
+    maxLevelHeightM,
+    maxCloudBaseM,
+    maxUsableLiftTopM,
+    maxBoundaryLayerTopM,
+    medianPressureLevels,
+    surfaceTemps,
+    dayHoursByZone: new Map(),
+  };
+  soundingProfileIndexCache.set(profile, index);
+  return index;
 }
 
 /** Builds background dry (`θ`) and moist (`θ_e`) adiabat curves across the plot frame. */
@@ -312,11 +460,19 @@ export function buildSoundingScene(
   profile: SiteForecast,
   options: SoundingSceneOptions,
 ): SoundingScene | null {
-  const requestedMs = Date.parse(options.validAt);
-  if (Number.isNaN(requestedMs)) return null;
-  const hourIndex = profile.hours.findIndex((hour) => Date.parse(hour.validAt) === requestedMs);
-  if (hourIndex === -1) return null;
-  const hour = resolveHour(profile.hours[hourIndex]);
+  const profileIndex = getSoundingProfileIndex(profile);
+  let hourIndex = profileIndex.indexByValidAt.get(options.validAt);
+  if (hourIndex === undefined) {
+    const requestedMs = parseInstantMs(options.validAt);
+    if (Number.isNaN(requestedMs)) return null;
+    hourIndex = profileIndex.indexByMs.get(requestedMs);
+    if (hourIndex === undefined) return null;
+  }
+  let hour = profileIndex.resolvedHours[hourIndex];
+  if (hour === undefined) {
+    hour = resolveHour(profile.hours[hourIndex]);
+    profileIndex.resolvedHours[hourIndex] = hour;
+  }
   if (hour === null) return null;
 
   const overlays: SoundingOverlays = { ...DEFAULT_SOUNDING_OVERLAYS, ...options.overlays };
@@ -329,9 +485,6 @@ export function buildSoundingScene(
   const timeZone = options.timeZone ?? profile.site.timeZone;
   const floorM = options.floorM ?? profile.site.modelElevationM;
   const launchElevationM = options.launch?.elevationM ?? null;
-  const allHours = profile.hours
-    .map(resolveHour)
-    .filter((entry): entry is ResolvedHour => entry !== null);
 
   // Altitude domain: the shared rule over the whole profile plus the
   // launch, so the axis matches a Meteogram of the same document and stays
@@ -339,19 +492,12 @@ export function buildSoundingScene(
   // sounding draws no pblHeight overlay.
   const topM =
     options.topM ??
-    altitudeDomainTopM(
-      floorM,
-      overlays.launch ? launchElevationM : null,
-      allHours.flatMap((entry) => [
-        overlays.cloudBase ? entry.derived.cloudBaseM : null,
-        overlays.usableLiftTop ? entry.derived.usableLiftTopM : null,
-        overlays.boundaryLayerTop ? entry.derived.boundaryLayerTopM : null,
-        overlays.cloudBase ? entry.bands.cloudBaseM?.p75 : null,
-        overlays.usableLiftTop ? entry.bands.usableLiftTopM?.p75 : null,
-        overlays.boundaryLayerTop ? entry.bands.boundaryLayerTopM?.p75 : null,
-        ...entry.levels.map((level) => level.heightM),
-      ]),
-    );
+    altitudeDomainTopM(floorM, overlays.launch ? launchElevationM : null, [
+      profileIndex.maxLevelHeightM,
+      overlays.cloudBase ? profileIndex.maxCloudBaseM : null,
+      overlays.usableLiftTop ? profileIndex.maxUsableLiftTopM : null,
+      overlays.boundaryLayerTop ? profileIndex.maxBoundaryLayerTopM : null,
+    ]);
 
   const levels = hour.levels.filter((level) => level.heightM > floorM && level.heightM <= topM);
   const levelCount = levels.length;
@@ -374,33 +520,42 @@ export function buildSoundingScene(
         )
       : null;
 
-  const dayHoursForTrigger =
-    options.dayHours ??
-    (timeZone
-      ? allHours
-          .filter(
-            (entry) =>
-              localDateKey(entry.validAt, timeZone) === localDateKey(hour.validAt, timeZone),
-          )
-          .map((entry) => ({ validAt: entry.validAt, temperatureC: entry.surface.temperatureC }))
-      : allHours.map((entry) => ({
-          validAt: entry.validAt,
-          temperatureC: entry.surface.temperatureC,
-        })));
-  const triggerData =
-    overlays.triggerTemperature && levels.length > 0
-      ? triggerTemperature({
-          surface: {
-            temperatureC: hour.surface.temperatureC,
-            dewPointC: hour.surface.dewPointC,
-            elevationM: floorM,
-            seaLevelPressureHpa: hour.surface.seaLevelPressureHpa,
-          },
-          levels,
-          launchElevationM,
-          dayHours: dayHoursForTrigger,
-        })
-      : null;
+  let triggerData = null;
+  if (overlays.triggerTemperature && levels.length > 0) {
+    let dayHoursForTrigger = options.dayHours;
+    if (dayHoursForTrigger === undefined) {
+      if (timeZone) {
+        let byDay = profileIndex.dayHoursByZone.get(timeZone);
+        if (byDay === undefined) {
+          byDay = new Map();
+          for (const entry of profileIndex.surfaceTemps) {
+            const key = localDateKey(entry.validAt, timeZone);
+            let bucket = byDay.get(key);
+            if (bucket === undefined) {
+              bucket = [];
+              byDay.set(key, bucket);
+            }
+            bucket.push(entry);
+          }
+          profileIndex.dayHoursByZone.set(timeZone, byDay);
+        }
+        dayHoursForTrigger = byDay.get(localDateKey(hour.validAt, timeZone)) ?? [];
+      } else {
+        dayHoursForTrigger = profileIndex.surfaceTemps;
+      }
+    }
+    triggerData = triggerTemperature({
+      surface: {
+        temperatureC: hour.surface.temperatureC,
+        dewPointC: hour.surface.dewPointC,
+        elevationM: floorM,
+        seaLevelPressureHpa: hour.surface.seaLevelPressureHpa,
+      },
+      levels,
+      launchElevationM,
+      dayHours: dayHoursForTrigger,
+    });
+  }
 
   // Temperature domain across everything drawn, envelopes included.
   const domainValues: number[] = [];
@@ -846,7 +1001,12 @@ export function buildSoundingScene(
 
   // Shared pressure ticks, clamped: options.topM may cut the domain below
   // published level heights, so out-of-domain ticks must not draw.
-  const pressureAltitude = pressureAltitudeTicks(allHours, floorM, y, topM);
+  const pressureAltitude = pressureAltitudeTicks(
+    [{ levels: profileIndex.medianPressureLevels }],
+    floorM,
+    y,
+    topM,
+  );
 
   // Temperature furniture stays recessive: gridlines every 10°C (or 20°F).
   const temperatureTicks: SoundingTemperatureTick[] = [];

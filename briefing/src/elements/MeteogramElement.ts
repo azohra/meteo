@@ -124,9 +124,14 @@ export class MeteogramElement extends MeteoBriefingElement {
 
   #dataModel: MeteogramDataModel | null = null;
   #scene: MeteogramScene | null = null;
+  #dataSig: string | null = null;
   #renderSig: string | null = null;
+  #toolbarSig: string | null = null;
   #lastProfile: SiteForecast | null = null;
   #lastStationObservations: ObservedStationSeries | null = null;
+  #lastSmoke: SmokeDocument | null = null;
+  #lastObservations: ObservationDocument | null = null;
+  #lastAotObservations: ObservationDocument | null = null;
   #lastDateKey: string | null = null;
   #lastAmbientValidAt: string | null | undefined = undefined;
   #lastTimeZone = "UTC";
@@ -302,6 +307,7 @@ export class MeteogramElement extends MeteoBriefingElement {
     this.#svg = null;
     this.#selectionLayer = null;
     this.#renderSig = null;
+    this.#toolbarSig = null;
   }
 
   protected override render(): void {
@@ -318,7 +324,14 @@ export class MeteogramElement extends MeteoBriefingElement {
       this.#selectionLayer = null;
       this.#dataModel = null;
       this.#scene = null;
+      this.#dataSig = null;
       this.#renderSig = null;
+      this.#toolbarSig = null;
+      this.#lastProfile = null;
+      this.#lastStationObservations = null;
+      this.#lastSmoke = null;
+      this.#lastObservations = null;
+      this.#lastAotObservations = null;
       this.replaceChildren(
         h(
           "div",
@@ -335,6 +348,7 @@ export class MeteogramElement extends MeteoBriefingElement {
         role: "toolbar",
         "aria-label": "Meteogram controls",
       });
+      this.#toolbarSig = null;
       this.#readout = h("output", {
         class: "meteo-briefing-readout",
         "aria-label": "Meteogram cursor readout",
@@ -437,14 +451,22 @@ export class MeteogramElement extends MeteoBriefingElement {
     ]);
     const layoutSig = `${dataSig}|w=${widthPx}|h=${plotHeightPx ?? ""}|sh=${svgHeightPx ?? ""}|ms=${JSON.stringify(this.#markerStride ?? null)}|sl=${JSON.stringify(this.#stripLabels ?? null)}|sk=${showKey}|ko=${JSON.stringify(this.#keyOptions ?? null)}|css=${includeStylesheet}`;
 
-    if (
-      this.#renderSig !== layoutSig ||
+    const needsData =
+      this.#dataModel === null ||
+      this.#dataSig !== dataSig ||
       this.#lastProfile !== profile ||
       this.#lastStationObservations !== stationObservations ||
-      this.#svg === null
-    ) {
+      this.#lastSmoke !== smoke ||
+      this.#lastObservations !== observations ||
+      this.#lastAotObservations !== aotObservations;
+
+    if (needsData) {
+      this.#dataSig = dataSig;
       this.#lastProfile = profile;
       this.#lastStationObservations = stationObservations;
+      this.#lastSmoke = smoke;
+      this.#lastObservations = observations;
+      this.#lastAotObservations = aotObservations;
       this.#dataModel = prepareMeteogramData(profile, {
         timeZone,
         hours: dateKey ? { timeZone, dateKey, includeNightHours } : undefined,
@@ -458,7 +480,10 @@ export class MeteogramElement extends MeteoBriefingElement {
         stationObservations,
         units,
       });
-      const scene = layoutMeteogramScene(this.#dataModel, {
+    }
+
+    if (needsData || this.#renderSig !== layoutSig || this.#svg === null) {
+      const scene = layoutMeteogramScene(this.#dataModel!, {
         widthPx,
         minColumnWidthPx: 28,
         plotHeightPx,
@@ -497,12 +522,32 @@ export class MeteogramElement extends MeteoBriefingElement {
     }
 
     if (this.#toolbar) {
-      if (showControls && this.#dataModel) {
-        this.#toolbar.style.display = "";
-        this.#renderToolbar(mergedOverlays, units, this.#dataModel.hasStationObservationsInWindow);
-      } else {
-        this.#toolbar.style.display = "none";
-        this.#toolbar.replaceChildren();
+      const stationAvailable = this.#dataModel?.hasStationObservationsInWindow ?? false;
+      const toolbarSig =
+        showControls && this.#dataModel
+          ? [
+              ...TOGGLEABLE_OVERLAYS.map(({ key }) =>
+                (mergedOverlays[key] ?? DEFAULT_OVERLAYS[key]) ? "1" : "0",
+              ),
+              stationAvailable
+                ? (mergedOverlays.stationObservations ?? DEFAULT_OVERLAYS.stationObservations)
+                  ? "s1"
+                  : "s0"
+                : "s-",
+              units.speed,
+              units.altitude,
+              units.temperature,
+            ].join("|")
+          : "hidden";
+      if (this.#toolbarSig !== toolbarSig) {
+        this.#toolbarSig = toolbarSig;
+        if (showControls && this.#dataModel) {
+          this.#toolbar.style.display = "";
+          this.#renderToolbar(mergedOverlays, units, stationAvailable);
+        } else {
+          this.#toolbar.style.display = "none";
+          this.#toolbar.replaceChildren();
+        }
       }
     }
 

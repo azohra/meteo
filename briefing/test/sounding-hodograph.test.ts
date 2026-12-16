@@ -377,4 +377,40 @@ describe("companion Hodograph scene, SVG, and hit-test", () => {
     const noCapSvg = renderHodographSvg(noCaption, { stylesheet: null });
     expect(noCapSvg).not.toContain("meteo-hodo-note");
   });
+
+  it("keeps altitude domain stable across multi-hour scrubs, matches instants with fractional zeros, and skips dropout hours", () => {
+    const profile = deterministicSceneProfile();
+    const withDropout = structuredClone(profile);
+    const dropout = { members: 0, p10: null, p25: null, p50: null, p75: null, p90: null } as const;
+    withDropout.hours.push({
+      ...structuredClone(profile.hours[0]),
+      validAt: "2026-08-09T23:00:00Z",
+      surface: { ...structuredClone(profile.hours[0].surface), windSpeedMps: dropout },
+      levels: [{ ...structuredClone(profile.hours[0].levels[0]), heightM: 9999 }],
+    });
+
+    expect(buildHodographScene(withDropout, { validAt: "2026-08-09T23:00:00Z" })).toBeNull();
+
+    const first = buildHodographScene(profile, {
+      validAt: profile.hours[0].validAt,
+      launch: SCENE_LAUNCH,
+    })!;
+    for (const hour of profile.hours) {
+      const scrubbed = buildHodographScene(withDropout, {
+        validAt: hour.validAt,
+        launch: SCENE_LAUNCH,
+      })!;
+      expect(scrubbed).not.toBeNull();
+      expect(scrubbed.validAt).toBe(hour.validAt);
+      expect(scrubbed.scales.topM).toBe(first.scales.topM);
+    }
+
+    // Instant matching works even when validAt formatting differs (.000Z).
+    const fractional = buildHodographScene(profile, {
+      validAt: profile.hours[3].validAt.replace("Z", ".000Z"),
+      topM: 3000,
+    })!;
+    expect(fractional.validAt).toBe(profile.hours[3].validAt);
+    expect(fractional.scales.topM).toBe(3000);
+  });
 });

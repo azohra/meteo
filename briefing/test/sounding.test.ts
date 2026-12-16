@@ -324,4 +324,43 @@ describe("deterministic output", () => {
     const second = renderSoundingSvg(deterministicSounding(), { idPrefix: "twice" });
     expect(first).toBe(second);
   });
+
+  it("keeps domain top, pressure ticks, and trigger hours consistent across scrubs and ignores dropout hours", () => {
+    const profile = deterministicSceneProfile();
+    const withDropout = structuredClone(profile);
+    // Insert an unresolvable ensemble dropout hour with extreme heights — must be excluded from domain and return null.
+    const dropout = { members: 0, p10: null, p25: null, p50: null, p75: null, p90: null } as const;
+    withDropout.hours.push({
+      ...structuredClone(profile.hours[0]),
+      validAt: "2026-08-09T23:00:00Z",
+      surface: { ...structuredClone(profile.hours[0].surface), temperatureC: dropout },
+      levels: [
+        {
+          ...structuredClone(profile.hours[0].levels[0]),
+          heightM: 9999,
+        },
+      ],
+    });
+
+    expect(buildSoundingScene(withDropout, { validAt: "2026-08-09T23:00:00Z" })).toBeNull();
+
+    const refFirst = buildSoundingScene(profile, {
+      validAt: profile.hours[0].validAt,
+      launch: SCENE_LAUNCH,
+      timeZone: "America/Vancouver",
+      overlays: { triggerTemperature: true },
+    })!;
+    for (const hour of profile.hours) {
+      const scrubbed = buildSoundingScene(withDropout, {
+        validAt: hour.validAt,
+        launch: SCENE_LAUNCH,
+        timeZone: "America/Vancouver",
+        overlays: { triggerTemperature: true },
+      })!;
+      expect(scrubbed).not.toBeNull();
+      expect(scrubbed.validAt).toBe(hour.validAt);
+      expect(scrubbed.scales.topM).toBe(refFirst.scales.topM);
+      expect(scrubbed.axes.pressureAltitude).toEqual(refFirst.axes.pressureAltitude);
+    }
+  });
 });

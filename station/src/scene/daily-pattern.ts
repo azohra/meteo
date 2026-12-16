@@ -2,7 +2,7 @@ import type { HistoryPoint, Station } from "../contract.js";
 import { isCalm, thresholdsToMps } from "../derive.js";
 import type { SpeedThresholds, SpeedUnit } from "../derive.js";
 import { roundSpeed } from "../format.js";
-import { dailyPattern, thinVanes } from "../geometry.js";
+import { dailyPattern, parsedTimestampsOf, thinVanes } from "../geometry.js";
 import type { DailyPatternSlot } from "../geometry.js";
 import type { FavorableDirection } from "../instruments.js";
 import { EM_DASH } from "../strings.js";
@@ -93,12 +93,9 @@ export function dailyPatternScene(input: {
   const { periodMinutes, points, slotMinutes, utcOffsetMinutes } = input;
   const slots = dailyPattern(points, { slotMinutes, utcOffsetMinutes });
   const totalSamples = slots.reduce((sum, slot) => sum + slot.sampleCount, 0);
+  const { ms } = parsedTimestampsOf(points);
   const daysSpanned =
-    points.length < 2
-      ? null
-      : (Date.parse((points[points.length - 1] as HistoryPoint).observedAt) -
-          Date.parse((points[0] as HistoryPoint).observedAt)) /
-        86_400_000;
+    points.length < 2 ? null : ((ms[points.length - 1] as number) - (ms[0] as number)) / 86_400_000;
   const expectedSamples =
     periodMinutes != null && daysSpanned != null && daysSpanned > 0
       ? Math.round((slotMinutes / periodMinutes) * daysSpanned * slots.length)

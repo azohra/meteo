@@ -2,6 +2,7 @@ import type { History, HistoryPoint, Station } from "../contract.js";
 import {
   chartFrame,
   chartScales,
+  parsedTimestampsOf,
   trendRuns,
   trendSeriesPad,
   trendValueOf,
@@ -56,6 +57,8 @@ export type TrendScene = {
   points: ReadonlyArray<HistoryPoint>;
   readout: { ariaLabel: string; className: string };
   svg: { ariaLabel: string; className: string; height: number; viewBox: string; width: number };
+  /** Static plot layers below the cursor and hit area, built once per scene. */
+  staticChildren: ReadonlyArray<SceneChild>;
   /** The whole drawing; the cursor from `inspect` slots in above the hit area. */
   draw: (cursor: SceneChild[], hit: Record<string, SceneAttrValue>) => SceneNode;
   inspect: (activeIndex: number | null) => TrendInspection;
@@ -135,6 +138,9 @@ export function trendScene(input: {
     };
   });
 
+  const timestamps = parsedTimestampsOf(points).ms;
+  const staticChildren: SceneChild[] = [...grid, ...segments, ...ticks];
+
   return {
     frame,
     scales,
@@ -147,6 +153,7 @@ export function trendScene(input: {
       viewBox: `0 0 ${frame.width} ${frame.height}`,
       width: frame.width,
     },
+    staticChildren,
     draw: (cursor, hit) =>
       el(
         "svg",
@@ -158,9 +165,7 @@ export function trendScene(input: {
           viewBox: `0 0 ${frame.width} ${frame.height}`,
           width: frame.width,
         },
-        grid,
-        segments,
-        ticks,
+        staticChildren,
         cursor,
         keyed("hit", "rect", {
           class: "meteo-hit",
@@ -174,7 +179,7 @@ export function trendScene(input: {
       ),
     inspect: (activeIndex) => {
       const active = activeIndex == null ? undefined : points[activeIndex];
-      if (active == null) {
+      if (active == null || activeIndex == null) {
         return {
           readout: {
             strong: `${formatTime(new Date(scales.startMs))}–${formatTime(new Date(scales.endMs))}`,
@@ -184,10 +189,11 @@ export function trendScene(input: {
         };
       }
       const activeValue = trendValueOf(active, series);
-      const x = scales.xAt(active.observedAt);
+      const observedMs = timestamps[activeIndex] as number;
+      const x = scales.xAtMs(observedMs);
       return {
         readout: {
-          strong: formatTime(new Date(active.observedAt)),
+          strong: formatTime(new Date(observedMs)),
           span: `${seriesLabel} ${activeValue == null ? EM_DASH : `${activeValue.toFixed(1)} ${unitWord}`}`,
         },
         cursor: [

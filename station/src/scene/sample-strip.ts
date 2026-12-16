@@ -3,6 +3,7 @@ import { compassDirection, isCalm, speedToMps } from "../derive.js";
 import type { SpeedUnit } from "../derive.js";
 import { roundSpeed } from "../format.js";
 import { sampleRuns, samplePoints, sampleScales, thinSampleVanes } from "../samples.js";
+import { parsedTimestampsOf } from "../geometry.js";
 import type { ChartFrame, ChartScales } from "../geometry.js";
 import type { FavorableDirection } from "../instruments.js";
 import { EM_DASH, withSecondsFormatTime } from "../strings.js";
@@ -62,6 +63,8 @@ export type SampleStripScene = {
   points: ReadonlyArray<LiveSample>;
   readout: { ariaLabel: string; className: string };
   svg: { ariaLabel: string; className: string; height: number; viewBox: string; width: number };
+  /** Static plot layers below the cursor and hit area, built once per scene. */
+  staticChildren: ReadonlyArray<SceneChild>;
   /** The whole drawing; the cursor from `inspect` slots in above the hit area. */
   draw: (cursor: SceneChild[], hit: Record<string, SceneAttrValue>) => SceneNode;
   inspect: (activeIndex: number | null) => SampleStripInspection;
@@ -97,6 +100,37 @@ export function sampleStripScene(input: {
     (vane) => String(shown(vane.windAvgMps)),
     input.favorableDirections,
   );
+  const timestamps = parsedTimestampsOf(points).ms;
+  const [toRowLabel, avgRowLabel] = windRowLabels(frame, words);
+
+  const staticChildren: SceneChild[] = [
+    ...speedGridLines(frame, scales, shown),
+    ...vaneGuideLines(vanes, frame, scales),
+    ...runs.map((run) =>
+      run.length === 1
+        ? keyed((run[0] as LiveSample).observedAt, "circle", {
+            class: "meteo-sample-dot",
+            cx: scales.xAt((run[0] as LiveSample).observedAt),
+            cy: scales.yAt((run[0] as LiveSample).windMps),
+            r: 2,
+          })
+        : keyed((run[0] as LiveSample).observedAt, "polyline", {
+            class: "meteo-sample-trace",
+            points: samplePoints(run, scales),
+          }),
+    ),
+    points.every((sample) => isCalm(sample.windMps)) ? calmNoteText(frame, words) : null,
+    toRowLabel,
+    ...vaneCellList.map((vane) => ({ ...vane.mark, key: `vm-${vane.key}` })),
+    ...vaneCellList.flatMap((vane) =>
+      vane.label == null ? [] : [{ ...vane.label, key: `vl-${vane.key}` }],
+    ),
+    avgRowLabel,
+    ...vaneCellList.flatMap((vane) =>
+      vane.value == null ? [] : [{ ...vane.value, key: `vv-${vane.key}` }],
+    ),
+    ...vaneTickTexts(vanes, frame, scales, (timeMs) => tickFormatTime(new Date(timeMs))),
+  ];
 
   return {
     frame,
@@ -113,6 +147,7 @@ export function sampleStripScene(input: {
       viewBox: `0 0 ${frame.width} ${frame.height}`,
       width: frame.width,
     },
+    staticChildren,
     draw: (cursor, hit) =>
       el(
         "svg",
@@ -124,32 +159,7 @@ export function sampleStripScene(input: {
           viewBox: `0 0 ${frame.width} ${frame.height}`,
           width: frame.width,
         },
-        speedGridLines(frame, scales, shown),
-        vaneGuideLines(vanes, frame, scales),
-        runs.map((run) =>
-          run.length === 1
-            ? keyed((run[0] as LiveSample).observedAt, "circle", {
-                class: "meteo-sample-dot",
-                cx: scales.xAt((run[0] as LiveSample).observedAt),
-                cy: scales.yAt((run[0] as LiveSample).windMps),
-                r: 2,
-              })
-            : keyed((run[0] as LiveSample).observedAt, "polyline", {
-                class: "meteo-sample-trace",
-                points: samplePoints(run, scales),
-              }),
-        ),
-        points.every((sample) => isCalm(sample.windMps)) ? calmNoteText(frame, words) : null,
-        windRowLabels(frame, words)[0],
-        vaneCellList.map((vane) => ({ ...vane.mark, key: `vm-${vane.key}` })),
-        vaneCellList.flatMap((vane) =>
-          vane.label == null ? [] : [{ ...vane.label, key: `vl-${vane.key}` }],
-        ),
-        windRowLabels(frame, words)[1],
-        vaneCellList.flatMap((vane) =>
-          vane.value == null ? [] : [{ ...vane.value, key: `vv-${vane.key}` }],
-        ),
-        vaneTickTexts(vanes, frame, scales, (timeMs) => tickFormatTime(new Date(timeMs))),
+        staticChildren,
         cursor,
         keyed("hit", "rect", {
           class: "meteo-hit",
@@ -163,7 +173,7 @@ export function sampleStripScene(input: {
       ),
     inspect: (activeIndex) => {
       const active = activeIndex == null ? undefined : points[activeIndex];
-      if (active == null) {
+      if (active == null || activeIndex == null) {
         return {
           readout: {
             strong: `${tickFormatTime(new Date(scales.startMs))}–${tickFormatTime(new Date(scales.endMs))}`,
@@ -185,9 +195,10 @@ export function sampleStripScene(input: {
                 text: ` ${compassDirection(active.windDirectionDeg)} ${Math.round(active.windDirectionDeg)}°`,
               },
             ];
-      const x = scales.xAt(active.observedAt);
+      const observedMs = timestamps[activeIndex] as number;
+      const x = scales.xAtMs(observedMs);
       return {
-        readout: { strong: tickFormatTime(new Date(active.observedAt)), span },
+        readout: { strong: tickFormatTime(new Date(observedMs)), span },
         cursor: [
           {
             ...plotLine({ class: "meteo-cursor" }, x, x, frame.plotTop, frame.vaneRow + 9),

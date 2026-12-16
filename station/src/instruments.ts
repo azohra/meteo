@@ -2,7 +2,7 @@ import type { DirectionArc } from "@azohra/meteo.core";
 import type { HistoryPoint } from "./contract.js";
 import { COMPASS_POINTS, KMH_PER_MPS, normalizeDegrees, radians, speedToMps } from "./derive.js";
 import type { SpeedUnit } from "./derive.js";
-import { HISTORY_GAP_TOLERANCE_FACTOR } from "./geometry.js";
+import { HISTORY_GAP_TOLERANCE_FACTOR, parsedTimestampsOf } from "./geometry.js";
 
 export const DIAL_SIZE = 160;
 export const DIAL_CENTRE = DIAL_SIZE / 2;
@@ -160,19 +160,24 @@ export function sparklineScale(
   width: number,
   height: number,
 ): { scaleMax: number; xAt(ms: number): number; yAt(speedMps: number): number } {
-  const first = points[0];
-  const last = points[points.length - 1];
-  const startMs = first ? Date.parse(first.observedAt) : 0;
-  const durationMs = Math.max(1, (last ? Date.parse(last.observedAt) : startMs) - startMs);
-  const top = points.reduce(
-    (max, point) => Math.max(max, point.windGustMps ?? point.windAvgMps),
-    0,
+  const { ms } = parsedTimestampsOf(points);
+  const startMs = ms.length > 0 ? (ms[0] as number) : 0;
+  const durationMs = Math.max(
+    1,
+    (ms.length > 0 ? (ms[ms.length - 1] as number) : startMs) - startMs,
   );
+  let top = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index] as HistoryPoint;
+    const speed = point.windGustMps ?? point.windAvgMps;
+    if (speed > top) top = speed;
+  }
   const scaleMax = top > 0 ? top * SPARKLINE_MAX_PADDING : 1;
   return {
     scaleMax,
-    xAt: (ms) =>
-      SPARKLINE_EDGE_INSET + ((ms - startMs) / durationMs) * (width - 2 * SPARKLINE_EDGE_INSET),
+    xAt: (valueMs) =>
+      SPARKLINE_EDGE_INSET +
+      ((valueMs - startMs) / durationMs) * (width - 2 * SPARKLINE_EDGE_INSET),
     yAt: (speedMps) =>
       height - SPARKLINE_EDGE_INSET - (speedMps / scaleMax) * (height - 2 * SPARKLINE_EDGE_INSET),
   };
@@ -185,11 +190,13 @@ export function historyRuns(
   periodMinutes: number,
 ): HistoryRun[] {
   const gapLimitMs = periodMinutes * 60_000 * HISTORY_GAP_TOLERANCE_FACTOR;
+  const { ms: timestamps } = parsedTimestampsOf(points);
   const runs: HistoryRun[] = [];
   let run: HistoryRun | null = null;
   let previousMs = Number.NEGATIVE_INFINITY;
-  for (const point of points) {
-    const ms = Date.parse(point.observedAt);
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index] as HistoryPoint;
+    const ms = timestamps[index] as number;
     if (run != null && ms - previousMs > gapLimitMs) run = null;
     if (run == null) {
       run = { startedAt: point.observedAt, points: [] };

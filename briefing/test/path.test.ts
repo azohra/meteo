@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bandPath, curvedPath, pathYAtX, type PlotPoint } from "../src/scene/index.js";
+import { short } from "../src/scene/path.js";
 
 const point = (x: number, y: number): PlotPoint => ({ x, y });
 
@@ -71,5 +72,15 @@ describe("pathYAtX", () => {
     for (let x = 0; x <= 30; x += 1) {
       expect(pathYAtX(upper, x)!).toBeLessThanOrEqual(pathYAtX(lower, x)! + 1e-9);
     }
+  });
+});
+
+describe("short", () => {
+  it("rounds to two decimals and normalizes -0 to 0", () => {
+    expect(short(12.345)).toBe(12.35);
+    expect(short(12.344)).toBe(12.34);
+    expect(short(-4.126)).toBe(-4.13);
+    expect(Object.is(short(-0.001), 0)).toBe(true);
+    expect(Object.is(short(-0), 0)).toBe(true);
   });
 });

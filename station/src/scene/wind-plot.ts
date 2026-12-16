@@ -9,6 +9,7 @@ import {
   averagePoints,
   chartFrame,
   chartScales,
+  parsedTimestampsOf,
   speedBand,
   stretchFrame,
   vanePath,
@@ -278,24 +279,50 @@ export function gradedMeanTrace(
   if (boundsMps == null) {
     return [el("polyline", { class: "meteo-wind-mean", points: averagePoints(points, scales) })];
   }
-  return points.slice(1).map((point, index) => {
-    const previous = points[index] as HistoryPoint;
-    return {
-      ...plotLine(
-        {
-          class: `meteo-wind-mean-segment meteo-band-${speedBand(
-            (previous.windAvgMps + point.windAvgMps) / 2,
-            boundsMps,
-          )}`,
-        },
-        scales.xAt(previous.observedAt),
-        scales.xAt(point.observedAt),
-        scales.yAt(previous.windAvgMps),
-        scales.yAt(point.windAvgMps),
-      ),
-      key: point.observedAt,
-    };
-  });
+  if (points.length < 2) return [];
+  const bandCount = boundsMps.length + 1;
+  const commands: Array<string[] | null> = Array.from({ length: bandCount }, () => null);
+  const lastEndIndex = new Int32Array(bandCount).fill(-1);
+  const { ms } = parsedTimestampsOf(points);
+
+  const first = points[0] as HistoryPoint;
+  let prevX = scales.xAtMs(ms[0] as number);
+  let prevY = scales.yAt(first.windAvgMps);
+  let prevSpeed = first.windAvgMps;
+
+  for (let index = 1; index < points.length; index += 1) {
+    const point = points[index] as HistoryPoint;
+    const x = scales.xAtMs(ms[index] as number);
+    const y = scales.yAt(point.windAvgMps);
+    const band = speedBand((prevSpeed + point.windAvgMps) / 2, boundsMps);
+    let parts = commands[band];
+    if (parts == null) {
+      parts = [];
+      commands[band] = parts;
+    }
+    if (lastEndIndex[band] === index - 1) {
+      parts.push(`L ${x.toFixed(1)} ${y.toFixed(1)}`);
+    } else {
+      parts.push(`M ${prevX.toFixed(1)} ${prevY.toFixed(1)} L ${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    lastEndIndex[band] = index;
+    prevX = x;
+    prevY = y;
+    prevSpeed = point.windAvgMps;
+  }
+
+  const paths: SceneChild[] = [];
+  for (let band = 0; band < bandCount; band += 1) {
+    const parts = commands[band];
+    if (parts == null) continue;
+    paths.push(
+      keyed(`band-${band}`, "path", {
+        class: `meteo-wind-mean-segment meteo-band-${band}`,
+        d: parts.join(" "),
+      }),
+    );
+  }
+  return paths;
 }
 
 export function calmNoteText(frame: ChartFrame, words: StationStrings): SceneNode {
@@ -342,8 +369,9 @@ export function nightRects(
   night: { latitude: number | null; longitude: number | null } | null | undefined,
 ): SceneChild[] {
   if (night?.latitude == null || night?.longitude == null || points.length < 2) return [];
-  const startMs = Date.parse((points[0] as HistoryPoint).observedAt);
-  const endMs = Date.parse((points[points.length - 1] as HistoryPoint).observedAt);
+  const { ms } = parsedTimestampsOf(points);
+  const startMs = ms[0] as number;
+  const endMs = ms[points.length - 1] as number;
   const rects: SceneChild[] = [];
   const dayMs = 86_400_000;
   for (

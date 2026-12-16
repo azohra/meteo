@@ -32,9 +32,12 @@ export class WindSampleStripElement extends MeteoStationElement {
   #scene: SampleStripScene | null = null;
   #readout: HTMLElement | null = null;
   #wrap: HTMLElement | null = null;
+  #svg: SVGElement | null = null;
+  #hit: Element | null = null;
+  #cursorNodes: Node[] = [];
   readonly #cursor = new PinnedCursor({
     scene: () => this.#scene,
-    svg: () => this.#wrap?.querySelector("svg") ?? null,
+    svg: () => this.#svg,
     onChange: () => this.#updateCursor(),
   });
 
@@ -54,6 +57,9 @@ export class WindSampleStripElement extends MeteoStationElement {
   protected override disconnected(): void {
     this.#widthObserver.disconnect();
     this.#wrap = null;
+    this.#svg = null;
+    this.#hit = null;
+    this.#cursorNodes = [];
   }
 
   protected override render(): void {
@@ -80,6 +86,9 @@ export class WindSampleStripElement extends MeteoStationElement {
       this.#wrap = null;
       this.#scene = null;
       this.#readout = null;
+      this.#svg = null;
+      this.#hit = null;
+      this.#cursorNodes = [];
       this.replaceChildren(h("div", { class: gate.className, role: "note" }, gate.text));
       return;
     }
@@ -133,7 +142,12 @@ export class WindSampleStripElement extends MeteoStationElement {
     });
     this.#readout = readout;
 
-    wrap.replaceChildren(readout, this.#drawSvg());
+    const svg = this.#drawSvg() as SVGElement;
+    this.#svg = svg;
+    this.#hit = svg.querySelector(".meteo-hit");
+    this.#cursorNodes = [];
+
+    wrap.replaceChildren(readout, svg);
     this.#updateCursor();
   }
 
@@ -154,8 +168,8 @@ export class WindSampleStripElement extends MeteoStationElement {
   #updateCursor(): void {
     const scene = this.#scene;
     const readout = this.#readout;
-    const wrap = this.#wrap;
-    if (scene == null || readout == null || wrap == null) return;
+    const svg = this.#svg;
+    if (scene == null || readout == null || svg == null) return;
     const inspection = scene.inspect(this.#cursor.activeIndex());
 
     readout.setAttribute("aria-live", readoutAriaLive(this.#cursor.previewIndex));
@@ -163,12 +177,13 @@ export class WindSampleStripElement extends MeteoStationElement {
       h("strong", null, inspection.readout.strong),
       readoutSpan(inspection.readout.span),
     );
-    const svg = wrap.querySelector("svg");
-    const hit = svg?.querySelector(".meteo-hit") ?? null;
-    if (svg == null) return;
-    for (const mark of [...svg.querySelectorAll(".meteo-cursor, .meteo-cursor-dot")]) mark.remove();
+    for (const mark of this.#cursorNodes) mark.parentNode?.removeChild(mark);
+    const nextCursor: Node[] = [];
     for (const node of renderChildren(inspection.cursor, true)) {
-      svg.insertBefore(node as Node, hit);
+      const domNode = node as Node;
+      svg.insertBefore(domNode, this.#hit);
+      nextCursor.push(domNode);
     }
+    this.#cursorNodes = nextCursor;
   }
 }

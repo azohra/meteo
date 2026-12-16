@@ -16,6 +16,7 @@ import {
   SiteOverviewElement,
   SoundingElement,
 } from "../src/elements/index.js";
+import { requestBriefingContext } from "../src/elements/lib/context.js";
 import { buildMeteogramScene } from "../src/scene/index.js";
 import type { TransportFetch, TransportResponse } from "../src/transport.js";
 import {
@@ -669,6 +670,144 @@ describe("Custom Elements (<meteo-briefing> family)", () => {
       widthSpy.mockRestore();
       globalThis.ResizeObserver = origRO;
     }
+  });
+
+  it("reuses prepared MeteogramDataModel on horizontal resize and preserves toolbar buttons across hover/selection/resize", () => {
+    const raw = deterministicSceneProfile();
+    let levelReads = 0;
+    const trackedProfile: SiteForecast = {
+      ...raw,
+      hours: raw.hours.map((hour) => {
+        const storedLevels = hour.levels;
+        const copy = { ...hour };
+        Object.defineProperty(copy, "levels", {
+          enumerable: true,
+          get() {
+            levelReads += 1;
+            return storedLevels;
+          },
+        });
+        return copy;
+      }),
+    };
+
+    const provider = document.createElement("meteo-briefing") as BriefingElement;
+    provider.profile = trackedProfile;
+    provider.setAttribute("time-zone", "America/Vancouver");
+
+    const gram = document.createElement("meteo-meteogram") as MeteogramElement;
+    gram.setAttribute("width-px", "720");
+    provider.append(gram);
+    document.body.append(provider);
+
+    const widthBefore = Number(gram.querySelector("svg.meteo-gram")?.getAttribute("width"));
+    const readsAfterMount = levelReads;
+    expect(readsAfterMount).toBeGreaterThan(0);
+
+    const toolbarButtonsBefore = [...gram.querySelectorAll(".meteo-briefing-toolbar button")];
+    expect(toolbarButtonsBefore.length).toBeGreaterThan(0);
+
+    // Horizontal resizes must re-layout SVG width without re-preparing data from profile.hours.
+    gram.setAttribute("width-px", "480");
+    const widthAfterResize = Number(gram.querySelector("svg.meteo-gram")?.getAttribute("width"));
+    expect(widthAfterResize).toBeLessThan(widthBefore);
+    expect(levelReads).toBe(readsAfterMount);
+
+    gram.setAttribute("width-px", "600");
+    expect(levelReads).toBe(readsAfterMount);
+
+    // Selection and ambient updates must NOT destroy or recreate toolbar button DOM nodes.
+    const stage = gram.querySelector(".meteo-briefing-stage") as HTMLElement;
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    const toolbarButtonsAfter = [...gram.querySelectorAll(".meteo-briefing-toolbar button")];
+    expect(toolbarButtonsAfter).toHaveLength(toolbarButtonsBefore.length);
+    for (let i = 0; i < toolbarButtonsBefore.length; i += 1) {
+      expect(toolbarButtonsAfter[i]).toBe(toolbarButtonsBefore[i]);
+    }
+
+    // Toggling an overlay still invalidates data & updates the toolbar pressed state.
+    const dewBtn = toolbarButtonsAfter.find((btn) => btn.textContent === "Dew point")!;
+    expect(dewBtn.getAttribute("aria-pressed")).toBe("false");
+    dewBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(levelReads).toBeGreaterThan(readsAfterMount);
+    const dewBtnAfter = [...gram.querySelectorAll(".meteo-briefing-toolbar button")].find(
+      (btn) => btn.textContent === "Dew point",
+    )!;
+    expect(dewBtnAfter.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("memoizes BriefingElement getValue() across subscribers, preserves availableDays across validAt scrubs, and invalidates on every mutator", () => {
+    const provider = document.createElement("meteo-briefing") as BriefingElement;
+    const twoDay = twoDayForecast();
+    const secondModel: SiteForecast = {
+      ...scienceSceneProfile(),
+      model: "gdps",
+      site: { ...twoDay.site },
+    };
+    provider.forecasts = [twoDay, secondModel];
+    provider.setAttribute("time-zone", "America/Vancouver");
+
+    const subscriber = document.createElement("div");
+    provider.append(subscriber);
+    document.body.append(provider);
+
+    const provision = requestBriefingContext(subscriber);
+    expect(provision).not.toBeNull();
+
+    // Repeated reads within the same state return the exact cached context reference.
+    const ctx1 = provision!.getValue();
+    const ctx2 = provision!.getValue();
+    expect(ctx1).toBe(ctx2);
+
+    // Scrubbing selectedValidAt produces a fresh context with the new instant,
+    // while reusing cached availableDays, forecasts, and forecastsByModel without rescanning.
+    const firstValidAt = twoDay.hours[5].validAt;
+    const secondValidAt = twoDay.hours[6].validAt;
+    provider.selectValidAt(firstValidAt);
+    const scrub1 = provision!.getValue();
+    expect(scrub1).not.toBe(ctx1);
+    expect(scrub1.selectedValidAt).toBe(firstValidAt);
+    expect(scrub1.availableDays).toBe(ctx1.availableDays);
+    expect(scrub1.forecasts).toBe(ctx1.forecasts);
+    expect(scrub1.forecastsByModel).toBe(ctx1.forecastsByModel);
+    expect(provision!.getValue()).toBe(scrub1);
+
+    provider.selectValidAt(secondValidAt);
+    const scrub2 = provision!.getValue();
+    expect(scrub2.selectedValidAt).toBe(secondValidAt);
+    expect(scrub2.availableDays).toBe(ctx1.availableDays);
+
+    // Changing time-zone invalidates both context and availableDays.
+    provider.setAttribute("time-zone", "UTC");
+    const utcCtx = provision!.getValue();
+    expect(utcCtx.timeZone).toBe("UTC");
+    expect(utcCtx.availableDays).not.toBe(ctx1.availableDays);
+
+    // Other mutators (selectDay, selectModel, setUnits, attribute changes, batch) never leak stale cache.
+    provider.selectDay(utcCtx.availableDays[1]);
+    expect(provision!.getValue().selectedDay).toBe(utcCtx.availableDays[1]);
+    expect(provision!.getValue().selectedValidAt).toBeNull();
+
+    provider.selectModel("gdps");
+    expect(provision!.getValue().selectedModel).toBe("gdps");
+    expect(provision!.getValue().profile?.model).toBe("gdps");
+
+    provider.setUnits({ speed: "kt" });
+    expect(provision!.getValue().units.speed).toBe("kt");
+
+    provider.setAttribute("valid-at", secondValidAt);
+    expect(provision!.getValue().selectedValidAt).toBe(secondValidAt);
+
+    // Inside batch(), reads immediately see updated state rather than pre-batch cache.
+    let midBatchModel: string | null = null;
+    provider.batch(() => {
+      provider.selectModel(twoDay.model);
+      midBatchModel = provision!.getValue().selectedModel;
+      provider.selectValidAt(firstValidAt);
+    });
+    expect(midBatchModel).toBe(twoDay.model);
+    expect(provision!.getValue().selectedValidAt).toBe(firstValidAt);
   });
 });
 

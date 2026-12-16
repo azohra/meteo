@@ -218,4 +218,25 @@ describe("WindSampleStrip", () => {
       defaultStrings.inspectHint,
     );
   });
+
+  it("memoizes the static scene and keeps static SVG nodes intact across hover updates", () => {
+    mockStripBounds();
+    const formatSpy = vi.fn((date: Date) => date.toISOString());
+    const { container } = render(
+      <WindSampleStrip formatTime={formatSpy} samples={makeSamples()} stationName="Launch" />,
+    );
+    const traceBefore = container.querySelector("polyline.meteo-sample-trace");
+    const hit = container.querySelector(".meteo-hit") as SVGRectElement;
+    expect(traceBefore).not.toBeNull();
+
+    formatSpy.mockClear();
+    fireEvent.pointerMove(hit, { clientX: 120, pointerType: "mouse" });
+    expect(formatSpy).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(hit, { clientX: 260, pointerType: "mouse" });
+    expect(formatSpy).toHaveBeenCalledTimes(2);
+    fireEvent.pointerLeave(hit);
+
+    expect(container.querySelector("polyline.meteo-sample-trace")).toBe(traceBefore);
+    expect(container.querySelector(".meteo-hit")).toBe(hit);
+  });
 });

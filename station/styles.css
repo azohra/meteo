@@ -584,6 +584,7 @@
   fill: none;
   stroke-width: 3.5;
   stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .meteo-wind-mean-segment.meteo-band-0 { stroke: var(--meteo-band-0, #56a2cc); }

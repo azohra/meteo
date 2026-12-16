@@ -12,6 +12,7 @@ import {
   filterByTimeOfDay,
   historyCoverage,
   historyMeanDirectionDeg,
+  nearestIndex,
   thinVanes,
   windowPoints,
 } from "../src/index.js";
@@ -376,5 +377,78 @@ describe("vane label thinning", () => {
     const wide = stretchedChartFrame(1200, undefined);
     const wideCells = vaneCells(vanes, wide, displaySpeedScales(points, wide, "kmh"), () => "9");
     expect(wideCells.every((cell) => cell.label != null && cell.value != null)).toBe(true);
+  });
+});
+
+describe("nearestIndex", () => {
+  it("handles empty, single, edges, exact hits, midpoint ties, duplicates, and unsorted fallback", () => {
+    const frame = chartFrame(360);
+    const emptyScales = chartScales([], frame);
+    expect(nearestIndex([], frame.left, frame, emptyScales)).toBeNull();
+
+    const single = [point({ observedAt: iso(BASE_MS) })];
+    expect(nearestIndex(single, frame.left, frame, chartScales(single, frame))).toBe(0);
+
+    const ordered = [0, 10, 20, 30].map((min) =>
+      point({ observedAt: iso(BASE_MS + min * MINUTE_MS) }),
+    );
+    const scales = chartScales(ordered, frame);
+
+    /* Beyond left/right bounds clamps to ends. */
+    expect(nearestIndex(ordered, frame.left - 50, frame, scales)).toBe(0);
+    expect(nearestIndex(ordered, frame.left, frame, scales)).toBe(0);
+    expect(nearestIndex(ordered, frame.right, frame, scales)).toBe(3);
+    expect(nearestIndex(ordered, frame.right + 50, frame, scales)).toBe(3);
+
+    /* Exact interior hit and midpoint tie-breaking (earlier index wins ties). */
+    expect(nearestIndex(ordered, scales.xAtMs(BASE_MS + 20 * MINUTE_MS), frame, scales)).toBe(2);
+    expect(nearestIndex(ordered, scales.xAtMs(BASE_MS + 15 * MINUTE_MS), frame, scales)).toBe(1);
+    expect(nearestIndex(ordered, scales.xAtMs(BASE_MS + 15 * MINUTE_MS + 100), frame, scales)).toBe(
+      2,
+    );
+
+    /* Duplicate timestamps select the first matching index. */
+    const withDupes = [
+      point({ observedAt: iso(BASE_MS) }),
+      point({ observedAt: iso(BASE_MS + 10 * MINUTE_MS) }),
+      point({ observedAt: iso(BASE_MS + 10 * MINUTE_MS) }),
+      point({ observedAt: iso(BASE_MS + 20 * MINUTE_MS) }),
+      point({ observedAt: iso(BASE_MS + 20 * MINUTE_MS) }),
+    ];
+    const dupeScales = chartScales(withDupes, frame);
+    expect(
+      nearestIndex(withDupes, dupeScales.xAtMs(BASE_MS + 10 * MINUTE_MS), frame, dupeScales),
+    ).toBe(1);
+    expect(
+      nearestIndex(withDupes, dupeScales.xAtMs(BASE_MS + 12 * MINUTE_MS), frame, dupeScales),
+    ).toBe(1);
+    expect(nearestIndex(withDupes, frame.right + 10, frame, dupeScales)).toBe(3);
+
+    /* Unsorted timestamps fall back to an exact linear scan. */
+    const unsorted = [
+      point({ observedAt: iso(BASE_MS + 30 * MINUTE_MS) }),
+      point({ observedAt: iso(BASE_MS) }),
+      point({ observedAt: iso(BASE_MS + 10 * MINUTE_MS) }),
+      point({ observedAt: iso(BASE_MS + 20 * MINUTE_MS) }),
+    ];
+    expect(nearestIndex(unsorted, scales.xAtMs(BASE_MS + 11 * MINUTE_MS), frame, scales)).toBe(2);
+    expect(nearestIndex(unsorted, scales.xAtMs(BASE_MS + 1 * MINUTE_MS), frame, scales)).toBe(1);
+
+    /* Large sorted series matches brute-force scan across the entire plot width. */
+    const dense = makePoints(4_000);
+    const denseScales = chartScales(dense, frame);
+    const denseMs = dense.map((p) => Date.parse(p.observedAt));
+    for (let step = 0; step <= 40; step += 1) {
+      const x = frame.left + (step / 40) * (frame.right - frame.left);
+      const targetMs =
+        denseScales.startMs +
+        ((x - frame.left) / (frame.right - frame.left)) * denseScales.durationMs;
+      const expected = denseMs.reduce(
+        (best, ms, idx) =>
+          Math.abs(ms - targetMs) < Math.abs((denseMs[best] as number) - targetMs) ? idx : best,
+        0,
+      );
+      expect(nearestIndex(dense, x, frame, denseScales)).toBe(expected);
+    }
   });
 });

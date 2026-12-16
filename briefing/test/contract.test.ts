@@ -18,6 +18,7 @@ import {
   parseObservationManifest,
   parseSiteForecast,
   parseSiteForecastJson,
+  roundContract,
   safeParseSiteForecast,
   safeParseSiteForecastJson,
   safeParseModelCatalogue,
@@ -710,5 +711,210 @@ describe("safeParse* diagnostic helpers", () => {
 
     const validSites = safeParseSitesCatalogueJson(JSON.stringify(sitesCatalogue()));
     expect(validSites.ok).toBe(true);
+  });
+
+  it("keeps fast SiteForecast parsing identical to siteForecastSchema across ensembles, dropouts, optional keys, and invalid docs", () => {
+    const dropout = { members: 0, p10: null, p25: null, p50: null, p75: null, p90: null } as const;
+    const ens = ensembleProfile();
+    const rich = {
+      ...ens,
+      extraRoot: true,
+      run: { ...ens.run, extraRun: 1 },
+      site: { ...ens.site, timeZone: "America/Vancouver", altitudeM: 1485 },
+      semantics: { gust: "hourMax", precipitation: "instantRate", smoke: "passive", extraSem: "x" },
+      hours: [
+        {
+          ...ens.hours[0],
+          validAt: "2024-02-29T12:00:00.250Z",
+          extraHour: 1,
+          surface: {
+            ...ens.hours[0].surface,
+            windGustMps: ensembleValue({ p50: 8.2 }),
+            capeJkg: dropout,
+            cinJkg: undefined,
+            extraSurf: 99,
+          },
+          levels: [
+            {
+              pressureHpa: 850,
+              heightM: ensembleValue({ p50: 1500 }),
+              temperatureC: ensembleValue({ p50: 12.1 }),
+              dewPointC: ensembleValue({ p50: 3.4 }),
+              windSpeedMps: ensembleValue({ p50: 5.5 }),
+              windDirectionDeg: 240,
+              verticalVelocityPaS: -0.12,
+              cloudFractionPercent: ensembleValue({ p50: 40 }),
+              extraLevel: "drop",
+            },
+          ],
+          derived: {
+            ...ens.hours[0].derived,
+            boundaryLayerTopM: { ...dropout, ceiledMembers: 0 },
+            usableLiftTopM: null,
+            extraDerived: 42,
+          },
+          smoke: {
+            surfaceUgm3: ensembleValue({ p50: 12.4 }),
+            columnMgm2: 18.2,
+            aot: 0.14,
+            extraSmoke: "drop",
+          },
+        },
+      ],
+    };
+
+    const zodResult = siteForecastSchema.safeParse(rich);
+    expect(zodResult.success).toBe(true);
+    const fastSafe = safeParseSiteForecast(rich);
+    expect(fastSafe.ok).toBe(true);
+    if (zodResult.success && fastSafe.ok) {
+      expect(fastSafe.value).toEqual(zodResult.data);
+      expect(Object.hasOwn(fastSafe.value.hours[0].surface, "cinJkg")).toBe(
+        Object.hasOwn(zodResult.data.hours[0].surface, "cinJkg"),
+      );
+      expect(Object.hasOwn(fastSafe.value.hours[0].surface, "pblHeightM")).toBe(false);
+    }
+
+    // Invalid edge cases reject identically with structured Zod issues.
+    const invalidDocs: unknown[] = [
+      {
+        ...deterministicProfile(),
+        hours: [{ ...deterministicHour(), validAt: "2026-02-29T00:00:00Z" }],
+      },
+      {
+        ...deterministicProfile(),
+        hours: [
+          {
+            ...deterministicHour(),
+            surface: { ...deterministicHour().surface, temperatureC: Number.NaN },
+          },
+        ],
+      },
+      {
+        ...deterministicProfile(),
+        hours: [
+          {
+            ...deterministicHour(),
+            surface: {
+              ...deterministicHour().surface,
+              temperatureC: { ...ensembleValue(), members: Number.MAX_SAFE_INTEGER + 2 },
+            },
+          },
+        ],
+      },
+    ];
+    for (const bad of invalidDocs) {
+      expect(parseSiteForecast(bad)).toBeNull();
+      const res = safeParseSiteForecast(bad);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.issues.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("roundContract exact IEEE-754 half-to-even parity", () => {
+  function roundContractBigIntReference(value: number, decimals: number): number {
+    if (!Number.isFinite(value)) {
+      if (decimals === 0) throw new Error(`cannot round non-finite value ${value} to an integer`);
+      return value;
+    }
+    if (value === 0) return decimals === 0 ? 0 : value;
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, value);
+    const hi = view.getUint32(0);
+    const lo = view.getUint32(4);
+    const negative = hi >>> 31 === 1;
+    const biasedExponent = (hi >>> 20) & 0x7ff;
+    const fraction = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
+    const m = biasedExponent === 0 ? fraction : fraction | (1n << 52n);
+    const e = (biasedExponent === 0 ? 1 : biasedExponent) - 1075;
+    const pow10 = 10n ** BigInt(decimals);
+    let n: bigint;
+    if (e >= 0) {
+      n = m * (1n << BigInt(e)) * pow10;
+    } else {
+      const denominator = 1n << BigInt(-e);
+      const numerator = m * pow10;
+      const quotient = numerator / denominator;
+      const remainder = numerator % denominator;
+      const doubled = remainder * 2n;
+      const roundUp = doubled > denominator || (doubled === denominator && (quotient & 1n) === 1n);
+      n = roundUp ? quotient + 1n : quotient;
+    }
+    const magnitude = Number(`${n}e-${decimals}`);
+    const result = negative ? -magnitude : magnitude;
+    return decimals === 0 && result === 0 ? 0 : result;
+  }
+
+  it("matches exact BigInt half-to-even bit-for-bit across tricky ties and 100,000 random floats", () => {
+    const tricky = [
+      0,
+      -0,
+      0.5,
+      -0.5,
+      1.5,
+      -1.5,
+      2.5,
+      -2.5,
+      3.5,
+      -3.5,
+      1.005,
+      -1.005,
+      0.145,
+      -0.145,
+      2.675,
+      -2.675,
+      Number.MIN_VALUE,
+      -Number.MIN_VALUE,
+      4_503_599_627_370_495.5,
+      4_503_599_627_370_494.5,
+      4_503_599_627_370_496,
+      4.5e14 - 0.5,
+      4.5e14 + 0.5,
+      1e20,
+      -1e20,
+    ];
+    for (const v of tricky) {
+      for (const d of [0, 1, 2, 3, 4, 15, 16]) {
+        expect(
+          Object.is(roundContract(v, d), roundContractBigIntReference(v, d)),
+          `${v} @ ${d}`,
+        ).toBe(true);
+      }
+    }
+
+    const view = new DataView(new ArrayBuffer(8));
+    let seed = 0x51a7c3d1;
+    const nextU32 = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed;
+    };
+    let checked = 0;
+    for (let i = 0; i < 100_000; i += 1) {
+      let value: number;
+      const mode = i % 4;
+      if (mode === 0) {
+        const k = (nextU32() % 200_000) - 100_000;
+        const jitter = ((nextU32() % 5) - 2) * 1e-15;
+        value = (k + 0.5 + jitter) / 10 ** (nextU32() % 5);
+      } else if (mode === 1) {
+        view.setUint32(0, nextU32());
+        view.setUint32(4, nextU32());
+        value = view.getFloat64(0);
+        if (!Number.isFinite(value)) continue;
+      } else if (mode === 2) {
+        value = (nextU32() / 0x100000000 - 0.3) * 4000;
+      } else {
+        value = (nextU32() / 0x100000000 - 0.5) * 10 ** -(nextU32() % 18);
+      }
+      const decimals = nextU32() % 16;
+      const actual = roundContract(value, decimals);
+      const expected = roundContractBigIntReference(value, decimals);
+      if (!Object.is(actual, expected)) {
+        throw new Error(`roundContract(${value}, ${decimals}) = ${actual}, expected ${expected}`);
+      }
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThan(95_000);
   });
 });

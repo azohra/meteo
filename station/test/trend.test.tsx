@@ -144,4 +144,25 @@ describe("TrendChart", () => {
       defaultStrings.inspectHint,
     );
   });
+
+  it("memoizes the static scene and keeps static SVG nodes intact across hover updates", () => {
+    mockChartBounds();
+    const formatSpy = vi.fn((date: Date) => date.toISOString());
+    const { container } = render(
+      <TrendChart formatTime={formatSpy} series="pressure" station={withPressure()} />,
+    );
+    const traceBefore = container.querySelector("polyline.meteo-trend-line");
+    const hit = container.querySelector(".meteo-hit") as SVGRectElement;
+    expect(traceBefore).not.toBeNull();
+
+    formatSpy.mockClear();
+    fireEvent.pointerMove(hit, { clientX: 120, pointerType: "mouse" });
+    expect(formatSpy).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(hit, { clientX: 260, pointerType: "mouse" });
+    expect(formatSpy).toHaveBeenCalledTimes(2);
+    fireEvent.pointerLeave(hit);
+
+    expect(container.querySelector("polyline.meteo-trend-line")).toBe(traceBefore);
+    expect(container.querySelector(".meteo-hit")).toBe(hit);
+  });
 });

@@ -475,8 +475,9 @@ function extractCampbellHistory(
   let previousMs: number | null = null;
   const points: HistoryPoint[] = [];
   for (const record of table.records) {
-    const observedAt = naiveLocalToIso(record.time, config.timeZone, { afterMs: previousMs });
-    previousMs = Date.parse(observedAt);
+    const observedMs = naiveLocalToMs(record.time, config.timeZone, { afterMs: previousMs });
+    previousMs = observedMs;
+    const observedAt = new Date(observedMs).toISOString();
     const windAvgMps = campbellNullableSpeedMps(
       columns,
       record,
@@ -664,8 +665,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const NAIVE_LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/;
 const DAY_MS = 86_400_000;
+const BRACKET_STEP_MS = 14 * DAY_MS;
+
+type ZoneTransition = {
+  atMs: number;
+  afterOffsetMs: number;
+  afterEndMs: number;
+};
+
+type ZoneOffsetBracket = {
+  startMs: number;
+  endMs: number;
+  offsetMs: number;
+  /** Inclusive lower bound on naive local wall-clock (`guess`) guaranteed unique to `offsetMs`. */
+  localStartMs: number;
+  /** Exclusive upper bound on naive local wall-clock (`guess`) guaranteed unique to `offsetMs`. */
+  localEndMs: number;
+  startExact: boolean;
+  endExact: boolean;
+  transition: ZoneTransition | null;
+};
 
 const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+const zoneBrackets = new Map<string, ZoneOffsetBracket>();
 
 function zoneFormatter(timeZone: string): Intl.DateTimeFormat {
   const cached = zoneFormatters.get(timeZone);
@@ -685,19 +707,161 @@ function zoneFormatter(timeZone: string): Intl.DateTimeFormat {
 }
 
 function zoneOffsetMs(instantMs: number, timeZone: string): number {
-  const parts: Record<string, string> = {};
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
   for (const { type, value } of zoneFormatter(timeZone).formatToParts(new Date(instantMs))) {
-    parts[type] = value;
+    switch (type) {
+      case "year":
+        year = Number(value);
+        break;
+      case "month":
+        month = Number(value);
+        break;
+      case "day":
+        day = Number(value);
+        break;
+      case "hour":
+        hour = Number(value);
+        break;
+      case "minute":
+        minute = Number(value);
+        break;
+      case "second":
+        second = Number(value);
+        break;
+    }
   }
-  const representedAsUtc = Date.UTC(
-    Number(parts.year),
-    Number(parts.month) - 1,
-    Number(parts.day),
-    Number(parts.hour),
-    Number(parts.minute),
-    Number(parts.second),
-  );
-  return representedAsUtc - instantMs;
+  return Date.UTC(year, month - 1, day, hour, minute, second) - instantMs;
+}
+
+/* Every probe stays on a whole second: Intl truncates sub-second parts, so
+ * zoneOffsetMs is only exact there — and transitions sit on whole seconds. */
+function findOffsetTransition(
+  lowMs: number,
+  highMs: number,
+  lowOffsetMs: number,
+  timeZone: string,
+): number {
+  let low = lowMs;
+  let high = highMs;
+  while (high - low > 1_000) {
+    const middle = low + Math.floor((high - low) / 2_000) * 1_000;
+    if (zoneOffsetMs(middle, timeZone) === lowOffsetMs) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return high;
+}
+
+function lookupBracketOffsetMs(guess: number, timeZone: string): number | null {
+  let bracket = zoneBrackets.get(timeZone);
+  if (bracket === undefined) return null;
+
+  if (guess >= bracket.localStartMs && guess < bracket.localEndMs) {
+    return bracket.offsetMs;
+  }
+
+  /* Advancing past a previously discovered transition into the post-transition regime. */
+  if (bracket.transition != null) {
+    const { atMs, afterOffsetMs, afterEndMs } = bracket.transition;
+    const postLocalStartMs = Math.max(atMs + bracket.offsetMs, atMs + afterOffsetMs);
+    if (guess >= postLocalStartMs) {
+      bracket = {
+        startMs: atMs,
+        endMs: afterEndMs,
+        offsetMs: afterOffsetMs,
+        localStartMs: postLocalStartMs,
+        localEndMs: afterEndMs - DAY_MS,
+        startExact: true,
+        endExact: false,
+        transition: null,
+      };
+      zoneBrackets.set(timeZone, bracket);
+      if (guess < bracket.localEndMs) return bracket.offsetMs;
+    }
+  }
+
+  /* Forward lazy extension in 14-day steps (below the 28-day minimum transition spacing
+   * across IANA zones, so at most one transition can sit inside any step). */
+  if (
+    !bracket.endExact &&
+    guess >= bracket.localEndMs &&
+    guess < bracket.localEndMs + BRACKET_STEP_MS
+  ) {
+    const nextEnd = bracket.endMs + BRACKET_STEP_MS;
+    const nextOffset = zoneOffsetMs(nextEnd, timeZone);
+    if (nextOffset === bracket.offsetMs) {
+      bracket.endMs = nextEnd;
+      bracket.localEndMs = nextEnd - DAY_MS;
+      if (guess >= bracket.localStartMs && guess < bracket.localEndMs) return bracket.offsetMs;
+    } else {
+      const transitionAt = findOffsetTransition(bracket.endMs, nextEnd, bracket.offsetMs, timeZone);
+      const afterOffsetMs = zoneOffsetMs(transitionAt, timeZone);
+      bracket.endMs = transitionAt;
+      bracket.endExact = true;
+      bracket.localEndMs = Math.min(transitionAt + bracket.offsetMs, transitionAt + afterOffsetMs);
+      bracket.transition =
+        afterOffsetMs === nextOffset
+          ? { atMs: transitionAt, afterOffsetMs, afterEndMs: nextEnd }
+          : null;
+      if (guess >= bracket.localStartMs && guess < bracket.localEndMs) return bracket.offsetMs;
+      if (bracket.transition != null) {
+        const postLocalStartMs = Math.max(
+          transitionAt + bracket.offsetMs,
+          transitionAt + afterOffsetMs,
+        );
+        if (guess >= postLocalStartMs) {
+          bracket = {
+            startMs: transitionAt,
+            endMs: nextEnd,
+            offsetMs: afterOffsetMs,
+            localStartMs: postLocalStartMs,
+            localEndMs: nextEnd - DAY_MS,
+            startExact: true,
+            endExact: false,
+            transition: null,
+          };
+          zoneBrackets.set(timeZone, bracket);
+          if (guess < bracket.localEndMs) return bracket.offsetMs;
+        }
+      }
+    }
+    return null;
+  }
+
+  /* Symmetric backward extension for reverse-chronological scans within 14 days. */
+  if (
+    !bracket.startExact &&
+    guess < bracket.localStartMs &&
+    guess >= bracket.localStartMs - BRACKET_STEP_MS
+  ) {
+    const nextStart = bracket.startMs - BRACKET_STEP_MS;
+    const prevOffset = zoneOffsetMs(nextStart, timeZone);
+    if (prevOffset === bracket.offsetMs) {
+      bracket.startMs = nextStart;
+      bracket.localStartMs = nextStart + DAY_MS;
+      if (guess >= bracket.localStartMs && guess < bracket.localEndMs) return bracket.offsetMs;
+    } else {
+      const transitionAt = findOffsetTransition(nextStart, bracket.startMs, prevOffset, timeZone);
+      const beforeOffsetMs = zoneOffsetMs(transitionAt - 1_000, timeZone);
+      bracket.startMs = transitionAt;
+      bracket.startExact = true;
+      bracket.localStartMs = Math.max(
+        transitionAt + beforeOffsetMs,
+        transitionAt + bracket.offsetMs,
+      );
+      if (guess >= bracket.localStartMs && guess < bracket.localEndMs) return bracket.offsetMs;
+    }
+    return null;
+  }
+
+  return null;
 }
 
 function pickCandidate(
@@ -722,70 +886,73 @@ function pickCandidate(
   return earliest;
 }
 
-export function naiveLocalToIso(
+function naiveLocalToMs(
   naive: string,
   timeZone: string,
   context: { afterMs?: number | null; nearMs?: number } = {},
-): string {
+): number {
   const match = NAIVE_LOCAL_TIME.exec(naive);
   if (!match) throw new Error(`invalid station-local time: ${naive}`);
   const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
-  const target = {
-    year: Number(yearText),
-    month: Number(monthText),
-    day: Number(dayText),
-    hour: Number(hourText),
-    minute: Number(minuteText),
-    second: Number(secondText),
-  };
-  const guess = Date.UTC(
-    target.year,
-    target.month - 1,
-    target.day,
-    target.hour,
-    target.minute,
-    target.second,
-  );
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const guess = Date.UTC(year, month - 1, day, hour, minute, second);
   const normalized = new Date(guess);
   if (
-    normalized.getUTCFullYear() !== target.year ||
-    normalized.getUTCMonth() !== target.month - 1 ||
-    normalized.getUTCDate() !== target.day ||
-    normalized.getUTCHours() !== target.hour ||
-    normalized.getUTCMinutes() !== target.minute ||
-    normalized.getUTCSeconds() !== target.second
+    normalized.getUTCFullYear() !== year ||
+    normalized.getUTCMonth() !== month - 1 ||
+    normalized.getUTCDate() !== day ||
+    normalized.getUTCHours() !== hour ||
+    normalized.getUTCMinutes() !== minute ||
+    normalized.getUTCSeconds() !== second
   ) {
     throw new Error(`invalid station-local time: ${naive}`);
   }
 
-  const offsets = [
-    ...new Set([
-      zoneOffsetMs(guess - DAY_MS, timeZone),
-      zoneOffsetMs(guess, timeZone),
-      zoneOffsetMs(guess + DAY_MS, timeZone),
-    ]),
-  ];
+  const cachedOffset = lookupBracketOffsetMs(guess, timeZone);
+  if (cachedOffset !== null) return guess - cachedOffset;
+
+  const prevOffset = zoneOffsetMs(guess - DAY_MS, timeZone);
+  const curOffset = zoneOffsetMs(guess, timeZone);
+  const nextOffset = zoneOffsetMs(guess + DAY_MS, timeZone);
+  if (prevOffset === curOffset && curOffset === nextOffset) {
+    zoneBrackets.set(timeZone, {
+      startMs: guess - DAY_MS,
+      endMs: guess + DAY_MS,
+      offsetMs: curOffset,
+      localStartMs: guess,
+      localEndMs: guess,
+      startExact: false,
+      endExact: false,
+      transition: null,
+    });
+    return guess - curOffset;
+  }
+
+  const offsets = [...new Set([prevOffset, curOffset, nextOffset])];
   const valid = offsets
     .map((offset) => guess - offset)
     .filter((candidate) => zoneOffsetMs(candidate, timeZone) === guess - candidate)
     .sort((a, b) => a - b);
 
-  if (valid.length > 0) return new Date(pickCandidate(valid, context)).toISOString();
+  if (valid.length > 0) return pickCandidate(valid, context);
 
-  /* Every probe stays on a whole second: Intl truncates sub-second parts, so
-   * zoneOffsetMs is only exact there — and transitions sit on whole seconds. */
   const before = Math.min(...offsets);
   const after = Math.max(...offsets);
-  let low = guess - after;
-  let high = guess - before;
+  const low = guess - after;
+  const high = guess - before;
   const lowOffset = zoneOffsetMs(low, timeZone);
-  while (high - low > 1_000) {
-    const middle = low + Math.floor((high - low) / 2_000) * 1_000;
-    if (zoneOffsetMs(middle, timeZone) === lowOffset) {
-      low = middle;
-    } else {
-      high = middle;
-    }
-  }
-  return new Date(high).toISOString();
+  return findOffsetTransition(low, high, lowOffset, timeZone);
+}
+
+export function naiveLocalToIso(
+  naive: string,
+  timeZone: string,
+  context: { afterMs?: number | null; nearMs?: number } = {},
+): string {
+  return new Date(naiveLocalToMs(naive, timeZone, context)).toISOString();
 }

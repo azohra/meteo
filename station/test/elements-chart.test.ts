@@ -139,13 +139,25 @@ describe("meteo-wind-history-chart inspector", () => {
     expect(element.querySelector(".meteo-cursor")).toBeNull();
   });
 
-  it("pointer chatter never re-creates the hit rect it rides on", () => {
+  it("pointer chatter never re-creates the hit rect or static SVG plot, and skips redundant moves on the same sample", () => {
     mockChartBounds();
     const element = mountChart();
     const hit = hitOf(element);
+    const band = element.querySelector("polygon.meteo-wind-band");
+    const mean = element.querySelector(".meteo-wind-mean");
+
+    pointerMove(hit, 200);
+    const cursorLine = element.querySelector(".meteo-cursor");
+    expect(cursorLine).not.toBeNull();
+    /* Moving within the same nearest point keeps the exact cursor node without DOM thrashing. */
+    pointerMove(hit, 201);
+    expect(element.querySelector(".meteo-cursor")).toBe(cursorLine);
+
     for (const clientX of [100, 150, 200, 250, 300]) pointerMove(hit, clientX);
     click(hit, 220);
     expect(hitOf(element)).toBe(hit);
+    expect(element.querySelector("polygon.meteo-wind-band")).toBe(band);
+    expect(element.querySelector(".meteo-wind-mean")).toBe(mean);
   });
 });
 

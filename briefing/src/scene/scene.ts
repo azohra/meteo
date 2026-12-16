@@ -830,8 +830,10 @@ export function prepareMeteogramData(
       },
     });
   }
-  const thermalIndexNodesByHour = hours.map((hour) => thermalIndexNodes(hour, floorM));
-  if (overlays.thermalIndex) {
+  const thermalIndexNodesByHour = overlays.thermalIndex
+    ? hours.map((hour) => thermalIndexNodes(hour, floorM))
+    : null;
+  if (thermalIndexNodesByHour) {
     fieldSpecs.push({
       key: "thermalIndex",
       nodesByHour: thermalIndexNodesByHour,
@@ -847,8 +849,10 @@ export function prepareMeteogramData(
       },
     });
   }
-  const relativeHumidityNodesByHour = hours.map((hour) => relativeHumidityNodes(hour, floorM));
-  if (overlays.relativeHumidity) {
+  const relativeHumidityNodesByHour = overlays.relativeHumidity
+    ? hours.map((hour) => relativeHumidityNodes(hour, floorM))
+    : null;
+  if (relativeHumidityNodesByHour) {
     fieldSpecs.push({
       key: "relativeHumidity",
       nodesByHour: relativeHumidityNodesByHour,
@@ -1033,6 +1037,12 @@ export function prepareMeteogramData(
     const levelWinds = hour.levels.map((level) =>
       windToComponents(level.windSpeedMps, level.windDirectionDeg),
     );
+    let cachedThermalIndex: ReadonlyArray<FieldNode> | null = thermalIndexNodesByHour
+      ? thermalIndexNodesByHour[index]
+      : null;
+    let cachedRelativeHumidity: ReadonlyArray<FieldNode> | null = relativeHumidityNodesByHour
+      ? relativeHumidityNodesByHour[index]
+      : null;
     return {
       validAt: hour.validAt,
       temperatureC: [
@@ -1044,8 +1054,12 @@ export function prepareMeteogramData(
         ...hour.levels.map((level) => ({ altitudeM: level.heightM, value: level.dewPointC })),
       ],
       lapseCPer1000Ft: lapseNodesByHour[index],
-      thermalIndexC: thermalIndexNodesByHour[index],
-      relativeHumidityPercent: relativeHumidityNodesByHour[index],
+      get thermalIndexC(): ReadonlyArray<FieldNode> {
+        return (cachedThermalIndex ??= thermalIndexNodes(hour, floorM));
+      },
+      get relativeHumidityPercent(): ReadonlyArray<FieldNode> {
+        return (cachedRelativeHumidity ??= relativeHumidityNodes(hour, floorM));
+      },
       windU: [
         { altitudeM: floorM, value: surfaceWind.uMps },
         ...hour.levels.map((level, levelIndex) => ({

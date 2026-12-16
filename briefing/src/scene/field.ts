@@ -15,10 +15,22 @@ export interface FieldBanding {
   classNames: ReadonlyArray<string | null>;
 }
 
-const FIELD_COLUMNS_PER_HOUR = 24;
 export const FIELD_ROW_HEIGHT = 1.5;
 
+const KEY_QUANT = 1_000_000;
+const KEY_STRIDE = KEY_QUANT + 2;
+const SIMPLIFY_EPS_PX = 0.25;
+const SIMPLIFY_EPS_SQ = SIMPLIFY_EPS_PX * SIMPLIFY_EPS_PX;
+
 type NormalizedPoint = readonly [number, number];
+
+const FULL_PLOT_RING: ReadonlyArray<NormalizedPoint> = [
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [0, 0],
+];
 
 /**
  * Viewport-independent marching-squares contour rings in normalized
@@ -71,6 +83,11 @@ export interface SampledFieldArgs {
  * Pure data + vertical resolution (`rows`): independent of `plotLeft`, `plotTop`,
  * and `plotWidth` so horizontal resizes reuse these rings without re-running
  * grid interpolation or marching squares.
+ *
+ * Time interpolation is piecewise linear between hour centres `(h + 0.5) / H`
+ * and clamped constant across the outer half-columns `[0, 0.5 / H]` and
+ * `[(H - 0.5) / H, 1]`, so placing grid columns at those exact kink positions
+ * preserves the horizontal threshold crossings without oversampling.
  */
 export function buildSampledFieldContour(args: {
   banding: FieldBanding;
@@ -88,144 +105,347 @@ export function buildSampledFieldContour(args: {
     throw new Error("sampledFieldPaths: classNames must have breakpoints.length + 1 entries");
   }
 
-  const valueAtHour = (hourIndex: number, altitudeM: number): number | null => {
-    const nodes = args.nodesByHour[hourIndex];
-    if (nodes.length === 0) return null;
-    return interpolateVertical(nodes, Math.min(altitudeM, nodes[nodes.length - 1].altitudeM));
-  };
-  const valueAcrossTime = (timePosition: number, altitudeM: number): number | null => {
-    const lowerIndex = Math.floor(timePosition);
-    const upperIndex = Math.min(hourCount - 1, Math.ceil(timePosition));
-    const lower = valueAtHour(lowerIndex, altitudeM);
-    const upper = valueAtHour(upperIndex, altitudeM);
-    if (lower == null) return upper;
-    if (upper == null) return lower;
-    if (lowerIndex === upperIndex) return lower;
-    return lower + (upper - lower) * (timePosition - lowerIndex);
-  };
-
-  const columns = Math.max(1, hourCount * FIELD_COLUMNS_PER_HOUR);
-  const values: Array<Array<number | null>> = [];
-  for (let row = 0; row <= rows; row += 1) {
-    const altitudeM = args.topM - (row / rows) * (args.topM - args.floorM);
-    const rowValues: Array<number | null> = [];
-    for (let column = 0; column <= columns; column += 1) {
-      const timePosition = Math.min(
-        hourCount - 1,
-        Math.max(0, (column / columns) * hourCount - 0.5),
-      );
-      rowValues.push(valueAcrossTime(timePosition, altitudeM));
+  const columns = hourCount === 1 ? 1 : hourCount + 1;
+  const colCount = columns + 1;
+  const colU = new Float64Array(colCount);
+  if (hourCount === 1) {
+    colU[0] = 0;
+    colU[1] = 1;
+  } else {
+    colU[0] = 0;
+    for (let h = 0; h < hourCount; h += 1) {
+      colU[h + 1] = (h + 0.5) / hourCount;
     }
-    values.push(rowValues);
+    colU[columns] = 1;
   }
 
-  const uOf = (column: number) => clamp01(column / columns);
-  const vOf = (row: number) => clamp01(row / rows);
+  const altSpan = args.topM - args.floorM;
+  const invRows = 1 / rows;
+  const values = new Float64Array((rows + 1) * colCount);
 
-  const rings = (
-    inside: (row: number, column: number) => boolean,
-    fraction: (a: number | null, b: number | null) => number,
-  ): NormalizedPoint[][] => {
-    // A lattice corner sitting exactly on the threshold can start several
-    // segments at the same point, so starts key queues of segments.
-    interface Segment {
-      from: NormalizedPoint;
-      to: NormalizedPoint;
-      used: boolean;
+  // Sample each hour vertically in a single top-down pass using a monotonic node index.
+  for (let h = 0; h < hourCount; h += 1) {
+    const col = hourCount === 1 ? 0 : h + 1;
+    const nodes = args.nodesByHour[h];
+    const nodeCount = nodes.length;
+    if (nodeCount === 0) {
+      for (let row = 0; row <= rows; row += 1) {
+        values[row * colCount + col] = Number.NaN;
+      }
+      continue;
     }
-    const allSegments: Segment[] = [];
-    const byStart = new Map<string, Segment[]>();
-    const key = (point: NormalizedPoint) => `${point[0].toFixed(6)},${point[1].toFixed(6)}`;
-    const addSegment = (from: NormalizedPoint, to: NormalizedPoint) => {
-      const fromKey = key(from);
-      if (fromKey === key(to)) return;
-      const segment: Segment = { from, to, used: false };
-      allSegments.push(segment);
-      const queue = byStart.get(fromKey);
-      if (queue) queue.push(segment);
-      else byStart.set(fromKey, [segment]);
+    if (nodeCount === 1) {
+      const nodeAlt = nodes[0].altitudeM;
+      const nodeVal = nodes[0].value;
+      for (let row = 0; row <= rows; row += 1) {
+        const alt = args.topM - row * invRows * altSpan;
+        values[row * colCount + col] = alt >= nodeAlt ? nodeVal : Number.NaN;
+      }
+      continue;
+    }
+    const botAlt = nodes[0].altitudeM;
+    const topAlt = nodes[nodeCount - 1].altitudeM;
+    const topVal = nodes[nodeCount - 1].value;
+    let seg = nodeCount - 2;
+    for (let row = 0; row <= rows; row += 1) {
+      const alt = args.topM - row * invRows * altSpan;
+      if (alt >= topAlt) {
+        values[row * colCount + col] = topVal;
+      } else if (alt < botAlt) {
+        for (let r = row; r <= rows; r += 1) {
+          values[r * colCount + col] = Number.NaN;
+        }
+        break;
+      } else {
+        while (seg > 0 && alt <= nodes[seg].altitudeM) seg -= 1;
+        const lower = nodes[seg];
+        const upper = nodes[seg + 1];
+        const span = upper.altitudeM - lower.altitudeM;
+        const frac = (alt - lower.altitudeM) / (span > 0.001 ? span : 0.001);
+        values[row * colCount + col] = lower.value + (upper.value - lower.value) * frac;
+      }
+    }
+  }
+
+  // Clamp outer plot-edge columns to their nearest hour centre.
+  if (hourCount === 1) {
+    for (let row = 0; row <= rows; row += 1) {
+      const base = row * colCount;
+      values[base + 1] = values[base];
+    }
+  } else {
+    for (let row = 0; row <= rows; row += 1) {
+      const base = row * colCount;
+      values[base] = values[base + 1];
+      values[base + columns] = values[base + columns - 1];
+    }
+  }
+
+  // Track per-row and whole-grid bounds so thresholds skip empty or uniform rows in O(1).
+  const rowMin = new Float64Array(rows + 1);
+  const rowMax = new Float64Array(rows + 1);
+  const rowHasValid = new Uint8Array(rows + 1);
+  const rowHasInvalid = new Uint8Array(rows + 1);
+  let gridMin = Number.POSITIVE_INFINITY;
+  let gridMax = Number.NEGATIVE_INFINITY;
+  let gridHasValid = false;
+  let gridHasInvalid = false;
+  const firstUniqueCol = hourCount === 1 ? 0 : 1;
+  const lastUniqueCol = hourCount === 1 ? 0 : hourCount;
+
+  for (let row = 0; row <= rows; row += 1) {
+    const base = row * colCount;
+    let rMin = Number.POSITIVE_INFINITY;
+    let rMax = Number.NEGATIVE_INFINITY;
+    let hasValid = 0;
+    let hasInvalid = 0;
+    for (let col = firstUniqueCol; col <= lastUniqueCol; col += 1) {
+      const v = values[base + col];
+      if (v === v) {
+        hasValid = 1;
+        if (v < rMin) rMin = v;
+        if (v > rMax) rMax = v;
+      } else {
+        hasInvalid = 1;
+      }
+    }
+    rowMin[row] = rMin;
+    rowMax[row] = rMax;
+    rowHasValid[row] = hasValid;
+    rowHasInvalid[row] = hasInvalid;
+    if (hasValid) {
+      gridHasValid = true;
+      if (rMin < gridMin) gridMin = rMin;
+      if (rMax > gridMax) gridMax = rMax;
+    }
+    if (hasInvalid) gridHasInvalid = true;
+  }
+
+  const extractRings = (
+    threshold: number | null,
+  ): ReadonlyArray<ReadonlyArray<NormalizedPoint>> => {
+    if (!gridHasValid) return [];
+    const isDomain = threshold === null;
+    if (isDomain) {
+      if (!gridHasInvalid) return [FULL_PLOT_RING];
+    } else {
+      if (gridMax < threshold) return [];
+      if (!gridHasInvalid && gridMin >= threshold) return [FULL_PLOT_RING];
+    }
+
+    const t = threshold ?? 0;
+
+    // Intrusive linked list per quantized integer vertex key: avoids per-segment
+    // object/tuple allocations and string keys while preserving exact LIFO stitching
+    // when multiple segments meet at a lattice corner sitting on the threshold.
+    const segFromU: number[] = [];
+    const segFromV: number[] = [];
+    const segToU: number[] = [];
+    const segToV: number[] = [];
+    const segToKey: number[] = [];
+    const segNext: number[] = [];
+    const headByStart = new Map<number, number>();
+
+    const addSegment = (fromU: number, fromV: number, toU: number, toV: number): void => {
+      const fromKey = Math.round(fromU * KEY_QUANT) * KEY_STRIDE + Math.round(fromV * KEY_QUANT);
+      const toKey = Math.round(toU * KEY_QUANT) * KEY_STRIDE + Math.round(toV * KEY_QUANT);
+      if (fromKey === toKey) return;
+      const idx = segFromU.length;
+      segFromU.push(fromU);
+      segFromV.push(fromV);
+      segToU.push(toU);
+      segToV.push(toV);
+      segToKey.push(toKey);
+      const prev = headByStart.get(fromKey);
+      segNext.push(prev === undefined ? -1 : prev);
+      headByStart.set(fromKey, idx);
     };
 
     // One ring of virtual outside corners pads the grid so a region
     // touching the plot edge closes along it — a field filling the whole
     // plot otherwise has no transitions and would emit nothing.
-    const insideAt = (row: number, column: number): boolean =>
-      row >= 0 && row <= rows && column >= 0 && column <= columns && inside(row, column);
-    const valueAt = (row: number, column: number): number | null =>
-      row >= 0 && row <= rows && column >= 0 && column <= columns ? values[row][column] : null;
-
     for (let row = -1; row <= rows; row += 1) {
+      const topInBounds = row >= 0 && row <= rows;
+      const botInBounds = row + 1 >= 0 && row + 1 <= rows;
+      const vTop = row <= 0 ? 0 : row >= rows ? 1 : row * invRows;
+      const vBot = row + 1 <= 0 ? 0 : row + 1 >= rows ? 1 : (row + 1) * invRows;
+
+      if (topInBounds && botInBounds) {
+        if (isDomain) {
+          if (!rowHasValid[row] && !rowHasValid[row + 1]) continue;
+          if (!rowHasInvalid[row] && !rowHasInvalid[row + 1]) {
+            addSegment(0, vBot, 0, vTop);
+            addSegment(1, vTop, 1, vBot);
+            continue;
+          }
+        } else {
+          if (rowMax[row] < t && rowMax[row + 1] < t) continue;
+          if (
+            !rowHasInvalid[row] &&
+            !rowHasInvalid[row + 1] &&
+            rowMin[row] >= t &&
+            rowMin[row + 1] >= t
+          ) {
+            addSegment(0, vBot, 0, vTop);
+            addSegment(1, vTop, 1, vBot);
+            continue;
+          }
+        }
+      } else if (topInBounds) {
+        if (isDomain ? !rowHasValid[row] : rowMax[row] < t) continue;
+      } else if (botInBounds) {
+        if (isDomain ? !rowHasValid[row + 1] : rowMax[row + 1] < t) continue;
+      }
+
+      const dv = vBot - vTop;
+      const topRowBase = row * colCount;
+      const botRowBase = (row + 1) * colCount;
+
       for (let column = -1; column <= columns; column += 1) {
-        const tl = insideAt(row, column);
-        const tr = insideAt(row, column + 1);
-        const br = insideAt(row + 1, column + 1);
-        const bl = insideAt(row + 1, column);
+        const leftInBounds = column >= 0 && column <= columns;
+        const rightInBounds = column + 1 >= 0 && column + 1 <= columns;
+
+        const vTL = topInBounds && leftInBounds ? values[topRowBase + column] : Number.NaN;
+        const vTR = topInBounds && rightInBounds ? values[topRowBase + column + 1] : Number.NaN;
+        const vBR = botInBounds && rightInBounds ? values[botRowBase + column + 1] : Number.NaN;
+        const vBL = botInBounds && leftInBounds ? values[botRowBase + column] : Number.NaN;
+
+        const tl = isDomain ? vTL === vTL : vTL >= t;
+        const tr = isDomain ? vTR === vTR : vTR >= t;
+        const br = isDomain ? vBR === vBR : vBR >= t;
+        const bl = isDomain ? vBL === vBL : vBL >= t;
+
         const caseIndex = (tl ? 8 : 0) | (tr ? 4 : 0) | (br ? 2 : 0) | (bl ? 1 : 0);
         if (caseIndex === 0 || caseIndex === 15) continue;
 
-        const vTL = valueAt(row, column);
-        const vTR = valueAt(row, column + 1);
-        const vBR = valueAt(row + 1, column + 1);
-        const vBL = valueAt(row + 1, column);
-        const top: NormalizedPoint = [uOf(column + fraction(vTL, vTR)), vOf(row)];
-        const bottom: NormalizedPoint = [uOf(column + fraction(vBL, vBR)), vOf(row + 1)];
-        const left: NormalizedPoint = [uOf(column), vOf(row + fraction(vTL, vBL))];
-        const right: NormalizedPoint = [uOf(column + 1), vOf(row + fraction(vTR, vBR))];
+        const uLeft = column <= 0 ? 0 : column >= columns ? 1 : colU[column];
+        const uRight = column + 1 <= 0 ? 0 : column + 1 >= columns ? 1 : colU[column + 1];
+        const du = uRight - uLeft;
 
         switch (caseIndex) {
           case 1:
-            addSegment(left, bottom);
+            addSegment(
+              uLeft,
+              edgeCoord(vTL, vBL, t, isDomain, vTop, dv),
+              edgeCoord(vBL, vBR, t, isDomain, uLeft, du),
+              vBot,
+            );
             break;
           case 2:
-            addSegment(bottom, right);
+            addSegment(
+              edgeCoord(vBL, vBR, t, isDomain, uLeft, du),
+              vBot,
+              uRight,
+              edgeCoord(vTR, vBR, t, isDomain, vTop, dv),
+            );
             break;
           case 3:
-            addSegment(left, right);
+            addSegment(
+              uLeft,
+              edgeCoord(vTL, vBL, t, isDomain, vTop, dv),
+              uRight,
+              edgeCoord(vTR, vBR, t, isDomain, vTop, dv),
+            );
             break;
           case 4:
-            addSegment(right, top);
+            addSegment(
+              uRight,
+              edgeCoord(vTR, vBR, t, isDomain, vTop, dv),
+              edgeCoord(vTL, vTR, t, isDomain, uLeft, du),
+              vTop,
+            );
             break;
           case 6:
-            addSegment(bottom, top);
+            addSegment(
+              edgeCoord(vBL, vBR, t, isDomain, uLeft, du),
+              vBot,
+              edgeCoord(vTL, vTR, t, isDomain, uLeft, du),
+              vTop,
+            );
             break;
           case 7:
-            addSegment(left, top);
+            addSegment(
+              uLeft,
+              edgeCoord(vTL, vBL, t, isDomain, vTop, dv),
+              edgeCoord(vTL, vTR, t, isDomain, uLeft, du),
+              vTop,
+            );
             break;
           case 8:
-            addSegment(top, left);
+            addSegment(
+              edgeCoord(vTL, vTR, t, isDomain, uLeft, du),
+              vTop,
+              uLeft,
+              edgeCoord(vTL, vBL, t, isDomain, vTop, dv),
+            );
             break;
           case 9:
-            addSegment(top, bottom);
+            addSegment(
+              edgeCoord(vTL, vTR, t, isDomain, uLeft, du),
+              vTop,
+              edgeCoord(vBL, vBR, t, isDomain, uLeft, du),
+              vBot,
+            );
             break;
           case 11:
-            addSegment(top, right);
+            addSegment(
+              edgeCoord(vTL, vTR, t, isDomain, uLeft, du),
+              vTop,
+              uRight,
+              edgeCoord(vTR, vBR, t, isDomain, vTop, dv),
+            );
             break;
           case 12:
-            addSegment(right, left);
+            addSegment(
+              uRight,
+              edgeCoord(vTR, vBR, t, isDomain, vTop, dv),
+              uLeft,
+              edgeCoord(vTL, vBL, t, isDomain, vTop, dv),
+            );
             break;
           case 13:
-            addSegment(right, bottom);
+            addSegment(
+              uRight,
+              edgeCoord(vTR, vBR, t, isDomain, vTop, dv),
+              edgeCoord(vBL, vBR, t, isDomain, uLeft, du),
+              vBot,
+            );
             break;
           case 14:
-            addSegment(bottom, left);
+            addSegment(
+              edgeCoord(vBL, vBR, t, isDomain, uLeft, du),
+              vBot,
+              uLeft,
+              edgeCoord(vTL, vBL, t, isDomain, vTop, dv),
+            );
             break;
           case 5: {
-            if (saddleCentreInside(row, column)) {
-              addSegment(left, top);
-              addSegment(right, bottom);
+            const tu = edgeCoord(vTL, vTR, t, isDomain, uLeft, du);
+            const bu = edgeCoord(vBL, vBR, t, isDomain, uLeft, du);
+            const lv = edgeCoord(vTL, vBL, t, isDomain, vTop, dv);
+            const rv = edgeCoord(vTR, vBR, t, isDomain, vTop, dv);
+            // For domain rings any saddle has 2 NaN corners so allValid is false;
+            // for threshold rings NaN arithmetic evaluates `(sum) * 0.25 >= t` as false.
+            if (!isDomain && (vTL + vTR + vBR + vBL) * 0.25 >= t) {
+              addSegment(uLeft, lv, tu, vTop);
+              addSegment(uRight, rv, bu, vBot);
             } else {
-              addSegment(left, bottom);
-              addSegment(right, top);
+              addSegment(uLeft, lv, bu, vBot);
+              addSegment(uRight, rv, tu, vTop);
             }
             break;
           }
           case 10: {
-            if (saddleCentreInside(row, column)) {
-              addSegment(top, right);
-              addSegment(bottom, left);
+            const tu = edgeCoord(vTL, vTR, t, isDomain, uLeft, du);
+            const bu = edgeCoord(vBL, vBR, t, isDomain, uLeft, du);
+            const lv = edgeCoord(vTL, vBL, t, isDomain, vTop, dv);
+            const rv = edgeCoord(vTR, vBR, t, isDomain, vTop, dv);
+            if (!isDomain && (vTL + vTR + vBR + vBL) * 0.25 >= t) {
+              addSegment(tu, vTop, uRight, rv);
+              addSegment(bu, vBot, uLeft, lv);
             } else {
-              addSegment(top, left);
-              addSegment(bottom, right);
+              addSegment(tu, vTop, uLeft, lv);
+              addSegment(bu, vBot, uRight, rv);
             }
             break;
           }
@@ -233,77 +453,42 @@ export function buildSampledFieldContour(args: {
       }
     }
 
-    const takeFrom = (pointKey: string): Segment | null => {
-      const queue = byStart.get(pointKey);
-      if (!queue) return null;
-      while (queue.length > 0) {
-        const candidate = queue[queue.length - 1];
-        if (!candidate.used) return candidate;
-        queue.pop();
-      }
-      return null;
-    };
+    const segCount = segFromU.length;
+    if (segCount === 0) return [];
+    const segUsed = new Uint8Array(segCount);
     const out: NormalizedPoint[][] = [];
-    for (const first of allSegments) {
-      if (first.used) continue;
-      const ring: NormalizedPoint[] = [first.from];
+
+    for (let first = 0; first < segCount; first += 1) {
+      if (segUsed[first]) continue;
+      const ring: NormalizedPoint[] = [[segFromU[first], segFromV[first]]];
       let current = first;
       while (true) {
-        current.used = true;
-        ring.push(current.to);
-        const next = takeFrom(key(current.to));
-        if (!next) break;
-        current = next;
+        segUsed[current] = 1;
+        ring.push([segToU[current], segToV[current]]);
+        const nextKey = segToKey[current];
+        let head = headByStart.get(nextKey);
+        while (head !== undefined && head !== -1 && segUsed[head]) {
+          head = segNext[head];
+        }
+        if (head === undefined || head === -1) break;
+        headByStart.set(nextKey, segNext[head]);
+        current = head;
       }
       if (ring.length >= 4) out.push(ring);
     }
     return out;
-
-    function saddleCentreInside(row: number, column: number): boolean {
-      const corners = [
-        valueAt(row, column),
-        valueAt(row, column + 1),
-        valueAt(row + 1, column + 1),
-        valueAt(row + 1, column),
-      ].filter((value): value is number => value !== null);
-      if (corners.length === 0) return false;
-      const mean = corners.reduce((sum, value) => sum + value, 0) / corners.length;
-      return centrePredicate(mean, corners.length === 4);
-    }
   };
 
-  let centrePredicate: (mean: number, allValid: boolean) => boolean = () => false;
-  const thresholdRings = (t: number): NormalizedPoint[][] => {
-    centrePredicate = (mean, allValid) => allValid && mean >= t;
-    return rings(
-      (row, column) => {
-        const value = values[row][column];
-        return value !== null && value >= t;
-      },
-      (a, b) => {
-        if (a === null || b === null || a === b) return 0.5;
-        return clamp01((t - a) / (b - a));
-      },
-    );
-  };
-  const domainRings = (): NormalizedPoint[][] => {
-    centrePredicate = (_mean, allValid) => allValid;
-    return rings(
-      (row, column) => values[row][column] !== null,
-      () => 0.5,
-    );
-  };
-
-  const ringCache = new Map<number, NormalizedPoint[][]>();
+  const ringCache = new Map<number, ReadonlyArray<ReadonlyArray<NormalizedPoint>>>();
   const ringsAt = (t: number) => {
     let cached = ringCache.get(t);
-    if (!cached) ringCache.set(t, (cached = thresholdRings(t)));
+    if (!cached) ringCache.set(t, (cached = extractRings(t)));
     return cached;
   };
-  let cachedDomain: NormalizedPoint[][] | null = null;
-  const getDomainRings = () => (cachedDomain ??= domainRings());
+  let cachedDomain: ReadonlyArray<ReadonlyArray<NormalizedPoint>> | null = null;
+  const getDomainRings = () => (cachedDomain ??= extractRings(null));
 
-  const ringSetsByClass: Record<string, NormalizedPoint[][]> = {};
+  const ringSetsByClass: Record<string, Array<ReadonlyArray<NormalizedPoint>>> = {};
   const { breakpoints, classNames } = args.banding;
   for (let interval = 0; interval < classNames.length; interval += 1) {
     const className = classNames[interval];
@@ -322,39 +507,97 @@ export function buildSampledFieldContour(args: {
   return { rows, columns, ringSetsByClass };
 }
 
-/** Projects normalized contour rings into SVG path strings for a plot frame. */
+/**
+ * Projects normalized contour rings into SVG path strings for a plot frame,
+ * simplifying collinear and near-collinear runs with an O(N) angular-wedge
+ * tolerance band so no omitted vertex ever drifts more than `SIMPLIFY_EPS_PX`
+ * from the emitted chord.
+ */
 export function projectFieldContour(
   contour: SampledFieldContour,
   frame: { plotLeft: number; plotTop: number; plotBottom: number; plotWidth: number },
 ): Record<string, string> {
-  const plotHeight = frame.plotBottom - frame.plotTop;
+  const plotLeft = frame.plotLeft;
+  const plotTop = frame.plotTop;
+  const plotWidth = frame.plotWidth;
+  const plotHeight = frame.plotBottom - plotTop;
   const result: Record<string, string> = {};
+  const rx: number[] = [];
+  const ry: number[] = [];
+
   for (const [className, rings] of Object.entries(contour.ringSetsByClass)) {
     const parts: string[] = [];
     for (const ring of rings) {
-      const rounded: Array<[number, number]> = [];
-      for (const point of ring) {
-        const x = short(frame.plotLeft + point[0] * frame.plotWidth);
-        const y = short(frame.plotTop + point[1] * plotHeight);
-        const last = rounded[rounded.length - 1];
-        if (last && last[0] === x && last[1] === y) continue;
-        const beforeLast = rounded[rounded.length - 2];
-        if (last && beforeLast) {
-          const cross =
-            (last[0] - beforeLast[0]) * (y - beforeLast[1]) -
-            (last[1] - beforeLast[1]) * (x - beforeLast[0]);
-          if (Math.abs(cross) < 0.35) {
-            last[0] = x;
-            last[1] = y;
-            continue;
+      rx.length = 0;
+      ry.length = 0;
+      let hasWedge = false;
+      let loX = 0;
+      let loY = 0;
+      let hiX = 0;
+      let hiY = 0;
+
+      for (let i = 0; i < ring.length; i += 1) {
+        const point = ring[i];
+        const x = short(plotLeft + point[0] * plotWidth);
+        const y = short(plotTop + point[1] * plotHeight);
+        const len = rx.length;
+        if (len > 0 && rx[len - 1] === x && ry[len - 1] === y) continue;
+
+        if (len >= 2) {
+          const ax = rx[len - 2];
+          const ay = ry[len - 2];
+          const lx = rx[len - 1];
+          const ly = ry[len - 1];
+          const dx = x - ax;
+          const dy = y - ay;
+          const forward = (lx - ax) * (x - lx) + (ly - ay) * (y - ly) >= 0;
+          if (forward && (!hasWedge || (loX * dy - loY * dx >= 0 && dx * hiY - dy * hiX >= 0))) {
+            // Tighten the angular cone around the anchor using the vertex about to be dropped.
+            const qx = lx - ax;
+            const qy = ly - ay;
+            const rSq = qx * qx + qy * qy;
+            if (rSq > SIMPLIFY_EPS_SQ) {
+              const s = SIMPLIFY_EPS_PX / Math.sqrt(rSq - SIMPLIFY_EPS_SQ);
+              const tLoX = qx + qy * s;
+              const tLoY = qy - qx * s;
+              const tHiX = qx - qy * s;
+              const tHiY = qy + qx * s;
+              if (!hasWedge) {
+                loX = tLoX;
+                loY = tLoY;
+                hiX = tHiX;
+                hiY = tHiY;
+                hasWedge = true;
+              } else {
+                if (loX * tLoY - loY * tLoX > 0) {
+                  loX = tLoX;
+                  loY = tLoY;
+                }
+                if (tHiX * hiY - tHiY * hiX > 0) {
+                  hiX = tHiX;
+                  hiY = tHiY;
+                }
+              }
+            }
+            if (!hasWedge || (loX * dy - loY * dx >= 0 && dx * hiY - dy * hiX >= 0)) {
+              rx[len - 1] = x;
+              ry[len - 1] = y;
+              continue;
+            }
           }
+          hasWedge = false;
         }
-        rounded.push([x, y]);
+        rx.push(x);
+        ry.push(y);
       }
-      if (rounded.length >= 3) {
-        parts.push(
-          rounded.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x} ${y}`).join("") + "Z",
-        );
+
+      const len = rx.length;
+      if (len >= 3) {
+        let d = `M${rx[0]} ${ry[0]}`;
+        for (let i = 1; i < len; i += 1) {
+          d += `L${rx[i]} ${ry[i]}`;
+        }
+        parts.push(`${d}Z`);
       }
     }
     if (parts.length > 0) result[className] = parts.join("");
@@ -388,6 +631,15 @@ export function sampledFieldPaths(args: SampledFieldArgs): Record<string, string
   });
 }
 
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
+function edgeCoord(
+  a: number,
+  b: number,
+  t: number,
+  isDomain: boolean,
+  start: number,
+  delta: number,
+): number {
+  if (isDomain || a !== a || b !== b || a === b) return start + delta * 0.5;
+  const f = (t - a) / (b - a);
+  return start + delta * (f <= 0 ? 0 : f >= 1 ? 1 : f);
 }

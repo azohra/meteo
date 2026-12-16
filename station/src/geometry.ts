@@ -77,6 +77,69 @@ export type ChartScaleOptions = {
 const DEFAULT_NICE_STEP_MPS = 5 / KMH_PER_MPS;
 const DEFAULT_FLOOR_MPS = 10 / KMH_PER_MPS;
 
+type ParsedTimestamps = {
+  length: number;
+  firstAt: string | undefined;
+  lastAt: string | undefined;
+  ms: Float64Array;
+  monotonic: boolean;
+};
+
+const timestampCache = new WeakMap<ReadonlyArray<{ observedAt: string }>, ParsedTimestamps>();
+
+/** Pre-parses `observedAt` ISO timestamps into a cached Float64Array of epoch ms. */
+export function parsedTimestampsOf(points: ReadonlyArray<{ observedAt: string }>): {
+  readonly ms: Float64Array;
+  readonly monotonic: boolean;
+} {
+  const length = points.length;
+  const firstAt = length > 0 ? points[0]?.observedAt : undefined;
+  const lastAt = length > 0 ? points[length - 1]?.observedAt : undefined;
+  const cached = timestampCache.get(points);
+  if (
+    cached !== undefined &&
+    cached.length === length &&
+    cached.firstAt === firstAt &&
+    cached.lastAt === lastAt
+  ) {
+    return cached;
+  }
+  const ms = new Float64Array(length);
+  let monotonic = true;
+  let previous = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < length; index += 1) {
+    const value = Date.parse((points[index] as { observedAt: string }).observedAt);
+    ms[index] = value;
+    if (!Number.isFinite(value) || value < previous) monotonic = false;
+    previous = value;
+  }
+  const entry: ParsedTimestamps = { length, firstAt, lastAt, ms, monotonic };
+  timestampCache.set(points, entry);
+  return entry;
+}
+
+function lowerBoundFloat64(values: Float64Array, target: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((values[mid] as number) < target) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function upperBoundFloat64(values: Float64Array, target: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((values[mid] as number) <= target) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 /* The chart math is written once over accessors; the history-typed forms
  * here and the sample-typed forms in samples.ts are thin bindings. */
 export function chartScalesOf<P extends { observedAt: string }>(
@@ -87,15 +150,18 @@ export function chartScalesOf<P extends { observedAt: string }>(
 ): ChartScales {
   const niceStepMps = options.niceStepMps ?? DEFAULT_NICE_STEP_MPS;
   const floorMps = options.floorMps ?? DEFAULT_FLOOR_MPS;
-  const first = points[0];
-  const startMs = first ? Date.parse(first.observedAt) : 0;
-  const last = points[points.length - 1];
-  const endMs = last ? Date.parse(last.observedAt) : startMs;
+  const { ms } = parsedTimestampsOf(points);
+  const startMs = ms.length > 0 ? (ms[0] as number) : 0;
+  const endMs = ms.length > 0 ? (ms[ms.length - 1] as number) : startMs;
   const durationMs = Math.max(1, endMs - startMs);
-  const top = points.reduce((max, point) => Math.max(max, speedOf(point)), 0);
+  let top = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const speed = speedOf(points[index] as P);
+    if (speed > top) top = speed;
+  }
   const scaleMax = Math.max(floorMps, Math.ceil(top / niceStepMps) * niceStepMps);
-  const xAtMs = (ms: number) =>
-    frame.left + ((ms - startMs) / durationMs) * (frame.right - frame.left);
+  const xAtMs = (valueMs: number) =>
+    frame.left + ((valueMs - startMs) / durationMs) * (frame.right - frame.left);
   return {
     startMs,
     endMs,
@@ -150,17 +216,21 @@ export function bandPoints(
   points: ReadonlyArray<HistoryPoint>,
   scales: ChartScales,
 ): string | null {
-  if (points.length === 0) return null;
-  if (points.some((point) => point.windGustMps == null || point.windLullMps == null)) return null;
-  const gust = points.map((point) =>
-    coordinate(scales.xAt(point.observedAt), scales.yAt(point.windGustMps as number)),
-  );
-  const lull = [...points]
-    .reverse()
-    .map((point) =>
-      coordinate(scales.xAt(point.observedAt), scales.yAt(point.windLullMps as number)),
-    );
-  return [...gust, ...lull].join(" ");
+  const count = points.length;
+  if (count === 0) return null;
+  for (let index = 0; index < count; index += 1) {
+    const point = points[index] as HistoryPoint;
+    if (point.windGustMps == null || point.windLullMps == null) return null;
+  }
+  const { ms } = parsedTimestampsOf(points);
+  const coords = Array.from<string>({ length: count * 2 });
+  for (let index = 0; index < count; index += 1) {
+    const point = points[index] as HistoryPoint;
+    const x = scales.xAtMs(ms[index] as number);
+    coords[index] = coordinate(x, scales.yAt(point.windGustMps as number));
+    coords[count * 2 - 1 - index] = coordinate(x, scales.yAt(point.windLullMps as number));
+  }
+  return coords.join(" ");
 }
 
 export function tracePointsOf<P extends { observedAt: string }>(
@@ -168,9 +238,14 @@ export function tracePointsOf<P extends { observedAt: string }>(
   scales: ChartScales,
   speedOf: (point: P) => number,
 ): string {
-  return points
-    .map((point) => coordinate(scales.xAt(point.observedAt), scales.yAt(speedOf(point))))
-    .join(" ");
+  const { ms } = parsedTimestampsOf(points);
+  const coords: string[] = [];
+  for (let index = 0; index < points.length; index += 1) {
+    coords.push(
+      coordinate(scales.xAtMs(ms[index] as number), scales.yAt(speedOf(points[index] as P))),
+    );
+  }
+  return coords.join(" ");
 }
 
 export function averagePoints(points: ReadonlyArray<HistoryPoint>, scales: ChartScales): string {
@@ -239,21 +314,30 @@ export function thinVanesOf<P extends { observedAt: string }>(
   target: number = VANE_TARGET,
 ): Vane[] {
   if (points.length === 0) return [];
+  const { ms } = parsedTimestampsOf(points);
   const step = Math.max(1, Math.round(points.length / target));
-  return Array.from({ length: Math.ceil(points.length / step) }, (_, index) => {
+  const vaneCount = Math.ceil(points.length / step);
+  const vanes: Vane[] = [];
+  for (let index = 0; index < vaneCount; index += 1) {
     const startIndex = index * step;
     const endIndex = startIndex + step;
-    const window = points.slice(startIndex, endIndex);
-    const first = Date.parse((window[0] as P).observedAt);
-    const last = Date.parse((window[window.length - 1] as P).observedAt);
-    return {
-      windAvgMps: window.reduce((sum, point) => sum + speedOf(point), 0) / window.length,
+    const actualEnd = Math.min(endIndex, points.length);
+    const window = points.slice(startIndex, actualEnd);
+    let speedSum = 0;
+    for (let i = startIndex; i < actualEnd; i += 1) {
+      speedSum += speedOf(points[i] as P);
+    }
+    const first = ms[startIndex] as number;
+    const last = ms[actualEnd - 1] as number;
+    vanes.push({
+      windAvgMps: speedSum / (actualEnd - startIndex),
       windDirectionDeg: meanDirectionDegOf(window, speedOf, directionOf),
       endIndex,
       midMs: first + (last - first) / 2,
       startIndex,
-    };
-  });
+    });
+  }
+  return vanes;
 }
 
 export function thinVanes(
@@ -316,16 +400,35 @@ export function nearestIndex(
   scales: ChartScales,
 ): number | null {
   if (points.length === 0) return null;
-  const ms =
+  const targetMs =
     scales.startMs + ((chartX - frame.left) / (frame.right - frame.left)) * scales.durationMs;
-  return points.reduce(
-    (nearest, point, index) =>
-      Math.abs(Date.parse(point.observedAt) - ms) <
-      Math.abs(Date.parse((points[nearest] as { observedAt: string }).observedAt) - ms)
-        ? index
-        : nearest,
-    0,
-  );
+  if (!Number.isFinite(targetMs)) return 0;
+  const { ms, monotonic } = parsedTimestampsOf(points);
+  if (monotonic) {
+    const lo = lowerBoundFloat64(ms, targetMs);
+    if (lo === 0) return 0;
+    let chosen: number;
+    if (lo === ms.length) {
+      chosen = ms.length - 1;
+    } else if ((ms[lo] as number) - targetMs < targetMs - (ms[lo - 1] as number)) {
+      return lo;
+    } else {
+      chosen = lo - 1;
+    }
+    /* Match strict-< tie breaking when duplicate timestamps sit at the chosen instant. */
+    while (chosen > 0 && ms[chosen - 1] === ms[chosen]) chosen -= 1;
+    return chosen;
+  }
+  let nearest = 0;
+  let bestDist = Math.abs((ms[0] as number) - targetMs);
+  for (let index = 1; index < ms.length; index += 1) {
+    const dist = Math.abs((ms[index] as number) - targetMs);
+    if (dist < bestDist) {
+      bestDist = dist;
+      nearest = index;
+    }
+  }
+  return nearest;
 }
 
 export function isCalmHistory(points: ReadonlyArray<HistoryPoint>): boolean {
@@ -427,11 +530,13 @@ export function dailyPattern(
   }
   const utcOffsetMinutes = options.utcOffsetMinutes ?? 0;
   const slotCount = 1440 / slotMinutes;
+  const { ms } = parsedTimestampsOf(points);
   const buckets: HistoryPoint[][] = Array.from({ length: slotCount }, () => []);
-  for (const point of points) {
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index] as HistoryPoint;
     if (!hasWindVector(point)) continue;
     const minuteOfDay = floorMod(
-      Math.floor(Date.parse(point.observedAt) / 60_000) + utcOffsetMinutes,
+      Math.floor((ms[index] as number) / 60_000) + utcOffsetMinutes,
       1440,
     );
     (buckets[Math.floor(minuteOfDay / slotMinutes)] as HistoryPoint[]).push(point);
@@ -463,11 +568,11 @@ export function filterByMonth(
   utcOffsetMinutes = 0,
 ): HistoryPoint[] {
   const wanted = new Set(months);
-  return points.filter((point) => wanted.has(localMonth(point.observedAt, utcOffsetMinutes)));
-}
-
-function localMonth(observedAt: string, utcOffsetMinutes: number): number {
-  return new Date(Date.parse(observedAt) + utcOffsetMinutes * 60_000).getUTCMonth() + 1;
+  const { ms } = parsedTimestampsOf(points);
+  const offsetMs = utcOffsetMinutes * 60_000;
+  return points.filter((_, index) =>
+    wanted.has(new Date((ms[index] as number) + offsetMs).getUTCMonth() + 1),
+  );
 }
 
 export function filterByTimeOfDay(
@@ -477,11 +582,9 @@ export function filterByTimeOfDay(
   utcOffsetMinutes = 0,
 ): HistoryPoint[] {
   const wraps = fromMinute > toMinute;
-  return points.filter((point) => {
-    const minute = floorMod(
-      Math.floor(Date.parse(point.observedAt) / 60_000) + utcOffsetMinutes,
-      1440,
-    );
+  const { ms } = parsedTimestampsOf(points);
+  return points.filter((_, index) => {
+    const minute = floorMod(Math.floor((ms[index] as number) / 60_000) + utcOffsetMinutes, 1440);
     return wraps
       ? minute >= fromMinute || minute < toMinute
       : minute >= fromMinute && minute < toMinute;
@@ -521,9 +624,10 @@ export function historyCoverage(
   toMs: number,
 ): HistoryCoverage {
   const expectedCount = Math.max(0, Math.floor((toMs - fromMs) / (periodMinutes * 60_000)));
+  const { ms } = parsedTimestampsOf(points);
   let actualCount = 0;
-  for (const point of points) {
-    const observedMs = Date.parse(point.observedAt);
+  for (let index = 0; index < ms.length; index += 1) {
+    const observedMs = ms[index] as number;
     if (observedMs >= fromMs && observedMs < toMs) actualCount += 1;
   }
   return {
@@ -540,10 +644,11 @@ export function historyGaps(
   toleranceFactor = HISTORY_GAP_TOLERANCE_FACTOR,
 ): Array<[number, number]> {
   const gaps: Array<[number, number]> = [];
+  const { ms } = parsedTimestampsOf(history.points);
   const limit = history.periodMinutes * 60_000 * toleranceFactor;
-  for (let index = 1; index < history.points.length; index += 1) {
-    const previous = Date.parse((history.points[index - 1] as HistoryPoint).observedAt);
-    const current = Date.parse((history.points[index] as HistoryPoint).observedAt);
+  for (let index = 1; index < ms.length; index += 1) {
+    const previous = ms[index - 1] as number;
+    const current = ms[index] as number;
     if (current - previous > limit) gaps.push([previous, current]);
   }
   return gaps;
@@ -584,12 +689,14 @@ export function trendRuns(
   periodMinutes: number,
 ): TrendRun[] {
   const gapLimitMs = periodMinutes * 60_000 * HISTORY_GAP_TOLERANCE_FACTOR;
+  const { ms: timestamps } = parsedTimestampsOf(points);
   const runs: TrendRun[] = [];
   let run: TrendRun | null = null;
   let previousMs = Number.NEGATIVE_INFINITY;
-  for (const point of points) {
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index] as HistoryPoint;
     const value = trendValueOf(point, series);
-    const ms = Date.parse(point.observedAt);
+    const ms = timestamps[index] as number;
     if ((value == null || ms - previousMs > gapLimitMs) && run != null) {
       runs.push(run);
       run = null;
@@ -612,9 +719,14 @@ export function windowPoints(
   hours?: number,
 ): ReadonlyArray<HistoryPoint> {
   if (hours == null || points.length === 0) return points;
-  const lastMs = Date.parse((points[points.length - 1] as HistoryPoint).observedAt);
+  const { ms, monotonic } = parsedTimestampsOf(points);
+  const lastMs = ms[points.length - 1] as number;
   const cutoffMs = lastMs - hours * HOUR_MS;
-  return points.filter((point) => Date.parse(point.observedAt) >= cutoffMs);
+  if (monotonic) {
+    const start = lowerBoundFloat64(ms, cutoffMs);
+    return start === 0 ? points : points.slice(start);
+  }
+  return points.filter((_, index) => (ms[index] as number) >= cutoffMs);
 }
 
 export function compareWindow(
@@ -624,20 +736,31 @@ export function compareWindow(
 ): HistoryPoint[] | null {
   const displayed = windowPoints(points, windowHours);
   if (displayed.length === 0) return null;
+  const displayedMs = parsedTimestampsOf(displayed).ms;
   const shiftMs = offsetDays * DAY_MS;
-  const startMs = Date.parse((displayed[0] as HistoryPoint).observedAt) - shiftMs;
-  const endMs = Date.parse((displayed[displayed.length - 1] as HistoryPoint).observedAt) - shiftMs;
-  const window = points.filter((point) => {
-    const ms = Date.parse(point.observedAt);
-    return ms >= startMs && ms <= endMs;
-  });
-  if (window.length === 0) return null;
-  const firstMs = Date.parse((points[0] as HistoryPoint).observedAt);
-  const lastMs = Date.parse((points[points.length - 1] as HistoryPoint).observedAt);
+  const startMs = (displayedMs[0] as number) - shiftMs;
+  const endMs = (displayedMs[displayed.length - 1] as number) - shiftMs;
+  const { ms, monotonic } = parsedTimestampsOf(points);
+  let window: HistoryPoint[];
+  if (monotonic) {
+    const lo = lowerBoundFloat64(ms, startMs);
+    const hi = upperBoundFloat64(ms, endMs);
+    if (lo >= hi) return null;
+    window = points.slice(lo, hi);
+  } else {
+    window = points.filter((_, index) => {
+      const value = ms[index] as number;
+      return value >= startMs && value <= endMs;
+    });
+    if (window.length === 0) return null;
+  }
+  const firstMs = ms[0] as number;
+  const lastMs = ms[points.length - 1] as number;
   const averagePeriodMs = points.length > 1 ? (lastMs - firstMs) / (points.length - 1) : 0;
   const tolerance = averagePeriodMs * HISTORY_GAP_TOLERANCE_FACTOR;
-  const matchedStartMs = Date.parse((window[0] as HistoryPoint).observedAt);
-  const matchedEndMs = Date.parse((window[window.length - 1] as HistoryPoint).observedAt);
+  const windowMs = parsedTimestampsOf(window).ms;
+  const matchedStartMs = windowMs[0] as number;
+  const matchedEndMs = windowMs[window.length - 1] as number;
   if (matchedStartMs - startMs > tolerance || endMs - matchedEndMs > tolerance) return null;
   return window;
 }
@@ -648,12 +771,15 @@ export function compareTracePoints(
   offsetDays: number,
 ): string {
   const shiftMs = offsetDays * DAY_MS;
-  return comparePoints
-    .map((point) =>
+  const { ms } = parsedTimestampsOf(comparePoints);
+  const coords: string[] = [];
+  for (let index = 0; index < comparePoints.length; index += 1) {
+    coords.push(
       coordinate(
-        scales.xAtMs(Date.parse(point.observedAt) + shiftMs),
-        scales.yAt(point.windAvgMps),
+        scales.xAtMs((ms[index] as number) + shiftMs),
+        scales.yAt((comparePoints[index] as HistoryPoint).windAvgMps),
       ),
-    )
-    .join(" ");
+    );
+  }
+  return coords.join(" ");
 }
