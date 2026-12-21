@@ -7,16 +7,18 @@ import SiteTitle from "./SiteTitle.astro";
 ---
 
 <div class="docs-header">
-  <div class="title-wrapper"><SiteTitle /></div>
-  <div class="search"><Search /></div>
+  <div class="title-wrapper">
+    <SiteTitle />
+  </div>
+  <div class="search">
+    <Search />
+  </div>
   <nav class="global-nav" aria-label="Project">
-    {
-      NAV_LINKS.map(({ label, href }) => (
-        <a href={href} aria-current={Astro.url.pathname.startsWith(href) ? "page" : undefined}>
-          {label}
-        </a>
-      ))
-    }
+    {NAV_LINKS.map(({ label, href }) => (
+      <a href={href} aria-current={Astro.url.pathname.startsWith(href) ? "page" : undefined}>
+        {label}
+      </a>
+    ))}
     <a class="global-nav__github" href={GITHUB_URL} aria-label="GitHub repository">
       <GitHubMark size={15} />
     </a>

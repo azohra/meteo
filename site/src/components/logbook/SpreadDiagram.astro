@@ -53,22 +53,64 @@ const panels = sources.map((scenario) => ({
 </Figure>
 
 <style>
-  .spread-panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--surface); }
-  section { min-width: 0; }
-  section + section { border-left: 1px solid var(--rule); }
-  section > header { min-height: 110px; padding: 12px 13px; border-bottom: 1px solid var(--rule); }
-  h4 { margin: 0; color: var(--ink); font: 700 15px/1.2 var(--sans); }
-  p { margin: 6px 0 0; color: var(--ink-mute); font-size: 11px; line-height: 1.45; }
-  .chart { min-width: 0; overflow-x: auto; }
-  .chart :global(svg) { display: block; width: 100%; min-width: 330px; height: auto; }
+  .spread-panels {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: var(--surface);
+  }
+  section {
+    min-width: 0;
+  }
+  section + section {
+    border-left: 1px solid var(--rule);
+  }
+  section > header {
+    min-height: 110px;
+    padding: 12px 13px;
+    border-bottom: 1px solid var(--rule);
+  }
+  h4 {
+    margin: 0;
+    color: var(--ink);
+    font: 700 15px/1.2 var(--sans);
+  }
+  p {
+    margin: 6px 0 0;
+    color: var(--ink-mute);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .chart {
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .chart :global(svg) {
+    display: block;
+    width: 100%;
+    min-width: 330px;
+    height: auto;
+  }
   @media (max-width: 720px) {
-    .spread-panels { grid-template-columns: 1fr; }
-    section + section { border-left: 0; border-top: 1px solid var(--rule); }
-    section > header { min-height: 0; }
-    .chart :global(svg) { min-width: 0; }
+    .spread-panels {
+      grid-template-columns: 1fr;
+    }
+    section + section {
+      border-left: 0;
+      border-top: 1px solid var(--rule);
+    }
+    section > header {
+      min-height: 0;
+    }
+    .chart :global(svg) {
+      min-width: 0;
+    }
   }
   @media print {
-    .spread-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .chart :global(svg) { min-width: 0; }
+    .spread-panels {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .chart :global(svg) {
+      min-width: 0;
+    }
   }
 </style>

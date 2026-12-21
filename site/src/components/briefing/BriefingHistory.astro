@@ -34,7 +34,9 @@ const KINDS = Object.keys(KIND_SET);
     <div class="bf-history-grid">
       <figure class="bf-archive" id="briefing-archive">
         <div class="bf-term">
-          <p class="bf-term-title">{archive.path} · {formatBytes(archive.bytes)}</p>
+          <p class="bf-term-title">
+            {archive.path} · {formatBytes(archive.bytes)}
+          </p>
           <ul class="bf-archive-members">
             {archive.runs.map((run) => (
               <li>
@@ -52,9 +54,8 @@ const KINDS = Object.keys(KIND_SET);
             ))}
           </ul>
           <p class="bf-archive-index">
-            sidecar {archive.indexPath} records each member's byte offset and
-            length for HTTP Range requests. The sidecar is advisory; the archive
-            itself is authoritative.
+            sidecar {archive.indexPath} records each member's byte offset and length for HTTP Range
+            requests. The sidecar is advisory; the archive itself is authoritative.
           </p>
         </div>
         <figcaption class="bf-caption">
@@ -65,15 +66,19 @@ const KINDS = Object.keys(KIND_SET);
       </figure>
 
       <div class="bf-history-kinds">
-        <h3>Finding kinds from <code>compareRuns</code></h3>
+        <h3>
+          Finding kinds from <code>compareRuns</code>
+        </h3>
         <ul>
           {KINDS.map((kind) => (
-            <li><code>{kind}</code></li>
+            <li>
+              <code>{kind}</code>
+            </li>
           ))}
         </ul>
         <p class="bf-history-refusals">
-          Each finding reports the run-to-run trajectory and numeric deltas directly, leaving
-          run weighting and confidence scoring to downstream applications. See{" "}
+          Each finding reports the run-to-run trajectory and numeric deltas directly, leaving run
+          weighting and confidence scoring to downstream applications. See{" "}
           <a href="/docs/briefing/history/">History and convergence</a> for each finding schema.
         </p>
       </div>

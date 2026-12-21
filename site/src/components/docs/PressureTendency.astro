@@ -2,10 +2,7 @@
 import Figure from "../figure/Figure.astro";
 import SyntheticMeteogram from "../meteogram/SyntheticMeteogram.astro";
 import MeteogramAnnotations from "../meteogram/MeteogramAnnotations.astro";
-import {
-  onlyOverlays,
-  renderSyntheticMeteogram,
-} from "../../lib/example-meteogram";
+import { onlyOverlays, renderSyntheticMeteogram } from "../../lib/example-meteogram";
 import { scenarioById } from "../../lib/scenarios";
 
 const scenario = scenarioById("front-arrival");
@@ -47,15 +44,23 @@ const { scene } = renderSyntheticMeteogram(
 
   <dl class="tendency-meanings" slot="legend" aria-label="Pressure-tendency reading limits">
     <div>
-      <dt><span aria-hidden="true">↘</span> Falling</dt>
-      <dd>Can accompany an approaching low, trough, or front; companion fields establish the sequence.</dd>
+      <dt>
+        <span aria-hidden="true">↘</span> Falling
+      </dt>
+      <dd>
+        Can accompany an approaching low, trough, or front; companion fields establish the sequence.
+      </dd>
     </div>
     <div>
-      <dt><span aria-hidden="true">↗</span> Rising</dt>
+      <dt>
+        <span aria-hidden="true">↗</span> Rising
+      </dt>
       <dd>Can follow a system or mark a building ridge; it does not guarantee useful mixing.</dd>
     </div>
     <div>
-      <dt><span aria-hidden="true">→</span> Flat</dt>
+      <dt>
+        <span aria-hidden="true">→</span> Flat
+      </dt>
       <dd>Reports little pressure evolution at that point, not a weak spatial gradient.</dd>
     </div>
   </dl>

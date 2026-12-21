@@ -21,13 +21,11 @@ const hasBody = Astro.slots.has("default");
     <p class="incident__label">Independent check</p>
     <p class="incident__text">{witness}</p>
   </div>
-  {
-    hasBody && (
-      <div class="incident__body">
-        <slot />
-      </div>
-    )
-  }
+  {hasBody && (
+    <div class="incident__body">
+      <slot />
+    </div>
+  )}
   <div class="incident__row incident__row--rule">
     <p class="incident__label">Rule</p>
     <p class="incident__text incident__rule">{rule}</p>

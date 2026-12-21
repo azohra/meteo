@@ -44,10 +44,7 @@
     render() {
       const mode = api()?.mode ?? "auto";
       this.label.textContent = LABELS[mode];
-      this.button.setAttribute(
-        "aria-label",
-        `Colour theme: ${LABELS[mode]}. Activate to change.`,
-      );
+      this.button.setAttribute("aria-label", `Colour theme: ${LABELS[mode]}. Activate to change.`);
     }
   }
 

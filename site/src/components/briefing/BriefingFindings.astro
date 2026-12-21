@@ -33,25 +33,23 @@ const codeHtml = [
       For the sample day, that call returns these {rows.length} findings.
     </p>
     <dl class="bf-finding-rows">
-      {
-        rows.map((row) => (
-          <div>
-            <dt>
-              {row.term} <code>{row.kind}</code>
-            </dt>
-            <dd>{row.statement}</dd>
-          </div>
-        ))
-      }
+      {rows.map((row) => (
+        <div>
+          <dt>
+            {row.term} <code>{row.kind}</code>
+          </dt>
+          <dd>{row.statement}</dd>
+        </div>
+      ))}
     </dl>
     <p class="bf-findings-note">
-      Each row corresponds to a typed finding carrying its <code>kind</code>, values, cited
-      hours, and thresholds so your application controls presentation. Wind ceilings
-      ({DAY_WIND_CEILINGS.surfaceMps} and {DAY_WIND_CEILINGS.bandMps} m/s here) are supplied
-      per call; no default wind limits are built in, so wind-exceedance findings appear only
-      when you pass ceilings. Thermal-window thresholds ({analysis.thresholds.thermalWindow.wstarMinMps} m/s
-      minimum climb across{" "}{analysis.thresholds.thermalWindow.depthMinM} m minimum depth)
-      default as shown and can be overridden per call.
+      Each row corresponds to a typed finding carrying its <code>kind</code>, values, cited hours,
+      and thresholds so your application controls presentation. Wind ceilings (
+      {DAY_WIND_CEILINGS.surfaceMps} and {DAY_WIND_CEILINGS.bandMps} m/s here) are supplied per
+      call; no default wind limits are built in, so wind-exceedance findings appear only when you
+      pass ceilings. Thermal-window thresholds ({analysis.thresholds.thermalWindow.wstarMinMps} m/s
+      minimum climb across {analysis.thresholds.thermalWindow.depthMinM} m minimum depth) default as
+      shown and can be overridden per call.
     </p>
   </div>
 </section>

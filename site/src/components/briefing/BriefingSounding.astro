@@ -2,10 +2,7 @@
 /* The Meteogram's own selected hour (peak w*) picks the sounding's
    instant, passed by validAt: the same selection contract a consumer
    uses to drive a sounding from a Meteogram. */
-import {
-  buildHodographScene,
-  renderHodographSvg,
-} from "@azohra/meteo.briefing/hodograph";
+import { buildHodographScene, renderHodographSvg } from "@azohra/meteo.briefing/hodograph";
 import {
   buildSoundingKeySpec,
   buildSoundingScene,
@@ -89,11 +86,11 @@ const caption =
   <div class="bf-sounding-inner section-inner">
     <h2 id="briefing-sounding-title">Vertical soundings and polar hodographs</h2>
     <p class="bf-section-lede">
-      A Meteogram spans the day; <code>/sounding</code> plots one{" "}
-      <code>validAt</code> hour vertically with dry and moist adiabats, parcel buoyancy shading,
-      trigger temperature, lifted condensation level (LCL), and wind barbs. For the same hour,{" "}
-      <code>/hodograph</code> draws the polar wind spiral and climb-band shear vector. Scrub hours
-      live in the <a href="/playground/">interactive playground</a> or see the{" "}
+      A Meteogram spans the day; <code>/sounding</code> plots one <code>validAt</code> hour
+      vertically with dry and moist adiabats, parcel buoyancy shading, trigger temperature, lifted
+      condensation level (LCL), and wind barbs. For the same hour, <code>/hodograph</code> draws the
+      polar wind spiral and climb-band shear vector. Scrub hours live in the{" "}
+      <a href="/playground/">interactive playground</a> or see the{" "}
       <a href="/docs/briefing/sounding/">sounding reference</a> for options and layout details.
     </p>
 

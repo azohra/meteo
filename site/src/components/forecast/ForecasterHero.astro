@@ -25,14 +25,14 @@ const DOC_LINKS = [
       <div class="fc-hero-copy">
         <h1 id="forecaster-title">Publish forecasts for your launches</h1>
         <p class="fc-lede">
-          Give <code>@azohra/meteo.forecast</code> your launches and it publishes their
-          forecasts. It fetches each model's newest run, derives the soaring values for
-          every site in your catalogue, and writes plain JSON files wherever you host
-          them. You choose the schedule, and one CLI does the work.
+          Give <code>@azohra/meteo.forecast</code> your launches and it publishes their forecasts.
+          It fetches each model's newest run, derives the soaring values for every site in your
+          catalogue, and writes plain JSON files wherever you host them. You choose the schedule,
+          and one CLI does the work.
         </p>
         <p class="fc-lede">
-          The sample dataset below captures one HRDPS continental run covering three test
-          sites. Open any file in the tree or fetch it directly.
+          The sample dataset below captures one HRDPS continental run covering three test sites.
+          Open any file in the tree or fetch it directly.
         </p>
       </div>
       <figure class="fc-runs" id="runs-json">
@@ -43,13 +43,16 @@ const DOC_LINKS = [
           <pre class="fc-term-body" set:html={runsHtml} />
         </div>
         <figcaption class="fc-caption">
-          The smallest published document, listing the newest run per model. <code>meteo forecast runs-index</code> writes it.
+          The smallest published document, listing the newest run per model.{" "}
+          <code>meteo forecast runs-index</code> writes it.
         </figcaption>
       </figure>
     </div>
     <nav class="fc-docrail" aria-label="Forecast documentation">
       <span class="fc-docrail-label">Documentation</span>
-      {DOC_LINKS.map(({ label, href }) => <a href={href}>{label}</a>)}
+      {DOC_LINKS.map(({ label, href }) => (
+        <a href={href}>{label}</a>
+      ))}
     </nav>
   </div>
 </header>
@@ -115,10 +118,19 @@ const DOC_LINKS = [
     overflow-x: auto;
   }
 
-  .fc-term-body :global(.t-key) { color: var(--term-key); }
-  .fc-term-body :global(.t-num) { color: var(--term-number); }
-  .fc-term-body :global(.t-str) { color: var(--term-string); }
-  .fc-term-body :global(.t-nul) { color: var(--term-muted); font-style: italic; }
+  .fc-term-body :global(.t-key) {
+    color: var(--term-key);
+  }
+  .fc-term-body :global(.t-num) {
+    color: var(--term-number);
+  }
+  .fc-term-body :global(.t-str) {
+    color: var(--term-string);
+  }
+  .fc-term-body :global(.t-nul) {
+    color: var(--term-muted);
+    font-style: italic;
+  }
 
   .fc-caption {
     font-size: 0.86rem;

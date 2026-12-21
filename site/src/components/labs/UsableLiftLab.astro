@@ -2,11 +2,7 @@
 import ControlGroup from "../figure/ControlGroup.astro";
 import Figure from "../figure/Figure.astro";
 import Legend from "../figure/Legend.astro";
-import {
-  renderUsableLiftChart,
-  usableLiftSummary,
-  type LabScenarioSource,
-} from "../../lib/labs";
+import { renderUsableLiftChart, usableLiftSummary, type LabScenarioSource } from "../../lib/labs";
 import { scenarioById } from "../../lib/scenarios";
 
 /* gusts-after-heating, deliberately: its column holds both regimes at
@@ -63,8 +59,18 @@ const { scene: initialScene, svg: initialSvg } = renderUsableLiftChart(source, i
       set:html={JSON.stringify(source)}
     />
     <div class="meteo-gram-lab__readout" aria-live="polite" aria-atomic="true">
-      <span>Derived hours <strong data-usable-count>{initialSummary.derivedCount}/{initialSummary.hourCount}</strong></span>
-      <span>Highest usable top <strong data-usable-peak>{initialSummary.peakM === null ? "none" : `${Math.round(initialSummary.peakM)} m`}</strong></span>
+      <span>
+        Derived hours{" "}
+        <strong data-usable-count>
+          {initialSummary.derivedCount}/{initialSummary.hourCount}
+        </strong>
+      </span>
+      <span>
+        Highest usable top{" "}
+        <strong data-usable-peak>
+          {initialSummary.peakM === null ? "none" : `${Math.round(initialSummary.peakM)} m`}
+        </strong>
+      </span>
     </div>
     <div
       class="meteo-gram-lab__chart-scroll"
@@ -93,11 +99,7 @@ const { scene: initialScene, svg: initialSvg } = renderUsableLiftChart(source, i
 </Figure>
 
 <script>
-  import {
-    renderUsableLiftChart,
-    usableLiftSummary,
-    type LabScenarioSource,
-  } from "../../lib/labs";
+  import { renderUsableLiftChart, usableLiftSummary, type LabScenarioSource } from "../../lib/labs";
 
   for (const figure of document.querySelectorAll<HTMLElement>("#usable-lift-lab[data-figure]")) {
     if (figure.dataset.usableReady === "true") continue;
@@ -110,9 +112,7 @@ const { scene: initialScene, svg: initialSvg } = renderUsableLiftChart(source, i
     const mount = figure.querySelector<HTMLElement>("[data-usable-mount]");
     if (!source?.textContent || !sink || !output || !count || !peak || !mount) continue;
 
-    const scenario = Object.freeze(
-      JSON.parse(source.textContent),
-    ) as Readonly<LabScenarioSource>;
+    const scenario = Object.freeze(JSON.parse(source.textContent)) as Readonly<LabScenarioSource>;
 
     const render = () => {
       const sinkRateMps = Number(sink.value);

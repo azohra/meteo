@@ -7,31 +7,42 @@
   <h2 id="climatology-title">Climatology</h2>
   <p class="station-note">
     Fourteen months of observations aggregated once into a <code>StationClimatology</code>
-    summary. Each sector of <code>&lt;meteo-climatology-rose&gt;</code> stacks wind-speed bands
-    from the document's own thresholds, with favourable-direction share and sample coverage
-    below. Changing the month filter re-aggregates the summary in the browser without
-    refetching.
+    summary. Each sector of <code>&lt;meteo-climatology-rose&gt;</code> stacks wind-speed bands from
+    the document's own thresholds, with favourable-direction share and sample coverage below.
+    Changing the month filter re-aggregates the summary in the browser without refetching.
   </p>
   <div class="station-filter-row">
     <div class="station-segmented" role="group" aria-label="Climatology filter">
-      <button type="button" data-climatology-months="all" aria-pressed="true">Whole record</button>
-      <button type="button" data-climatology-months="july" aria-pressed="false">July</button>
-      <button type="button" data-climatology-months="winter" aria-pressed="false">Dec–Feb</button>
+      <button type="button" data-climatology-months="all" aria-pressed="true">
+        Whole record
+      </button>
+      <button type="button" data-climatology-months="july" aria-pressed="false">
+        July
+      </button>
+      <button type="button" data-climatology-months="winter" aria-pressed="false">
+        Dec–Feb
+      </button>
     </div>
   </div>
   <div class="station-grid station-grid-roses">
     <div class="station-panel">
-      <h3><code>&lt;meteo-climatology-rose&gt;</code></h3>
+      <h3>
+        <code>&lt;meteo-climatology-rose&gt;</code>
+      </h3>
       <meteo-climatology-rose
         favorable-directions='[{"fromDeg":260,"toDeg":340}]'
         id="climatology-rose"
-        station-name="Launch Ridge"></meteo-climatology-rose>
+        station-name="Launch Ridge"
+      ></meteo-climatology-rose>
     </div>
     <div class="station-panel">
-      <h3><code>&lt;meteo-climatology-daily-pattern&gt;</code></h3>
+      <h3>
+        <code>&lt;meteo-climatology-daily-pattern&gt;</code>
+      </h3>
       <meteo-climatology-daily-pattern
         id="climatology-pattern"
-        station-name="Launch Ridge"></meteo-climatology-daily-pattern>
+        station-name="Launch Ridge"
+      ></meteo-climatology-daily-pattern>
     </div>
   </div>
 </section>

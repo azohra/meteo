@@ -6,7 +6,8 @@ interface Props {
 }
 
 const { doc } = Astro.props;
-const kind = doc.kind === "case-study" ? "Case study" : doc.kind === "experiment" ? "Experiment" : "Method";
+const kind =
+  doc.kind === "case-study" ? "Case study" : doc.kind === "experiment" ? "Experiment" : "Method";
 const dateFormat = new Intl.DateTimeFormat("en-CA", {
   year: "numeric",
   month: "short",
@@ -18,7 +19,11 @@ const dateFormat = new Intl.DateTimeFormat("en-CA", {
 <div class={`article-meta accent-${doc.accent}`}>
   <span class="article-kind">{kind}</span>
   <span>
-    {doc.section}{" · "}<time datetime={doc.published.toISOString()}>{dateFormat.format(doc.published)}</time>{" · "}{doc.readingMinutes} min read
+    {doc.section}
+    {" · "}
+    <time datetime={doc.published.toISOString()}>{dateFormat.format(doc.published)}</time>
+    {" · "}
+    {doc.readingMinutes} min read
   </span>
   {doc.status === "historical" && <span class="article-status">Historical</span>}
 </div>

@@ -121,9 +121,9 @@ const excerptHtml = [
   "    {",
   `      ${key("validAt")}: ${renderJsonHtml(lastHour.validAt)},`,
   `      ${key("surface")}: { ${fold(`${surfaceCount} surface quantities`)} },`,
-  `      ${key("levels")}: [ ${
-    fold(`${pressures.length} pressure levels, ${Math.max(...pressures)}–${Math.min(...pressures)} hPa`)
-  } ],`,
+  `      ${key("levels")}: [ ${fold(
+    `${pressures.length} pressure levels, ${Math.max(...pressures)}–${Math.min(...pressures)} hPa`,
+  )} ],`,
   `      ${key("derived")}: ${renderJsonHtml(lastHour.derived, 3)}`,
   "    }",
   "  ]",
@@ -137,10 +137,10 @@ const stats = manifest.stats;
   <div class="section-inner">
     <h2 id="dataset-title">The published dataset</h2>
     <p class="fc-section-lede">
-      Given a site catalogue and an output directory, the engine writes this directory tree.
-      This sample is an HRDPS continental run over three test sites, served
-      at <code>meteo.azohra.com/data-sample/</code>. Every file below links directly to its
-      published output, and you can fetch any path with <code>curl</code>.
+      Given a site catalogue and an output directory, the engine writes this directory tree. This
+      sample is an HRDPS continental run over three test sites, served at{" "}
+      <code>meteo.azohra.com/data-sample/</code>. Every file below links directly to its published
+      output, and you can fetch any path with <code>curl</code>.
     </p>
 
     <div class="fc-dataset-grid">
@@ -148,13 +148,11 @@ const stats = manifest.stats;
         <p class="fc-panel-title">meteo.azohra.com/data-sample/</p>
         <ul class="fc-tree">
           {TREE.map((row) => (
-            <li
-              class="fc-tree-row"
-              data-path={row.path}
-              style={`--indent: ${row.indent}`}
-            >
+            <li class="fc-tree-row" data-path={row.path} style={`--indent: ${row.indent}`}>
               {row.path ? (
-                <a class="fc-tree-name fc-tree-link" href={`/data-sample/${row.path}`}>{row.name}</a>
+                <a class="fc-tree-name fc-tree-link" href={`/data-sample/${row.path}`}>
+                  {row.name}
+                </a>
               ) : (
                 <span class="fc-tree-name">{row.name}</span>
               )}
@@ -173,20 +171,21 @@ const stats = manifest.stats;
           <pre class="fc-term-body" id="site-document-excerpt" set:html={excerptHtml} />
         </div>
         <figcaption class="fc-caption">
-          Between the run's first and last published
-          hour, <code>thermalVelocityMps</code> goes {firstHour.derived.thermalVelocityMps} → {lastHour.derived.thermalVelocityMps} and <code>usableLiftTopM</code> goes {firstHour.derived.usableLiftTopM ?? "null"} → {lastHour.derived.usableLiftTopM ??
-            "null"}. The engine derives both from the sampled fields, and the equations for every
-          derived quantity are
-          in <a href="/docs/forecast/derivation-science/">Meteogram derivations</a>. The full
-          file is <a href="/data-sample/hrdps-continental/sites/test-hill.json">test-hill.json</a>.
+          Between the run's first and last published hour, <code>thermalVelocityMps</code> goes{" "}
+          {firstHour.derived.thermalVelocityMps} → {lastHour.derived.thermalVelocityMps} and{" "}
+          <code>usableLiftTopM</code> goes {firstHour.derived.usableLiftTopM ?? "null"} →{" "}
+          {lastHour.derived.usableLiftTopM ?? "null"}. The engine derives both from the sampled
+          fields, and the equations for every derived quantity are in{" "}
+          <a href="/docs/forecast/derivation-science/">Meteogram derivations</a>. The full file is{" "}
+          <a href="/data-sample/hrdps-continental/sites/test-hill.json">test-hill.json</a>.
         </figcaption>
       </figure>
     </div>
 
     <p class="fc-cost" id="dataset-cost">
-      The documents total {formatBytes(totalBytes)}. <code>manifest.stats</code> records
-      how much work the build took: {stats.downloads} provider
-      downloads, {formatBytes(stats.downloadBytes)} fetched, {Math.round(stats.durationMs / 1000)} s, {stats.retries} retries.
+      The documents total {formatBytes(totalBytes)}. <code>manifest.stats</code> records how much
+      work the build took: {stats.downloads} provider downloads, {formatBytes(stats.downloadBytes)}{" "}
+      fetched, {Math.round(stats.durationMs / 1000)} s, {stats.retries} retries.
     </p>
   </div>
 </section>
@@ -309,11 +308,23 @@ const stats = manifest.stats;
     overflow-x: auto;
   }
 
-  .fc-term-body :global(.t-key) { color: var(--term-key); }
-  .fc-term-body :global(.t-num) { color: var(--term-number); }
-  .fc-term-body :global(.t-str) { color: var(--term-string); }
-  .fc-term-body :global(.t-nul) { color: var(--term-muted); font-style: italic; }
-  .fc-term-body :global(.t-fold) { color: var(--term-muted); font-style: italic; }
+  .fc-term-body :global(.t-key) {
+    color: var(--term-key);
+  }
+  .fc-term-body :global(.t-num) {
+    color: var(--term-number);
+  }
+  .fc-term-body :global(.t-str) {
+    color: var(--term-string);
+  }
+  .fc-term-body :global(.t-nul) {
+    color: var(--term-muted);
+    font-style: italic;
+  }
+  .fc-term-body :global(.t-fold) {
+    color: var(--term-muted);
+    font-style: italic;
+  }
 
   .fc-caption {
     max-width: 40rem;

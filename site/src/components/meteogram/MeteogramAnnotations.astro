@@ -28,9 +28,7 @@ const windMs = p50(hour.surface.windSpeedMps);
 const windKmh = windMs === null ? null : msToKmh(windMs);
 const thermalVelocityMps = p50(hour.derived.thermalVelocityMps);
 const hourLabel =
-  (mode === "summary" || mode === "lines") &&
-  thermalVelocityMps !== null &&
-  thermalVelocityMps > 0
+  (mode === "summary" || mode === "lines") && thermalVelocityMps !== null && thermalVelocityMps > 0
     ? "peak thermal-velocity hour"
     : "selected hour";
 const formatHeight = (value: number | null) =>
@@ -39,7 +37,10 @@ const formatNumber = (value: number | null, digits: number, unit = "") =>
   value === null ? "not defined" : `${value.toFixed(digits)}${unit}`;
 ---
 
-<aside class:list={["meteogram-annotations", `meteogram-annotations--${mode}`]} aria-label="Selected-hour annotations">
+<aside
+  class:list={["meteogram-annotations", `meteogram-annotations--${mode}`]}
+  aria-label="Selected-hour annotations"
+>
   <p class="meteogram-annotations__time">
     <strong>{time}</strong>
     <span>{hourLabel}</span>
@@ -101,7 +102,10 @@ const formatNumber = (value: number | null, digits: number, unit = "") =>
       <>
         <div>
           <dt>Surface wind</dt>
-          <dd>{formatNumber(windKmh, 0, " km/h")} from {formatNumber(p50(hour.surface.windDirectionDeg), 0, "°")}</dd>
+          <dd>
+            {formatNumber(windKmh, 0, " km/h")} from{" "}
+            {formatNumber(p50(hour.surface.windDirectionDeg), 0, "°")}
+          </dd>
         </div>
         <div>
           <dt>Usable-lift top</dt>

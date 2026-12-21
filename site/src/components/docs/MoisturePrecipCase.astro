@@ -27,7 +27,9 @@ const scene = buildMeteogramScene(profile, {
   plotHeightPx: 360,
 });
 const svg = renderMeteogramSvg(scene, { idPrefix: "moisture-precip-front" });
-const maxPrecip = Math.max(...hourIndices.map((index) => profile.hours[index].surface.precipitationMmHr));
+const maxPrecip = Math.max(
+  ...hourIndices.map((index) => profile.hours[index].surface.precipitationMmHr),
+);
 ---
 
 <Figure
@@ -52,16 +54,32 @@ const maxPrecip = Math.max(...hourIndices.map((index) => profile.hours[index].su
     label="Evidence shown"
     items={[
       { label: "Precipitation", description: "Instantaneous rate", color: "var(--chart-rain)" },
-      { label: "Freezing contour", description: "0 °C dry-bulb height", color: "var(--chart-freezing)" },
+      {
+        label: "Freezing contour",
+        description: "0 °C dry-bulb height",
+        color: "var(--chart-freezing)",
+      },
       { label: "Moisture", description: "Dew-point isolines", color: "var(--chart-cloud)" },
     ]}
   />
 </Figure>
 
 <style>
-  .chart { min-width: 0; overflow-x: auto; background: var(--surface); }
-  .chart :global(svg) { display: block; width: var(--chart-width); max-width: none; height: auto; margin-inline: auto; }
+  .chart {
+    min-width: 0;
+    overflow-x: auto;
+    background: var(--surface);
+  }
+  .chart :global(svg) {
+    display: block;
+    width: var(--chart-width);
+    max-width: none;
+    height: auto;
+    margin-inline: auto;
+  }
   @media print {
-    .chart :global(svg) { min-width: 0; }
+    .chart :global(svg) {
+      min-width: 0;
+    }
   }
 </style>

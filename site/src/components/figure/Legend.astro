@@ -20,13 +20,18 @@ const { items, label = "Figure legend" } = Astro.props;
     {items.map((item) => (
       <li>
         <span
-          class:list={["meteo-gram-legend__mark", `meteo-gram-legend__mark--${item.mark ?? "line"}`]}
+          class:list={[
+            "meteo-gram-legend__mark",
+            `meteo-gram-legend__mark--${item.mark ?? "line"}`,
+          ]}
           style={item.color ? `--meteo-gram-legend-color: ${item.color}` : undefined}
           aria-hidden="true"
         ></span>
         <span>
           <strong>{item.label}</strong>
-          {item.description && <span class="meteo-gram-legend__description">{item.description}</span>}
+          {item.description && (
+            <span class="meteo-gram-legend__description">{item.description}</span>
+          )}
         </span>
       </li>
     ))}

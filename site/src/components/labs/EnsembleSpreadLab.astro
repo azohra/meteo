@@ -39,7 +39,9 @@ const { scene: initialScene, svg: initialSvg } = renderEnsembleSpreadChart(
     <label for="ensemble-spread-scenario">
       Ensemble construction
       <select id="ensemble-spread-scenario" data-ensemble-scenario>
-        <option value="tight" selected>{tight.label}</option>
+        <option value="tight" selected>
+          {tight.label}
+        </option>
         <option value="wide">{wide.label}</option>
         <option value="censored">{censored.label}</option>
       </select>
@@ -47,11 +49,26 @@ const { scene: initialScene, svg: initialSvg } = renderEnsembleSpreadChart(
   </ControlGroup>
 
   <div class="meteo-gram-lab" data-ensemble-lab>
-    <script is:inline type="application/json" data-ensemble-source set:html={JSON.stringify(sources)} />
+    <script
+      is:inline
+      type="application/json"
+      data-ensemble-source
+      set:html={JSON.stringify(sources)}
+    />
     <div class="meteo-gram-lab__readout" aria-live="polite" aria-atomic="true">
-      <span>Declared members <strong data-ensemble-members>{initialSummary.members}</strong></span>
-      <span>Largest usable-top IQR <strong data-ensemble-iqr>{initialSummary.maxIqrM === null ? "none" : `${Math.round(initialSummary.maxIqrM)} m`}</strong></span>
-      <span>BL-top members at column ceiling <strong data-ensemble-ceiled>{initialSummary.ceiledMembers}</strong></span>
+      <span>
+        Declared members <strong data-ensemble-members>{initialSummary.members}</strong>
+      </span>
+      <span>
+        Largest usable-top IQR{" "}
+        <strong data-ensemble-iqr>
+          {initialSummary.maxIqrM === null ? "none" : `${Math.round(initialSummary.maxIqrM)} m`}
+        </strong>
+      </span>
+      <span>
+        BL-top members at column ceiling{" "}
+        <strong data-ensemble-ceiled>{initialSummary.ceiledMembers}</strong>
+      </span>
     </div>
     <div
       class="meteo-gram-lab__chart-scroll"
@@ -73,8 +90,17 @@ const { scene: initialScene, svg: initialSvg } = renderEnsembleSpreadChart(
     label="Ensemble figure legend"
     items={[
       { label: "p50", description: "median position", color: "var(--chart-usable)", mark: "line" },
-      { label: "p25–p75", description: "interquartile band", color: "var(--chart-usable)", mark: "area" },
-      { label: "Ceiled members", description: "reported as a count, not encoded as band width", mark: "dot" },
+      {
+        label: "p25–p75",
+        description: "interquartile band",
+        color: "var(--chart-usable)",
+        mark: "area",
+      },
+      {
+        label: "Ceiled members",
+        description: "reported as a count, not encoded as band width",
+        mark: "dot",
+      },
     ]}
   />
 </Figure>
@@ -88,7 +114,9 @@ const { scene: initialScene, svg: initialSvg } = renderEnsembleSpreadChart(
 
   type EnsembleKey = "tight" | "wide" | "censored";
 
-  for (const figure of document.querySelectorAll<HTMLElement>("#ensemble-spread-lab[data-figure]")) {
+  for (const figure of document.querySelectorAll<HTMLElement>(
+    "#ensemble-spread-lab[data-figure]",
+  )) {
     if (figure.dataset.ensembleReady === "true") continue;
     figure.dataset.ensembleReady = "true";
     const source = figure.querySelector<HTMLScriptElement>("[data-ensemble-source]");
@@ -99,9 +127,9 @@ const { scene: initialScene, svg: initialSvg } = renderEnsembleSpreadChart(
     const mount = figure.querySelector<HTMLElement>("[data-ensemble-mount]");
     if (!source?.textContent || !select || !members || !iqr || !ceiled || !mount) continue;
 
-    const scenarios = Object.freeze(
-      JSON.parse(source.textContent),
-    ) as Readonly<Record<EnsembleKey, LabScenarioSource>>;
+    const scenarios = Object.freeze(JSON.parse(source.textContent)) as Readonly<
+      Record<EnsembleKey, LabScenarioSource>
+    >;
 
     const render = () => {
       const key = select.value as EnsembleKey;

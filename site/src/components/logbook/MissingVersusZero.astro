@@ -10,12 +10,16 @@ const hourFormatter = new Intl.DateTimeFormat("en-CA", {
   hourCycle: "h23",
   timeZone: scenario.timeZone,
 });
-const hourLabels = scenario.profile.hours.map((hour) => hourFormatter.format(new Date(hour.validAt)));
+const hourLabels = scenario.profile.hours.map((hour) =>
+  hourFormatter.format(new Date(hour.validAt)),
+);
 const allPrecipitationZero = precipitation.every((value) => value === 0);
 const allGustsAbsent = scenario.profile.hours.every((hour) => !("windGustMps" in hour.surface));
 
 if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== false) {
-  throw new Error("missing-versus-zero scenario no longer demonstrates published zero and declared absence");
+  throw new Error(
+    "missing-versus-zero scenario no longer demonstrates published zero and declared absence",
+  );
 }
 ---
 
@@ -31,26 +35,39 @@ if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== f
   <div class="state-comparison">
     <section class="state-card state-card--present" aria-labelledby="zero-present-title">
       <p class="state-card__eyebrow">Field present</p>
-      <h4 id="zero-present-title"><code>precipitationMmHr: 0</code></h4>
+      <h4 id="zero-present-title">
+        <code>precipitationMmHr: 0</code>
+      </h4>
       <div class="hour-cells" aria-label={`${precipitation.length} hours, each zero`}>
         {precipitation.map((value, index) => (
-          <span><small>{hourLabels[index]}</small><strong>{value.toFixed(1)}</strong></span>
+          <span>
+            <small>{hourLabels[index]}</small>
+            <strong>{value.toFixed(1)}</strong>
+          </span>
         ))}
       </div>
-      <p><strong>Interpretation:</strong> the source supports this quantity and reports none.</p>
+      <p>
+        <strong>Interpretation:</strong> the source supports this quantity and reports none.
+      </p>
     </section>
 
-    <div class="state-divider" aria-hidden="true"><span>≠</span></div>
+    <div class="state-divider" aria-hidden="true">
+      <span>≠</span>
+    </div>
 
     <section class="state-card state-card--absent" aria-labelledby="zero-absent-title">
       <p class="state-card__eyebrow">Field absent</p>
-      <h4 id="zero-absent-title"><code>windGustMps</code> is not in the document</h4>
+      <h4 id="zero-absent-title">
+        <code>windGustMps</code> is not in the document
+      </h4>
       <div class="absent-field" aria-hidden="true">
         <span>{`{`}</span>
         <span class="absent-field__gap">no invented key</span>
         <span>{`}`}</span>
       </div>
-      <p><strong>Interpretation:</strong> the source does not publish gust, so its value is unknown.</p>
+      <p>
+        <strong>Interpretation:</strong> the source does not publish gust, so its value is unknown.
+      </p>
     </section>
   </div>
 </Figure>
@@ -71,8 +88,12 @@ if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== f
     border: 1px solid var(--rule-strong);
   }
 
-  .state-card--present { border-block-start: 4px solid var(--chart-usable); }
-  .state-card--absent { border-block-start: 4px solid var(--ink-mute); }
+  .state-card--present {
+    border-block-start: 4px solid var(--chart-usable);
+  }
+  .state-card--absent {
+    border-block-start: 4px solid var(--ink-mute);
+  }
 
   .state-card__eyebrow {
     margin: 0 0 0.35rem;
@@ -86,7 +107,9 @@ if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== f
     font-size: clamp(1rem, 2vw, 1.25rem);
   }
 
-  .state-card code { font-size: 0.88em; }
+  .state-card code {
+    font-size: 0.88em;
+  }
 
   .state-card > p:last-child {
     margin: 1rem 0 0;
@@ -111,8 +134,14 @@ if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== f
     font-family: var(--mono);
   }
 
-  .hour-cells small { color: var(--ink-mute); font-size: 0.62rem; }
-  .hour-cells strong { color: var(--accent-strong); font-size: 1rem; }
+  .hour-cells small {
+    color: var(--ink-mute);
+    font-size: 0.62rem;
+  }
+  .hour-cells strong {
+    color: var(--accent-strong);
+    font-size: 1rem;
+  }
 
   .absent-field {
     display: grid;
@@ -152,12 +181,20 @@ if (!allPrecipitationZero || !allGustsAbsent || scenario.capabilities.gust !== f
   }
 
   @media (max-width: 44rem) {
-    .state-comparison { grid-template-columns: 1fr; }
-    .state-divider span { transform: rotate(90deg); }
+    .state-comparison {
+      grid-template-columns: 1fr;
+    }
+    .state-divider span {
+      transform: rotate(90deg);
+    }
   }
 
   @media print {
-    .state-comparison { grid-template-columns: minmax(0, 1fr) 2rem minmax(0, 1fr); }
-    .state-card { break-inside: avoid; }
+    .state-comparison {
+      grid-template-columns: minmax(0, 1fr) 2rem minmax(0, 1fr);
+    }
+    .state-card {
+      break-inside: avoid;
+    }
   }
 </style>

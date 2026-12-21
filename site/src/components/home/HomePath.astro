@@ -21,88 +21,170 @@ import SectionHeader from "./SectionHeader.astro";
       tabindex="0"
       aria-label="Scrollable diagram of the platform path from providers and stations to your page"
     >
-      <svg viewBox="0 0 980 330" role="img" aria-labelledby="home-path-svg-title home-path-svg-desc">
+      <svg
+        viewBox="0 0 980 330"
+        role="img"
+        aria-labelledby="home-path-svg-title home-path-svg-desc"
+      >
         <title id="home-path-svg-title">From providers and stations to your page</title>
         <desc id="home-path-svg-desc">
           Forecast row: ECCC and NOAA model files (HRDPS, RDPS, GDPS, REPS, GEPS, HRRR, RRFS, and
           GFS) feed the forecast engine, which publishes public JSON at stable paths. Station row:
-          WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, and METAR stations pass
-          through vendor adapters into one documented contract, and a feed handler you mount serves
-          them. The &#64;azohra packages draw both on your own site or app, as Meteograms and live
-          station displays.
+          WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, and METAR stations pass through
+          vendor adapters into one documented contract, and a feed handler you mount serves them.
+          The &#64;azohra packages draw both on your own site or app, as Meteograms and live station
+          displays.
         </desc>
 
         <defs>
-          <marker id="hp-head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+          <marker
+            id="hp-head"
+            viewBox="0 0 10 10"
+            refX="8.5"
+            refY="5"
+            markerWidth="6.5"
+            markerHeight="6.5"
+            orient="auto"
+          >
             <path d="M0 0 L10 5 L0 10 Z" class="hp-arrow"></path>
           </marker>
         </defs>
 
         <!-- lane labels -->
-        <text x="20" y="30" class="hp-lane">Forecast: model providers to open data</text>
-        <text x="20" y="200" class="hp-lane">Station: weather stations to one feed</text>
+        <text x="20" y="30" class="hp-lane">
+          Forecast: model providers to open data
+        </text>
+        <text x="20" y="200" class="hp-lane">
+          Station: weather stations to one feed
+        </text>
 
         <!-- forecast lane -->
-        <rect x="20" y="44" width="188" height="96" class="hp-card"/>
-        <text x="34" y="65" class="hp-name">ECCC · NOAA</text>
-        <text x="34" y="82" class="hp-note">HRDPS · RDPS · GDPS</text>
-        <text x="34" y="96" class="hp-note">REPS · GEPS</text>
-        <text x="34" y="110" class="hp-note">HRRR · RRFS · GFS</text>
-        <text x="34" y="128" class="hp-sub hp-mono">provider model fields</text>
+        <rect x="20" y="44" width="188" height="96" class="hp-card" />
+        <text x="34" y="65" class="hp-name">
+          ECCC · NOAA
+        </text>
+        <text x="34" y="82" class="hp-note">
+          HRDPS · RDPS · GDPS
+        </text>
+        <text x="34" y="96" class="hp-note">
+          REPS · GEPS
+        </text>
+        <text x="34" y="110" class="hp-note">
+          HRRR · RRFS · GFS
+        </text>
+        <text x="34" y="128" class="hp-sub hp-mono">
+          provider model fields
+        </text>
 
-        <path d="M208 92 H236" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M208 92 H236" class="hp-flow" marker-end="url(#hp-head)" />
 
-        <rect x="236" y="44" width="196" height="96" class="hp-card"/>
-        <text x="250" y="68" class="hp-name">Forecast engine</text>
-        <text x="250" y="88" class="hp-sub hp-mono">meteo forecast build</text>
-        <text x="250" y="108" class="hp-note">samples each catalogued site,</text>
-        <text x="250" y="122" class="hp-note">derives soaring quantities</text>
+        <rect x="236" y="44" width="196" height="96" class="hp-card" />
+        <text x="250" y="68" class="hp-name">
+          Forecast engine
+        </text>
+        <text x="250" y="88" class="hp-sub hp-mono">
+          meteo forecast build
+        </text>
+        <text x="250" y="108" class="hp-note">
+          samples each catalogued site,
+        </text>
+        <text x="250" y="122" class="hp-note">
+          derives soaring quantities
+        </text>
 
-        <path d="M432 92 H506" class="hp-flow" marker-end="url(#hp-head)"/>
-        <text x="468" y="80" text-anchor="middle" class="hp-flow-label hp-mono">publishes</text>
+        <path d="M432 92 H506" class="hp-flow" marker-end="url(#hp-head)" />
+        <text x="468" y="80" text-anchor="middle" class="hp-flow-label hp-mono">
+          publishes
+        </text>
 
-        <rect x="510" y="44" width="226" height="96" class="hp-card hp-card-data"/>
-        <text x="524" y="68" class="hp-name">Published JSON</text>
-        <text x="524" y="86" class="hp-sub hp-mono">storage you control</text>
-        <text x="524" y="106" class="hp-note">public JSON at stable paths</text>
-        <text x="524" y="122" class="hp-note">versioned schema · append-only history</text>
+        <rect x="510" y="44" width="226" height="96" class="hp-card hp-card-data" />
+        <text x="524" y="68" class="hp-name">
+          Published JSON
+        </text>
+        <text x="524" y="86" class="hp-sub hp-mono">
+          storage you control
+        </text>
+        <text x="524" y="106" class="hp-note">
+          public JSON at stable paths
+        </text>
+        <text x="524" y="122" class="hp-note">
+          versioned schema · append-only history
+        </text>
 
-        <path d="M736 92 H850 V116" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M736 92 H850 V116" class="hp-flow" marker-end="url(#hp-head)" />
 
         <!-- station lane -->
-        <rect x="20" y="214" width="188" height="96" class="hp-card"/>
-        <text x="34" y="236" class="hp-name">Weather stations</text>
-        <text x="34" y="252" class="hp-note">WindNerd · Tempest · Ecowitt</text>
-        <text x="34" y="266" class="hp-note">Campbell · Holfuy · METAR</text>
-        <text x="34" y="280" class="hp-note">OpenWindMap · your own</text>
-        <text x="34" y="299" class="hp-sub hp-mono">station hardware</text>
+        <rect x="20" y="214" width="188" height="96" class="hp-card" />
+        <text x="34" y="236" class="hp-name">
+          Weather stations
+        </text>
+        <text x="34" y="252" class="hp-note">
+          WindNerd · Tempest · Ecowitt
+        </text>
+        <text x="34" y="266" class="hp-note">
+          Campbell · Holfuy · METAR
+        </text>
+        <text x="34" y="280" class="hp-note">
+          OpenWindMap · your own
+        </text>
+        <text x="34" y="299" class="hp-sub hp-mono">
+          station hardware
+        </text>
 
-        <path d="M208 262 H236" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M208 262 H236" class="hp-flow" marker-end="url(#hp-head)" />
 
-        <rect x="236" y="214" width="196" height="96" class="hp-card"/>
-        <text x="250" y="238" class="hp-name">Vendor adapters</text>
-        <text x="250" y="258" class="hp-sub hp-mono">one documented contract</text>
-        <text x="250" y="278" class="hp-note">normalized readings and history;</text>
-        <text x="250" y="292" class="hp-note">outages report a reason</text>
+        <rect x="236" y="214" width="196" height="96" class="hp-card" />
+        <text x="250" y="238" class="hp-name">
+          Vendor adapters
+        </text>
+        <text x="250" y="258" class="hp-sub hp-mono">
+          one documented contract
+        </text>
+        <text x="250" y="278" class="hp-note">
+          normalized readings and history;
+        </text>
+        <text x="250" y="292" class="hp-note">
+          outages report a reason
+        </text>
 
-        <path d="M432 262 H506" class="hp-flow" marker-end="url(#hp-head)"/>
-        <text x="468" y="250" text-anchor="middle" class="hp-flow-label hp-mono">serves</text>
+        <path d="M432 262 H506" class="hp-flow" marker-end="url(#hp-head)" />
+        <text x="468" y="250" text-anchor="middle" class="hp-flow-label hp-mono">
+          serves
+        </text>
 
-        <rect x="510" y="214" width="226" height="96" class="hp-card"/>
-        <text x="524" y="238" class="hp-name">Your station feed</text>
-        <text x="524" y="258" class="hp-sub hp-mono">createStationFeedHandler</text>
-        <text x="524" y="278" class="hp-note hp-mono">GET /api/wind/feed</text>
-        <text x="524" y="292" class="hp-note">the whole fleet, one document</text>
+        <rect x="510" y="214" width="226" height="96" class="hp-card" />
+        <text x="524" y="238" class="hp-name">
+          Your station feed
+        </text>
+        <text x="524" y="258" class="hp-sub hp-mono">
+          createStationFeedHandler
+        </text>
+        <text x="524" y="278" class="hp-note hp-mono">
+          GET /api/wind/feed
+        </text>
+        <text x="524" y="292" class="hp-note">
+          the whole fleet, one document
+        </text>
 
-        <path d="M736 262 H850 V238" class="hp-flow" marker-end="url(#hp-head)"/>
+        <path d="M736 262 H850 V238" class="hp-flow" marker-end="url(#hp-head)" />
 
         <!-- the page both lanes land on -->
-        <rect x="740" y="118" width="220" height="118" class="hp-card hp-card-page"/>
-        <text x="756" y="144" class="hp-name">Your site or app</text>
-        <text x="756" y="164" class="hp-sub hp-mono">@azohra/meteo.*</text>
-        <text x="756" y="188" class="hp-out hp-mono">▸ Meteogram · scene → SVG</text>
-        <text x="756" y="208" class="hp-out hp-mono">▸ Station · live components</text>
-        <text x="756" y="226" class="hp-note">your palette, thresholds, policy</text>
+        <rect x="740" y="118" width="220" height="118" class="hp-card hp-card-page" />
+        <text x="756" y="144" class="hp-name">
+          Your site or app
+        </text>
+        <text x="756" y="164" class="hp-sub hp-mono">
+          @azohra/meteo.*
+        </text>
+        <text x="756" y="188" class="hp-out hp-mono">
+          ▸ Meteogram · scene → SVG
+        </text>
+        <text x="756" y="208" class="hp-out hp-mono">
+          ▸ Station · live components
+        </text>
+        <text x="756" y="226" class="hp-note">
+          your palette, thresholds, policy
+        </text>
       </svg>
     </div>
 
@@ -244,5 +326,4 @@ import SectionHeader from "./SectionHeader.astro";
     color: var(--accent);
     font: 600 0.92rem/1.4 var(--sans);
   }
-
 </style>

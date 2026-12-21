@@ -12,16 +12,22 @@ const { flush = false } = Astro.props;
   <div class:list={["meteo-footer__inner", { "section-inner": !flush }]}>
     <div class="meteo-footer__row">
       <nav class="meteo-footer__nav" aria-label="Project footer">
-        {NAV_LINKS.map(({ label, href }) => <a href={href}>{label}</a>)}
+        {NAV_LINKS.map(({ label, href }) => (
+          <a href={href}>{label}</a>
+        ))}
         <a href={GITHUB_URL}>GitHub</a>
       </nav>
       <p class="meteo-footer__signoff">
-        Made with <span class="meteo-footer__heart" aria-hidden="true">♥</span><span
-          class="sr-only">love</span
-        > by Justin Watts.
+        Made with{" "}
+        <span class="meteo-footer__heart" aria-hidden="true">
+          ♥
+        </span>
+        <span class="sr-only">love</span> by Justin Watts.
       </p>
     </div>
-    <div class="meteo-footer__legal"><AttributionLine /></div>
+    <div class="meteo-footer__legal">
+      <AttributionLine />
+    </div>
   </div>
 </footer>
 

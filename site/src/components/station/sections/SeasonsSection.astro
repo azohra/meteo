@@ -9,14 +9,20 @@
   <p class="station-note">
     Fourteen months of samples feed both panels. The controls narrow the wind rose by month or
     three-month season with <code>filterByMonth</code> and by local clock window with
-    <code>filterByTimeOfDay</code>. <code>&lt;meteo-daily-pattern&gt;</code> vector-averages
-    the full 14-month series by hour of day.
+    <code>filterByTimeOfDay</code>. <code>&lt;meteo-daily-pattern&gt;</code> vector-averages the
+    full 14-month series by hour of day.
   </p>
   <div class="station-filter-row">
     <div class="station-segmented" role="group" aria-label="Filter">
-      <button type="button" data-filter-mode="all" aria-pressed="true">All</button>
-      <button type="button" data-filter-mode="month" aria-pressed="false">Month</button>
-      <button type="button" data-filter-mode="season" aria-pressed="false">Season</button>
+      <button type="button" data-filter-mode="all" aria-pressed="true">
+        All
+      </button>
+      <button type="button" data-filter-mode="month" aria-pressed="false">
+        Month
+      </button>
+      <button type="button" data-filter-mode="season" aria-pressed="false">
+        Season
+      </button>
     </div>
     <select class="station-select" id="season-month" aria-label="Month" hidden>
       <option value="1">January</option>
@@ -32,20 +38,24 @@
       <option value="11">November</option>
       <option value="12">December</option>
     </select>
-    <div
-      class="station-segmented"
-      role="group"
-      aria-label="Season"
-      id="season-season"
-      hidden
-    >
-      <button type="button" data-season="winter" aria-pressed="true">Winter</button>
-      <button type="button" data-season="spring" aria-pressed="false">Spring</button>
-      <button type="button" data-season="summer" aria-pressed="false">Summer</button>
-      <button type="button" data-season="fall" aria-pressed="false">Fall</button>
+    <div class="station-segmented" role="group" aria-label="Season" id="season-season" hidden>
+      <button type="button" data-season="winter" aria-pressed="true">
+        Winter
+      </button>
+      <button type="button" data-season="spring" aria-pressed="false">
+        Spring
+      </button>
+      <button type="button" data-season="summer" aria-pressed="false">
+        Summer
+      </button>
+      <button type="button" data-season="fall" aria-pressed="false">
+        Fall
+      </button>
     </div>
     <div class="station-segmented" role="group" aria-label="Time of day">
-      <button type="button" data-time-of-day="all" aria-pressed="true">All day</button>
+      <button type="button" data-time-of-day="all" aria-pressed="true">
+        All day
+      </button>
       <button type="button" data-time-of-day="midday" aria-pressed="false">
         Midday · 09–15
       </button>
@@ -62,7 +72,9 @@
       <meteo-wind-rose id="season-rose"></meteo-wind-rose>
     </div>
     <div class="station-panel">
-      <h3><code>&lt;meteo-daily-pattern&gt;</code> (full 14 months, vector-averaged)</h3>
+      <h3>
+        <code>&lt;meteo-daily-pattern&gt;</code> (full 14 months, vector-averaged)
+      </h3>
       <meteo-daily-pattern id="station-pattern"></meteo-daily-pattern>
     </div>
   </div>

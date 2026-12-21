@@ -3,17 +3,20 @@ import Figure from "../figure/Figure.astro";
 import Legend from "../figure/Legend.astro";
 import SyntheticMeteogram from "../meteogram/SyntheticMeteogram.astro";
 import MeteogramAnnotations from "../meteogram/MeteogramAnnotations.astro";
-import {
-  onlyOverlays,
-  renderSyntheticMeteogram,
-} from "../../lib/example-meteogram";
+import { onlyOverlays, renderSyntheticMeteogram } from "../../lib/example-meteogram";
 import { scenarioById } from "../../lib/scenarios";
 
 /* The three derived height lines of the convective-cycle scenario, isolated
    for the reading guide: usable lift, the parcel boundary-layer top, and
    cloud base follow different paths because each encodes a different limit. */
 const scenario = scenarioById("convective-cycle");
-const overlays = onlyOverlays("boundaryLayerTop", "cloudBase", "usableLiftTop", "launch", "selectedHour");
+const overlays = onlyOverlays(
+  "boundaryLayerTop",
+  "cloudBase",
+  "usableLiftTop",
+  "launch",
+  "selectedHour",
+);
 const idPrefix = "reading-height-lines";
 const { scene } = renderSyntheticMeteogram(
   scenario,
@@ -32,19 +35,17 @@ const { scene } = renderSyntheticMeteogram(
   {scenario}
 >
   <MeteogramAnnotations {scenario} {scene} mode="lines" />
-  <SyntheticMeteogram
-    {scenario}
-    {idPrefix}
-    {overlays}
-    columnWidthPx={72}
-    plotHeightPx={390}
-  />
+  <SyntheticMeteogram {scenario} {idPrefix} {overlays} columnWidthPx={72} plotHeightPx={390} />
   <Legend
     slot="legend"
     label="Height lines"
     items={[
       { label: "Usable lift", description: "Climb limit", color: "var(--chart-usable)" },
-      { label: "Boundary layer", description: "Thermodynamic depth", color: "var(--chart-boundary)" },
+      {
+        label: "Boundary layer",
+        description: "Thermodynamic depth",
+        color: "var(--chart-boundary)",
+      },
       { label: "Cloud base", description: "Moisture limit", color: "var(--meteo-gram-cloud-base)" },
     ]}
   />

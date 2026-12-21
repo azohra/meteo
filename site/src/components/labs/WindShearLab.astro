@@ -2,12 +2,7 @@
 import ControlGroup from "../figure/ControlGroup.astro";
 import Figure from "../figure/Figure.astro";
 import Legend from "../figure/Legend.astro";
-import {
-  utcHourLabel,
-  windLabel,
-  windShearFrame,
-  type LabScenarioSource,
-} from "../../lib/labs";
+import { utcHourLabel, windLabel, windShearFrame, type LabScenarioSource } from "../../lib/labs";
 import { scenarioById } from "../../lib/scenarios";
 
 const scenario = scenarioById("shear-through-lift-band");
@@ -51,16 +46,20 @@ const initial = windShearFrame(source, initialHourIndex);
   </ControlGroup>
 
   <div class="meteo-gram-lab" data-shear-lab>
-    <script
-      is:inline
-      type="application/json"
-      data-shear-source
-      set:html={JSON.stringify(source)}
-    />
+    <script is:inline type="application/json" data-shear-source set:html={JSON.stringify(source)} />
     <div class="meteo-gram-lab__readout" aria-live="polite" aria-atomic="true">
-      <span>At launch <strong data-shear-launch>{windLabel(initial.launchWind)}</strong></span>
-      <span>At usable top <strong data-shear-top>{windLabel(initial.usableWind)}</strong></span>
-      <span>Vector shear <strong data-shear-value>{initial.shearMps === null ? "not available" : `${initial.shearMps.toFixed(1)} m/s`}</strong></span>
+      <span>
+        At launch <strong data-shear-launch>{windLabel(initial.launchWind)}</strong>
+      </span>
+      <span>
+        At usable top <strong data-shear-top>{windLabel(initial.usableWind)}</strong>
+      </span>
+      <span>
+        Vector shear{" "}
+        <strong data-shear-value>
+          {initial.shearMps === null ? "not available" : `${initial.shearMps.toFixed(1)} m/s`}
+        </strong>
+      </span>
     </div>
     <div
       class="meteo-gram-lab__chart-scroll"
@@ -82,19 +81,18 @@ const initial = windShearFrame(source, initialHourIndex);
     label="Wind-shear figure legend"
     items={[
       { label: "Wind barbs", color: "var(--chart-wind)", mark: "line" },
-      { label: "Shear field", description: "package scene classes from the published wind column", mark: "area" },
+      {
+        label: "Shear field",
+        description: "package scene classes from the published wind column",
+        mark: "area",
+      },
       { label: "Usable-lift top", color: "var(--chart-usable)", mark: "line" },
     ]}
   />
 </Figure>
 
 <script>
-  import {
-    utcHourLabel,
-    windLabel,
-    windShearFrame,
-    type LabScenarioSource,
-  } from "../../lib/labs";
+  import { utcHourLabel, windLabel, windShearFrame, type LabScenarioSource } from "../../lib/labs";
 
   for (const figure of document.querySelectorAll<HTMLElement>("#wind-shear-lab[data-figure]")) {
     if (figure.dataset.shearReady === "true") continue;
@@ -107,13 +105,17 @@ const initial = windShearFrame(source, initialHourIndex);
     const shearOutput = figure.querySelector<HTMLElement>("[data-shear-value]");
     const mount = figure.querySelector<HTMLElement>("[data-shear-mount]");
     if (
-      !source?.textContent || !hourControl || !hourOutput || !launchOutput ||
-      !topOutput || !shearOutput || !mount
-    ) continue;
+      !source?.textContent ||
+      !hourControl ||
+      !hourOutput ||
+      !launchOutput ||
+      !topOutput ||
+      !shearOutput ||
+      !mount
+    )
+      continue;
 
-    const scenario = Object.freeze(
-      JSON.parse(source.textContent),
-    ) as Readonly<LabScenarioSource>;
+    const scenario = Object.freeze(JSON.parse(source.textContent)) as Readonly<LabScenarioSource>;
 
     const render = () => {
       const hourIndex = Number(hourControl.value);
@@ -121,7 +123,8 @@ const initial = windShearFrame(source, initialHourIndex);
       hourOutput.value = utcHourLabel(scenario.profile.hours[hourIndex].validAt);
       launchOutput.textContent = windLabel(frame.launchWind);
       topOutput.textContent = windLabel(frame.usableWind);
-      shearOutput.textContent = frame.shearMps === null ? "not available" : `${frame.shearMps.toFixed(1)} m/s`;
+      shearOutput.textContent =
+        frame.shearMps === null ? "not available" : `${frame.shearMps.toFixed(1)} m/s`;
       mount.innerHTML = frame.svg;
       mount.style.setProperty("--meteo-gram-lab-scene-width", `${frame.scene.width}px`);
     };

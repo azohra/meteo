@@ -6,7 +6,11 @@ import Figure from "../figure/Figure.astro";
 import MeteogramAnnotations from "../meteogram/MeteogramAnnotations.astro";
 import MeteogramKey from "../meteogram/MeteogramKey.astro";
 import SyntheticMeteogram from "../meteogram/SyntheticMeteogram.astro";
-import { onlyOverlays, overlayAvailability, renderSyntheticMeteogram } from "../../lib/example-meteogram";
+import {
+  onlyOverlays,
+  overlayAvailability,
+  renderSyntheticMeteogram,
+} from "../../lib/example-meteogram";
 import { briefingDay, fail } from "./exhibit";
 
 const { scenario, ceiling } = briefingDay();
@@ -46,12 +50,11 @@ const { scene } = renderSyntheticMeteogram(
     <h2 id="briefing-plate-title">Rendering a Meteogram</h2>
     <p class="bf-section-lede">
       The Meteogram renders the same profile analyzed above. The package builds a
-      renderer-independent scene graph from the forecast and serializes it to SVG under a
-      dedicated subpath.{" "}
-      <a href="/docs/briefing/reading-a-meteogram/">Reading a Meteogram</a> explains each
+      renderer-independent scene graph from the forecast and serializes it to SVG under a dedicated
+      subpath. <a href="/docs/briefing/reading-a-meteogram/">Reading a Meteogram</a> explains each
       visual layer, and{" "}
-      <a href="/docs/briefing/render-first-meteogram/">Render a first Meteogram</a> walks
-      through generating this chart from a published URL.
+      <a href="/docs/briefing/render-first-meteogram/">Render a first Meteogram</a> walks through
+      generating this chart from a published URL.
     </p>
 
     <div class="bf-plate-frame meteo-root">

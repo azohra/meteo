@@ -3,9 +3,13 @@ import { GITHUB_URL, NAV_LINKS } from "../../lib/nav";
 import ThemeToggle from "../ThemeToggle.astro";
 ---
 
-<div class="mobile-menu-theme"><ThemeToggle /></div>
+<div class="mobile-menu-theme">
+  <ThemeToggle />
+</div>
 <nav class="mobile-project-nav" aria-label="Project">
-  {NAV_LINKS.map(({ label, href }) => <a href={href}>{label}</a>)}
+  {NAV_LINKS.map(({ label, href }) => (
+    <a href={href}>{label}</a>
+  ))}
   <a href={GITHUB_URL}>GitHub</a>
 </nav>
 
