@@ -12,14 +12,24 @@ const { sections } = Astro.props;
 <div class="station-toolbar" id="station-toolbar">
   <div class="station-toolbar-inner section-inner">
     <nav class="station-toolbar-nav" aria-label="Sections">
-      {sections.map((section) => <a href={`#${section.id}`}>{section.nav}</a>)}
+      {sections.map((section) => (
+        <a href={`#${section.id}`}>{section.nav}</a>
+      ))}
     </nav>
     <div class="station-toolbar-controls">
       <div class="station-segmented" role="group" aria-label="Display unit">
-        <button type="button" data-unit="kmh" aria-pressed="true">km/h</button>
-        <button type="button" data-unit="kt" aria-pressed="false">kt</button>
-        <button type="button" data-unit="mph" aria-pressed="false">mph</button>
-        <button type="button" data-unit="mps" aria-pressed="false">m/s</button>
+        <button type="button" data-unit="kmh" aria-pressed="true">
+          km/h
+        </button>
+        <button type="button" data-unit="kt" aria-pressed="false">
+          kt
+        </button>
+        <button type="button" data-unit="mph" aria-pressed="false">
+          mph
+        </button>
+        <button type="button" data-unit="mps" aria-pressed="false">
+          m/s
+        </button>
       </div>
       <button
         type="button"

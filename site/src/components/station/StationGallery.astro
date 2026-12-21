@@ -53,10 +53,7 @@ const SECTIONS: { id: string; nav: string }[] = [
   <StationToolbar sections={SECTIONS} />
 
   <div class="meteo-root station-gallery" id="station-gallery">
-    <meteo-station-feed
-      id="station-feed"
-      thresholds='{"unit":"kmh","values":[12,20,28]}'
-    >
+    <meteo-station-feed id="station-feed" thresholds='{"unit":"kmh","values":[12,20,28]}'>
       <div class="station-gallery-inner">
         <WaysSection />
         <CardsSection />

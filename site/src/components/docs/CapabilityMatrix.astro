@@ -70,9 +70,11 @@ const description = rows
       .filter(({ key }) => Boolean(model.capabilities[key]))
       .map(({ key }) => (key === "gust" ? `${gustLabel} gust` : fieldName(key)));
     const levelText = `${levels.length} pressure levels from ${levels[0]} to ${levels[levels.length - 1]} hPa`;
-    const omegaText =
-      omega.length > 0 ? `, with vertical velocity at ${omega.join(", ")} hPa` : "";
-    const fieldText = published.length > 0 ? `publishes ${published.join(", ")}` : "publishes none of the capability fields";
+    const omegaText = omega.length > 0 ? `, with vertical velocity at ${omega.join(", ")} hPa` : "";
+    const fieldText =
+      published.length > 0
+        ? `publishes ${published.join(", ")}`
+        : "publishes none of the capability fields";
     return `${model.label} (${model.provider}): ${fieldText}; ${levelText}${omegaText}.`;
   })
   .join(" ");
@@ -86,8 +88,12 @@ const description = rows
   caption="Read from models.json; pressure columns share a 1015–500 hPa scale. Dashes mark fields the model does not publish; accented ticks mark levels with vertical velocity (ω)."
   units="grid spacing km · cadence and horizon h · pressure hPa"
 >
-
-  <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable model capability matrix">
+  <div
+    class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll"
+    role="region"
+    tabindex="0"
+    aria-label="Scrollable model capability matrix"
+  >
     <svg
       viewBox={`0 0 1000 ${svgHeight}`}
       role="img"
@@ -97,12 +103,16 @@ const description = rows
         Per-model capability grid with retained pressure columns drawn to scale
       </title>
       <desc id="capability-matrix-svg-desc">
-        {MODELS.length} models against their declared fields and pressure columns, from
-        models.json. {description} A blank cell means the model does not publish the field.
+        {MODELS.length} models against their declared fields and pressure columns, from models.json.{" "}
+        {description} A blank cell means the model does not publish the field.
       </desc>
 
-      <text x={COL_X[0]} y="26" text-anchor="middle" class="cm-group">Fields published</text>
-      <text x={AXIS_LEFT} y="26" class="cm-group">Retained pressure column (hPa)</text>
+      <text x={COL_X[0]} y="26" text-anchor="middle" class="cm-group">
+        Fields published
+      </text>
+      <text x={AXIS_LEFT} y="26" class="cm-group">
+        Retained pressure column (hPa)
+      </text>
 
       {capabilityColumns.map(({ lines }, index) =>
         lines.map((line, lineIndex) => (
@@ -120,7 +130,12 @@ const description = rows
       {axisTicks.map((hpa) => (
         <>
           <line x1={px(hpa)} y1="50" x2={px(hpa)} y2="54" class="cm-axis" />
-          <text x={px(hpa)} y="44" class="cm-axis-label" text-anchor={hpa === 500 ? "end" : "middle"}>
+          <text
+            x={px(hpa)}
+            y="44"
+            class="cm-axis-label"
+            text-anchor={hpa === 500 ? "end" : "middle"}
+          >
             {hpa}
           </text>
         </>
@@ -129,25 +144,40 @@ const description = rows
       {rows.map(({ model, top, centerY, alt, levels, omega, gustLabel, flag, meta }) => (
         <g>
           {alt && <rect x="24" y={top} width="960" height={ROW_HEIGHT} class="cm-row-alt" />}
-          <text x="36" y={top + 22} class="cm-name">{model.label}</text>
+          <text x="36" y={top + 22} class="cm-name">
+            {model.label}
+          </text>
           <text x="36" y={top + 39} class="cm-name-sub">
             {meta}
-            {flag && <tspan> · <tspan class="cm-flag">{flag}</tspan></tspan>}
+            {flag && (
+              <tspan>
+                {" · "}
+                <tspan class="cm-flag">{flag}</tspan>
+              </tspan>
+            )}
           </text>
           {capabilityColumns.map(({ key }, columnIndex) =>
             key === "gust" ? (
               gustLabel ? (
-                <text x={COL_X[columnIndex]} y={centerY + 3} class="cm-gust">{gustLabel}</text>
+                <text x={COL_X[columnIndex]} y={centerY + 3} class="cm-gust">
+                  {gustLabel}
+                </text>
               ) : (
-                <text x={COL_X[columnIndex]} y={centerY + 4} class="cm-no">—</text>
+                <text x={COL_X[columnIndex]} y={centerY + 4} class="cm-no">
+                  —
+                </text>
               )
             ) : model.capabilities[key] ? (
               <circle cx={COL_X[columnIndex]} cy={centerY} r="5" class="cm-yes" />
             ) : (
-              <text x={COL_X[columnIndex]} y={centerY + 4} class="cm-no">—</text>
+              <text x={COL_X[columnIndex]} y={centerY + 4} class="cm-no">
+                —
+              </text>
             ),
           )}
-          <text x="706" y={centerY + 3} class="cm-lv-count">{levels.length}</text>
+          <text x="706" y={centerY + 3} class="cm-lv-count">
+            {levels.length}
+          </text>
           <line
             x1={px(levels[0])}
             y1={centerY}
@@ -177,39 +207,122 @@ const description = rows
       ))}
 
       <circle cx="36" cy={legendY - 4} r="5" class="cm-yes" />
-      <text x="48" y={legendY} class="cm-legend">published</text>
-      <text x="130" y={legendY} class="cm-no">—</text>
-      <text x="144" y={legendY} class="cm-legend">not published</text>
+      <text x="48" y={legendY} class="cm-legend">
+        published
+      </text>
+      <text x="130" y={legendY} class="cm-no">
+        —
+      </text>
+      <text x="144" y={legendY} class="cm-legend">
+        not published
+      </text>
       <line x1="248" y1={legendY - 10} x2="248" y2={legendY + 2} class="cm-lv" />
-      <text x="258" y={legendY} class="cm-legend">retained pressure level</text>
+      <text x="258" y={legendY} class="cm-legend">
+        retained pressure level
+      </text>
       <line x1="412" y1={legendY - 12} x2="412" y2={legendY + 4} class="cm-lv-w" />
-      <text x="422" y={legendY} class="cm-legend">level includes vertical velocity (ω)</text>
-      <text x="690" y={legendY} class="cm-legend">gust cells show declared semantics</text>
+      <text x="422" y={legendY} class="cm-legend">
+        level includes vertical velocity (ω)
+      </text>
+      <text x="690" y={legendY} class="cm-legend">
+        gust cells show declared semantics
+      </text>
     </svg>
   </div>
 </Figure>
 
 <style>
   /* meteo-gram-scroll / meteo-gram-scroll--plate carry the scroll-region contract. */
-  svg { display: block; width: 100%; min-width: 880px; height: auto; font-family: var(--mono); }
-  .cm-group { fill: var(--ink-mute); font-family: var(--sans); font-size: 12px; font-weight: 650; }
-  .cm-colhead { fill: var(--ink-soft); font-size: 9.5px; font-weight: 700; letter-spacing: .03em; text-anchor: middle; }
-  .cm-row-alt { fill: var(--meteo-gram-strip-bg); }
-  .cm-row-rule { stroke: var(--rule); stroke-width: .6; opacity: .55; }
-  .cm-name { fill: var(--ink); font-family: var(--display); font-size: 17px; font-weight: 700; }
-  .cm-name-sub { fill: var(--ink-mute); font-size: 10px; }
-  .cm-flag { fill: var(--accent-strong); font-weight: 700; }
-  .cm-yes { fill: var(--ink); }
-  .cm-no { fill: var(--ink-mute); font-size: 12px; text-anchor: middle; opacity: .75; }
-  .cm-gust { fill: var(--ink-soft); font-size: 9.5px; font-weight: 600; text-anchor: middle; }
-  .cm-band-base { stroke: var(--rule); stroke-width: 1; }
-  .cm-lv { stroke: var(--ink-soft); stroke-width: 1.4; }
-  .cm-lv-w { stroke: var(--accent); stroke-width: 2.4; }
-  .cm-lv-count { fill: var(--ink-soft); font-size: 10px; text-anchor: end; }
-  .cm-axis { stroke: var(--rule-strong); stroke-width: 1; }
-  .cm-axis-label { fill: var(--ink-mute); font-size: 9.5px; }
-  .cm-legend { fill: var(--ink-mute); font-size: 10.5px; font-family: var(--sans); }
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 880px;
+    height: auto;
+    font-family: var(--mono);
+  }
+  .cm-group {
+    fill: var(--ink-mute);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .cm-colhead {
+    fill: var(--ink-soft);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-anchor: middle;
+  }
+  .cm-row-alt {
+    fill: var(--meteo-gram-strip-bg);
+  }
+  .cm-row-rule {
+    stroke: var(--rule);
+    stroke-width: 0.6;
+    opacity: 0.55;
+  }
+  .cm-name {
+    fill: var(--ink);
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .cm-name-sub {
+    fill: var(--ink-mute);
+    font-size: 10px;
+  }
+  .cm-flag {
+    fill: var(--accent-strong);
+    font-weight: 700;
+  }
+  .cm-yes {
+    fill: var(--ink);
+  }
+  .cm-no {
+    fill: var(--ink-mute);
+    font-size: 12px;
+    text-anchor: middle;
+    opacity: 0.75;
+  }
+  .cm-gust {
+    fill: var(--ink-soft);
+    font-size: 9.5px;
+    font-weight: 600;
+    text-anchor: middle;
+  }
+  .cm-band-base {
+    stroke: var(--rule);
+    stroke-width: 1;
+  }
+  .cm-lv {
+    stroke: var(--ink-soft);
+    stroke-width: 1.4;
+  }
+  .cm-lv-w {
+    stroke: var(--accent);
+    stroke-width: 2.4;
+  }
+  .cm-lv-count {
+    fill: var(--ink-soft);
+    font-size: 10px;
+    text-anchor: end;
+  }
+  .cm-axis {
+    stroke: var(--rule-strong);
+    stroke-width: 1;
+  }
+  .cm-axis-label {
+    fill: var(--ink-mute);
+    font-size: 9.5px;
+  }
+  .cm-legend {
+    fill: var(--ink-mute);
+    font-size: 10.5px;
+    font-family: var(--sans);
+  }
   @media (max-width: 720px) {
-    .graphic-scroll { margin-inline: -8px; }
+    .graphic-scroll {
+      margin-inline: -8px;
+    }
   }
 </style>

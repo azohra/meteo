@@ -62,11 +62,7 @@ interface Row {
 const modelRows: Row[] = MODELS.map((m) => ({
   label: m.label,
   slug: m.slug,
-  status: m.sunset
-    ? `retires ${m.sunset.date}`
-    : m.experimental
-      ? "experimental feed"
-      : "",
+  status: m.sunset ? `retires ${m.sunset.date}` : m.experimental ? "experimental feed" : "",
   provider: m.provider,
   kind: m.kind,
   grid: grid(m.gridKm),
@@ -103,7 +99,9 @@ const rows: Row[] = [...modelRows, ...smokeRows, ...observationRows];
 ---
 
 <div class="mc-grid">
-  <p class="scroll-hint" id="model-table-scroll-hint">Scroll horizontally to see all columns.</p>
+  <p class="scroll-hint" id="model-table-scroll-hint">
+    Scroll horizontally to see all columns.
+  </p>
   <div
     class="table-scroll"
     role="region"
@@ -127,26 +125,24 @@ const rows: Row[] = [...modelRows, ...smokeRows, ...observationRows];
         </tr>
       </thead>
       <tbody>
-        {
-          rows.map((r) => (
-            <tr>
-              <th scope="row">
-                <span class="mc-name">{r.label}</span>
-                <span class="mc-slug">{r.slug}</span>
-                {r.status && <span class="mc-status">{r.status}</span>}
-              </th>
-              <td>{r.provider}</td>
-              <td>{r.kind}</td>
-              <td class="mc-num">{r.grid}</td>
-              <td class="mc-num">{r.cadence}</td>
-              <td class="mc-num">{r.horizon}</td>
-              <td class="mc-num">{r.availability}</td>
-              <td class="mc-num">{r.cost}</td>
-              <td>{r.transport}</td>
-              <td class="mc-num">{r.verified}</td>
-            </tr>
-          ))
-        }
+        {rows.map((r) => (
+          <tr>
+            <th scope="row">
+              <span class="mc-name">{r.label}</span>
+              <span class="mc-slug">{r.slug}</span>
+              {r.status && <span class="mc-status">{r.status}</span>}
+            </th>
+            <td>{r.provider}</td>
+            <td>{r.kind}</td>
+            <td class="mc-num">{r.grid}</td>
+            <td class="mc-num">{r.cadence}</td>
+            <td class="mc-num">{r.horizon}</td>
+            <td class="mc-num">{r.availability}</td>
+            <td class="mc-num">{r.cost}</td>
+            <td>{r.transport}</td>
+            <td class="mc-num">{r.verified}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   </div>

@@ -9,23 +9,37 @@
       <div class="station-hero-copy">
         <h1 id="station-title">Live wind from launch stations</h1>
         <p class="station-lede">
-          Vendor adapters normalize launch weather stations into one documented JSON
-          contract. Build custom displays on the headless core or mount the pre-built
-          components styled with your own CSS tokens.
+          Vendor adapters normalize launch weather stations into one documented JSON contract. Build
+          custom displays on the headless core or mount the pre-built components styled with your
+          own CSS tokens.
         </p>
         <div class="station-cta-row">
-          <a class="station-cta" href="/docs/station/getting-started/">Get started</a>
-          <a class="station-cta station-cta-quiet" href="https://github.com/azohra/meteo/tree/main/station">View on GitHub</a>
+          <a class="station-cta" href="/docs/station/getting-started/">
+            Get started
+          </a>
+          <a
+            class="station-cta station-cta-quiet"
+            href="https://github.com/azohra/meteo/tree/main/station"
+          >
+            View on GitHub
+          </a>
         </div>
       </div>
       <div class="station-values" role="list">
         <div role="listitem">
           <h2>Any vendor</h2>
-          <p>Every adapter emits the same JSON contract, whether it reads WindNerd anemometer kits, WeatherFlow Tempest, Campbell Scientific dataloggers, Ecowitt, Holfuy, OpenWindMap, METAR, or a loader you write.</p>
+          <p>
+            Every adapter emits the same JSON contract, whether it reads WindNerd anemometer kits,
+            WeatherFlow Tempest, Campbell Scientific dataloggers, Ecowitt, Holfuy, OpenWindMap,
+            METAR, or a loader you write.
+          </p>
         </div>
         <div role="listitem">
           <h2>Headless core</h2>
-          <p>The contract, derivations, chart geometry, and polling stores need no framework. The components are optional.</p>
+          <p>
+            The contract, derivations, chart geometry, and polling stores need no framework. The
+            components are optional.
+          </p>
         </div>
         <div role="listitem">
           <h2>No vendor iframes</h2>
@@ -33,7 +47,10 @@
         </div>
         <div role="listitem">
           <h2>React and custom elements</h2>
-          <p>Use React components or framework-free custom elements; both share the same core and produce identical DOM.</p>
+          <p>
+            Use React components or framework-free custom elements; both share the same core and
+            produce identical DOM.
+          </p>
         </div>
       </div>
       <figure class="station-wire-demo">
@@ -41,7 +58,11 @@
           <div class="station-term-bar">stations[0].reading</div>
           <pre class="station-term-body" id="station-wire-json">loading…</pre>
         </div>
-        <div class="station-wire-connector" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="station-wire-connector" aria-hidden="true">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
         <div class="meteo-root station-wire-instrument">
           <meteo-station-feed id="station-hero-feed" station="launch-ridge">
             <meteo-current-conditions station-id="launch-ridge"></meteo-current-conditions>
@@ -104,7 +125,12 @@
     line-height: 1.6;
     color: var(--ink-soft, var(--ink));
   }
-  .station-cta-row { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 1.5rem; }
+  .station-cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+    margin-top: 1.5rem;
+  }
   .station-cta {
     display: inline-block;
     padding: 0.55rem 1.2rem;
@@ -158,23 +184,44 @@
     color: var(--term-ink);
     overflow-x: auto;
   }
-  .station-term-body :global(.t-key) { color: var(--term-muted); }
-  .station-term-body :global(.t-num) { color: var(--term-number); }
-  .station-term-body :global(.t-str) { color: var(--term-string); }
+  .station-term-body :global(.t-key) {
+    color: var(--term-muted);
+  }
+  .station-term-body :global(.t-num) {
+    color: var(--term-number);
+  }
+  .station-term-body :global(.t-str) {
+    color: var(--term-string);
+  }
   /* Animated dots on the connector: the only ambient motion on the page. */
-  .station-wire-connector { display: grid; gap: 4px; padding: 0.6rem 0; }
+  .station-wire-connector {
+    display: grid;
+    gap: 4px;
+    padding: 0.6rem 0;
+  }
   .station-wire-connector span {
-    width: 4px; height: 4px; border-radius: 999px;
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
     background: var(--accent);
     opacity: 0.65;
     animation: station-wire-flow 1.6s ease-in-out infinite;
   }
-  .station-wire-connector span:nth-child(2) { animation-delay: 0.25s; }
-  .station-wire-connector span:nth-child(3) { animation-delay: 0.5s; }
-  @keyframes station-wire-flow {
-    50% { opacity: 0.2; }
+  .station-wire-connector span:nth-child(2) {
+    animation-delay: 0.25s;
   }
-  .station-wire-instrument { width: 100%; max-width: 22rem; }
+  .station-wire-connector span:nth-child(3) {
+    animation-delay: 0.5s;
+  }
+  @keyframes station-wire-flow {
+    50% {
+      opacity: 0.2;
+    }
+  }
+  .station-wire-instrument {
+    width: 100%;
+    max-width: 22rem;
+  }
   .station-wire-demo .station-caption {
     margin-top: 0.55rem;
     text-align: center;
@@ -189,8 +236,16 @@
     padding-top: 1.6rem;
     border-top: 1px solid var(--rule);
   }
-  .station-values h2 { margin: 0; font-size: 0.98rem; }
-  .station-values p { margin: 0.3rem 0 0; font-size: 0.88rem; line-height: 1.55; color: var(--ink-mute); }
+  .station-values h2 {
+    margin: 0;
+    font-size: 0.98rem;
+  }
+  .station-values p {
+    margin: 0.3rem 0 0;
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: var(--ink-mute);
+  }
 
   .station-docrail {
     display: flex;
@@ -225,9 +280,13 @@
         "values";
       row-gap: 2.25rem;
     }
-    .station-values { margin-top: 0; }
+    .station-values {
+      margin-top: 0;
+    }
   }
   @media (max-width: 520px) {
-    .station-values { grid-template-columns: 1fr; }
+    .station-values {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

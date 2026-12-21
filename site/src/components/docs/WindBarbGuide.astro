@@ -1,27 +1,14 @@
 ---
-import {
-  altitudeForY,
-  windBarbParts,
-  xForHour,
-} from "@azohra/meteo.briefing/meteogram";
+import { altitudeForY, windBarbParts, xForHour } from "@azohra/meteo.briefing/meteogram";
 import Figure from "../figure/Figure.astro";
 import SyntheticMeteogram from "../meteogram/SyntheticMeteogram.astro";
 import MeteogramAnnotations from "../meteogram/MeteogramAnnotations.astro";
-import {
-  onlyOverlays,
-  renderSyntheticMeteogram,
-} from "../../lib/example-meteogram";
+import { onlyOverlays, renderSyntheticMeteogram } from "../../lib/example-meteogram";
 import { scenarioById } from "../../lib/scenarios";
 
 const scenario = scenarioById("shear-through-lift-band");
 const idPrefix = "wind-barb-shear-through-lift-band";
-const overlays = onlyOverlays(
-  "wind",
-  "windShear",
-  "usableLiftTop",
-  "launch",
-  "selectedHour",
-);
+const overlays = onlyOverlays("wind", "windShear", "usableLiftTop", "launch", "selectedHour");
 const { scene } = renderSyntheticMeteogram(
   scenario,
   { overlays, columnWidthPx: 105, plotHeightPx: 430 },
@@ -37,11 +24,9 @@ const selectedColumn = scene.barbs
     roundedSpeedKmh: windBarbParts(barb.speedKmh).roundedSpeedKmh,
   }))
   .sort((left, right) => left.altitudeM - right.altitudeM);
-const sampleIndexes = [...new Set([
-  0,
-  Math.floor((selectedColumn.length - 1) / 2),
-  selectedColumn.length - 1,
-])];
+const sampleIndexes = [
+  ...new Set([0, Math.floor((selectedColumn.length - 1) / 2), selectedColumn.length - 1]),
+];
 const samples = sampleIndexes.map((index) => selectedColumn[index]).filter(Boolean);
 ---
 
@@ -79,7 +64,12 @@ const samples = sampleIndexes.map((index) => selectedColumn[index]).filter(Boole
     <table>
       <caption>Selected hour, sampled from the rendered scene</caption>
       <thead>
-        <tr><th>Altitude</th><th>Wind from</th><th>Speed</th><th>Barb rounds to</th></tr>
+        <tr>
+          <th>Altitude</th>
+          <th>Wind from</th>
+          <th>Speed</th>
+          <th>Barb rounds to</th>
+        </tr>
       </thead>
       <tbody>
         {samples.map((sample) => (

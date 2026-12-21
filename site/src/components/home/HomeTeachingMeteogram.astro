@@ -85,7 +85,14 @@ for (const layer of layers) {
     throw new Error(`convective-cycle must provide the homepage ${layer.overlay} layer`);
   }
 }
-for (const overlay of ["temperature", "cape", "gusts", "pblHeight", "cloudLayers", "surfaceTemperature"] as const) {
+for (const overlay of [
+  "temperature",
+  "cape",
+  "gusts",
+  "pblHeight",
+  "cloudLayers",
+  "surfaceTemperature",
+] as const) {
   if (!availability[overlay]) {
     throw new Error(`convective-cycle must provide the homepage ${overlay} context`);
   }

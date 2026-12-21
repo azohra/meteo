@@ -46,16 +46,20 @@ const svg = renderMeteogramSvg(
   <div class="bf-surfaces-inner section-inner">
     <h2 id="briefing-surfaces-title">Start building</h2>
     <p class="bf-section-lede">
-      Install the package and pass a published forecast URL to generate findings and a
-      Meteogram. This example reads the hosted sample forecast, so it runs as pasted.
+      Install the package and pass a published forecast URL to generate findings and a Meteogram.
+      This example reads the hosted sample forecast, so it runs as pasted.
     </p>
     <pre class="bf-code" tabindex="0"><code>{installCode}</code></pre>
     <pre class="bf-code" tabindex="0"><code>{readCode}</code></pre>
     <p class="bf-surfaces-docs">
-      Each capability is its own subpath ({subpaths.map((name, index) => (
-        <>{index > 0 && ", "}<code>{name}</code></>
-      ))}), and each has its own page in the{" "}
-      <a href="/docs/briefing/">briefing documentation</a>.
+      Each capability is its own subpath (
+      {subpaths.map((name, index) => (
+        <>
+          {index > 0 && ", "}
+          <code>{name}</code>
+        </>
+      ))}
+      ), and each has its own page in the <a href="/docs/briefing/">briefing documentation</a>.
     </p>
   </div>
 </section>

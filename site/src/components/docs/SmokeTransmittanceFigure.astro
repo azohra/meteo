@@ -1,9 +1,6 @@
 ---
 import Figure from "../figure/Figure.astro";
-import {
-  SMOKE_TRANSMITTANCE_K_MIDDAY,
-  smokeTransmittance,
-} from "@azohra/meteo.briefing/derive";
+import { SMOKE_TRANSMITTANCE_K_MIDDAY, smokeTransmittance } from "@azohra/meteo.briefing/derive";
 
 /* Surface irradiance under smoke, computed at build time from the SAME
    constants the package derates with — the curve and the code cannot

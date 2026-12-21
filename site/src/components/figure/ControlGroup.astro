@@ -5,11 +5,7 @@ interface Props {
   showReset?: boolean;
 }
 
-const {
-  label,
-  resetLabel = "Reset",
-  showReset = true,
-} = Astro.props;
+const { label, resetLabel = "Reset", showReset = true } = Astro.props;
 ---
 
 <div class="meteo-gram-control-group" role="group" aria-label={label}>
@@ -29,9 +25,9 @@ const {
     if (!figure) return;
 
     for (const form of figure.querySelectorAll<HTMLFormElement>("form")) form.reset();
-    for (const field of figure.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-      "input, select, textarea",
-    )) {
+    for (const field of figure.querySelectorAll<
+      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    >("input, select, textarea")) {
       if (field.form) continue;
       if (field instanceof HTMLInputElement) {
         if (field.type === "checkbox" || field.type === "radio") {

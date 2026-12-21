@@ -1,8 +1,5 @@
 ---
-import {
-  DEFAULT_OVERLAYS,
-  type OverlayName,
-} from "@azohra/meteo.briefing/meteogram";
+import { DEFAULT_OVERLAYS, type OverlayName } from "@azohra/meteo.briefing/meteogram";
 import ControlGroup from "../figure/ControlGroup.astro";
 
 interface Toggle {
@@ -89,7 +86,8 @@ if (
         <legend>{group.name}</legend>
         {group.toggles.map((toggle) => {
           const available = availability[toggle.overlay];
-          const enabled = available && (overlays[toggle.overlay] ?? DEFAULT_OVERLAYS[toggle.overlay]);
+          const enabled =
+            available && (overlays[toggle.overlay] ?? DEFAULT_OVERLAYS[toggle.overlay]);
           return (
             <label class:list={["meteogram-layer-control", { unavailable: !available }]}>
               <input
@@ -102,9 +100,7 @@ if (
               />
               <span>{toggle.label}</span>
               {!available && <em>not present</em>}
-              {!available && (
-                <span class="meteo-gram-visually-hidden"> in this profile</span>
-              )}
+              {!available && <span class="meteo-gram-visually-hidden"> in this profile</span>}
             </label>
           );
         })}

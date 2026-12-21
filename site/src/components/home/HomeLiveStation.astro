@@ -20,10 +20,7 @@ import "@azohra/meteo.station/styles.css";
 
     <div class="home-station-layout">
       <div class="meteo-root home-station-card" id="home-station-root">
-        <meteo-station-feed
-          id="home-station-feed"
-          thresholds='{"unit":"kmh","values":[12,20,28]}'
-        >
+        <meteo-station-feed id="home-station-feed" thresholds='{"unit":"kmh","values":[12,20,28]}'>
           <meteo-station-card station-id="launch-ridge"></meteo-station-card>
         </meteo-station-feed>
       </div>
@@ -32,15 +29,23 @@ import "@azohra/meteo.station/styles.css";
         <dl class="home-station-facts">
           <div>
             <dt>Mount</dt>
-            <dd>Place <code>&lt;meteo-station-card station-id="launch-ridge"&gt;</code> inside a feed provider.</dd>
+            <dd>
+              Place <code>&lt;meteo-station-card station-id="launch-ridge"&gt;</code> inside a feed
+              provider.
+            </dd>
           </div>
           <div>
             <dt>Bindings</dt>
-            <dd>Framework-free custom elements and React components share the same core and render identical DOM.</dd>
+            <dd>
+              Framework-free custom elements and React components share the same core and render
+              identical DOM.
+            </dd>
           </div>
           <div>
             <dt>Thresholds</dt>
-            <dd>Pass wind bands on the feed with <code>{'{"unit":"kmh","values":[12,20,28]}'}</code>.</dd>
+            <dd>
+              Pass wind bands on the feed with <code>{'{"unit":"kmh","values":[12,20,28]}'}</code>.
+            </dd>
           </div>
         </dl>
         <ExhibitLinks
@@ -129,5 +134,4 @@ import "@azohra/meteo.station/styles.css";
       grid-template-columns: 1fr;
     }
   }
-
 </style>

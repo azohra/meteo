@@ -14,23 +14,33 @@
       <div class="station-specimen-grid">
         <div class="station-specimen">
           <code>&lt;meteo-speed&gt;</code>
-          <div class="station-specimen-value"><meteo-speed></meteo-speed></div>
+          <div class="station-specimen-value">
+            <meteo-speed></meteo-speed>
+          </div>
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-gust&gt;</code>
-          <div class="station-specimen-value"><meteo-gust></meteo-gust></div>
+          <div class="station-specimen-value">
+            <meteo-gust></meteo-gust>
+          </div>
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-lull&gt;</code>
-          <div class="station-specimen-value"><meteo-lull></meteo-lull></div>
+          <div class="station-specimen-value">
+            <meteo-lull></meteo-lull>
+          </div>
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-direction&gt;</code>
-          <div class="station-specimen-value"><meteo-direction></meteo-direction></div>
+          <div class="station-specimen-value">
+            <meteo-direction></meteo-direction>
+          </div>
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-temperature&gt;</code>
-          <div class="station-specimen-value"><meteo-temperature></meteo-temperature></div>
+          <div class="station-specimen-value">
+            <meteo-temperature></meteo-temperature>
+          </div>
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-pressure station-id="valley-tempest"&gt;</code>
@@ -40,7 +50,9 @@
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-updated-at&gt;</code>
-          <div class="station-specimen-value"><meteo-updated-at></meteo-updated-at></div>
+          <div class="station-specimen-value">
+            <meteo-updated-at></meteo-updated-at>
+          </div>
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-band-chip&gt; + labels</code>
@@ -53,16 +65,18 @@
         </div>
         <div class="station-specimen">
           <code>&lt;meteo-sparkline&gt;</code>
-          <div class="station-specimen-value"><meteo-sparkline></meteo-sparkline></div>
+          <div class="station-specimen-value">
+            <meteo-sparkline></meteo-sparkline>
+          </div>
         </div>
       </div>
     </div>
     <div class="station-panel station-primitive-sentence">
       <h3>Inline prose composition</h3>
       <p class="station-sentence">
-        Right now at Launch Ridge it's blowing <meteo-speed></meteo-speed> from
-        the <meteo-direction></meteo-direction>, gusting <meteo-gust></meteo-gust>,
-        updated <meteo-updated-at></meteo-updated-at>.
+        Right now at Launch Ridge it's blowing <meteo-speed></meteo-speed> from the{" "}
+        <meteo-direction></meteo-direction>, gusting <meteo-gust></meteo-gust>, updated{" "}
+        <meteo-updated-at></meteo-updated-at>.
       </p>
       <code class="station-sentence-source">
         Right now at &#123;station.name&#125; it's blowing &lt;meteo-speed&gt; from the
@@ -73,9 +87,8 @@
       <div class="station-panel">
         <h3>Band chips with custom thresholds</h3>
         <p class="station-caption">
-          Each chip defines four custom thresholds (5, 12, 20, and 28 km/h) that override the
-          feed default of 12, 20, and 28 km/h. Thresholds and labels can be set per feed or per
-          element.
+          Each chip defines four custom thresholds (5, 12, 20, and 28 km/h) that override the feed
+          default of 12, 20, and 28 km/h. Thresholds and labels can be set per feed or per element.
         </p>
         <div class="station-chip-list">
           <div class="station-chip-item">
@@ -155,8 +168,8 @@
     <div class="station-panel">
       <h3>Freshness badges</h3>
       <p class="station-caption">
-        Use <code>&lt;meteo-freshness-badge&gt;</code> inside custom rows. Cards and tables
-        compute freshness automatically from the feed timestamps and update between polls.
+        Use <code>&lt;meteo-freshness-badge&gt;</code> inside custom rows. Cards and tables compute
+        freshness automatically from the feed timestamps and update between polls.
       </p>
       <div class="station-badges">
         <meteo-freshness-badge status="live"></meteo-freshness-badge>

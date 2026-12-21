@@ -10,17 +10,19 @@ const { context, showDescriptor = false } = Astro.props;
 ---
 
 <span class="brand-lockup">
-  <span class="brand-lockup__mark" aria-hidden="true"><MeteoMark /></span>
+  <span class="brand-lockup__mark" aria-hidden="true">
+    <MeteoMark />
+  </span>
   <span class="brand-lockup__identity">
     <span class="brand-lockup__name-line">
       <strong class="brand-lockup__name">meteo</strong>
-      <span class="brand-lockup__endorsement">by <b>Azohra</b></span>
+      <span class="brand-lockup__endorsement">
+        by <b>Azohra</b>
+      </span>
     </span>
-    {
-      showDescriptor && (
-        <span class="brand-lockup__descriptor">Open meteorology for free flight</span>
-      )
-    }
+    {showDescriptor && (
+      <span class="brand-lockup__descriptor">Open meteorology for free flight</span>
+    )}
   </span>
   {context && <span class="brand-lockup__context">{context}</span>}
 </span>

@@ -28,16 +28,19 @@ const metres = (m: number) => `${Math.round(m).toLocaleString("en-CA")} m`;
 const num = (v: unknown): number | null => (typeof v === "number" ? v : null);
 
 const stated = hours.flatMap((hour) =>
-  [num(hour.derived.boundaryLayerTopM), num(hour.derived.usableLiftTopM), num(hour.derived.cloudBaseM)].filter(
-    (v): v is number => typeof v === "number",
-  ),
+  [
+    num(hour.derived.boundaryLayerTopM),
+    num(hour.derived.usableLiftTopM),
+    num(hour.derived.cloudBaseM),
+  ].filter((v): v is number => typeof v === "number"),
 );
 const floorM = Math.min(launch.elevationM, ...stated) - 420;
 const ceilingM = Math.max(...stated) + 250;
 
 const peakIndex = hours.reduce(
   (best, hour, i) =>
-    (num(hour.derived.usableLiftTopM) ?? -Infinity) > (num(hours[best].derived.usableLiftTopM) ?? -Infinity)
+    (num(hour.derived.usableLiftTopM) ?? -Infinity) >
+    (num(hours[best].derived.usableLiftTopM) ?? -Infinity)
       ? i
       : best,
   0,
@@ -45,14 +48,17 @@ const peakIndex = hours.reduce(
 const peakM = num(hours[peakIndex].derived.usableLiftTopM);
 const boundaryPeakIndex = hours.reduce(
   (best, hour, i) =>
-    (num(hour.derived.boundaryLayerTopM) ?? -Infinity) > (num(hours[best].derived.boundaryLayerTopM) ?? -Infinity)
+    (num(hour.derived.boundaryLayerTopM) ?? -Infinity) >
+    (num(hours[best].derived.boundaryLayerTopM) ?? -Infinity)
       ? i
       : best,
   0,
 );
 const cloudPeakIndex = hours.reduce(
   (best, hour, i) =>
-    (num(hour.derived.cloudBaseM) ?? -Infinity) > (num(hours[best].derived.cloudBaseM) ?? -Infinity) ? i : best,
+    (num(hour.derived.cloudBaseM) ?? -Infinity) > (num(hours[best].derived.cloudBaseM) ?? -Infinity)
+      ? i
+      : best,
   0,
 );
 
@@ -97,12 +103,7 @@ function monotonePath(points: Point[]): string {
   return d;
 }
 
-function drawing(
-  width: number,
-  height: number,
-  hourStep: number,
-  variant: "wide" | "narrow",
-) {
+function drawing(width: number, height: number, hourStep: number, variant: "wide" | "narrow") {
   const pad = { top: variant === "narrow" ? 44 : 28, right: 20, bottom: 34, left: 20 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
@@ -172,10 +173,7 @@ function drawing(
   };
 }
 
-const drawings = [
-  drawing(1120, 300, 1, "wide"),
-  drawing(380, 336, 3, "narrow"),
-];
+const drawings = [drawing(1120, 300, 1, "wide"), drawing(380, 336, 3, "narrow")];
 
 const description =
   `A sample convective forecast, ${hourLabel(0)} to ${hourLabel(hours.length - 1)}. ` +
@@ -187,8 +185,7 @@ const description =
 
 <figure class="day-arc">
   <div role="img" aria-label={description}>
-  {
-    drawings.map((d) => (
+    {drawings.map((d) => (
       <svg
         class={`day-arc__svg day-arc__svg--${d.variant}`}
         viewBox={`0 0 ${d.width} ${d.height}`}
@@ -222,10 +219,20 @@ const description =
         {d.lift.map((path) => (
           <path class="day-arc__lift" d={path} />
         ))}
-        <text class="day-arc__label" x={d.cloudLabel.x} y={d.cloudLabel.y} text-anchor={d.cloudLabel.anchor}>
+        <text
+          class="day-arc__label"
+          x={d.cloudLabel.x}
+          y={d.cloudLabel.y}
+          text-anchor={d.cloudLabel.anchor}
+        >
           Cloud base
         </text>
-        <text class="day-arc__label day-arc__label--inside" x={d.boundaryLabel.x} y={d.boundaryLabel.y} text-anchor="middle">
+        <text
+          class="day-arc__label day-arc__label--inside"
+          x={d.boundaryLabel.x}
+          y={d.boundaryLabel.y}
+          text-anchor="middle"
+        >
           Boundary layer
         </text>
         {d.peak && d.peakLabel && typeof peakM === "number" && (
@@ -251,8 +258,7 @@ const description =
           </>
         )}
       </svg>
-    ))
-  }
+    ))}
   </div>
   <figcaption>
     Boundary-layer top, usable-lift top, and cloud base across a sample convective forecast.

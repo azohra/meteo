@@ -84,10 +84,12 @@ if (!Number.isFinite(keyWidth)) throw new Error(`Unable to read the ${keyIdPrefi
 
     // The chart also publishes its current scene after it attaches. This
     // request makes synchronization independent of component script order.
-    key.dispatchEvent(new CustomEvent("meteogram:keyrequest", {
-      bubbles: true,
-      detail: { idPrefix: chartIdPrefix },
-    }));
+    key.dispatchEvent(
+      new CustomEvent("meteogram:keyrequest", {
+        bubbles: true,
+        detail: { idPrefix: chartIdPrefix },
+      }),
+    );
   }
 </script>
 

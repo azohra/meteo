@@ -10,7 +10,11 @@ const persistent = scenarioById("persistent-inversion");
 const initialKey = "eroding";
 const sources: Record<"eroding" | "persistent", LabScenarioSource> = {
   eroding: { profile: eroding.profile, timeZone: eroding.timeZone, launch: eroding.launch },
-  persistent: { profile: persistent.profile, timeZone: persistent.timeZone, launch: persistent.launch },
+  persistent: {
+    profile: persistent.profile,
+    timeZone: persistent.timeZone,
+    launch: persistent.launch,
+  },
 };
 
 const { scene: initialScene, svg: initialSvg } = renderParcelChart(
@@ -33,7 +37,9 @@ const { scene: initialScene, svg: initialSvg } = renderParcelChart(
     <label for="parcel-lab-scenario">
       Temperature column
       <select id="parcel-lab-scenario" data-parcel-scenario>
-        <option value="eroding" selected>{eroding.label}</option>
+        <option value="eroding" selected>
+          {eroding.label}
+        </option>
         <option value="persistent">{persistent.label}</option>
       </select>
     </label>
@@ -57,7 +63,12 @@ const { scene: initialScene, svg: initialSvg } = renderParcelChart(
   </ControlGroup>
 
   <div class="meteo-gram-lab" data-parcel-lab>
-    <script is:inline type="application/json" data-parcel-source set:html={JSON.stringify(sources)} />
+    <script
+      is:inline
+      type="application/json"
+      data-parcel-source
+      set:html={JSON.stringify(sources)}
+    />
     <div
       class="meteo-gram-lab__chart-scroll"
       tabindex="0"
@@ -79,7 +90,11 @@ const { scene: initialScene, svg: initialSvg } = renderParcelChart(
     items={[
       { label: "Parcel boundary-layer top", color: "var(--chart-lift)", mark: "line" },
       { label: "Launch altitude", color: "var(--ink)", mark: "line" },
-      { label: "Stability field", description: "warmer and cooler classes come from the package scene", mark: "area" },
+      {
+        label: "Stability field",
+        description: "warmer and cooler classes come from the package scene",
+        mark: "area",
+      },
     ]}
   />
 </Figure>
@@ -99,9 +114,9 @@ const { scene: initialScene, svg: initialSvg } = renderParcelChart(
     const mount = figure.querySelector<HTMLElement>("[data-parcel-mount]");
     if (!source?.textContent || !select || !hours || !output || !mount) continue;
 
-    const scenarios = Object.freeze(
-      JSON.parse(source.textContent),
-    ) as Readonly<Record<ParcelKey, LabScenarioSource>>;
+    const scenarios = Object.freeze(JSON.parse(source.textContent)) as Readonly<
+      Record<ParcelKey, LabScenarioSource>
+    >;
 
     const render = () => {
       const key = select.value as ParcelKey;

@@ -47,38 +47,39 @@ const DOC_LINKS = [
       <div class="bf-hero-copy">
         <h1 id="briefing-title">Turn published forecasts into briefings</h1>
         <p class="bf-lede">
-          <code>@azohra/meteo.briefing</code> reads published forecast JSON and computes
-          typed findings for thermal windows, lift ceilings, launch alignment, and your own
-          wind limits. It also provides multi-model comparisons, run history, SVG
-          Meteograms, vertical soundings, polar hodographs, and interactive React and
-          custom-element views.
+          <code>@azohra/meteo.briefing</code> reads published forecast JSON and computes typed
+          findings for thermal windows, lift ceilings, launch alignment, and your own wind limits.
+          It also provides multi-model comparisons, run history, SVG Meteograms, vertical soundings,
+          polar hodographs, and interactive React and custom-element views.
         </p>
         <div class="bf-cta-row">
-          <a class="bf-cta" href="/playground/">Try the playground</a>
-          <a class="bf-cta bf-cta--quiet" href="/docs/club-starter/">Club starter</a>
+          <a class="bf-cta" href="/playground/">
+            Try the playground
+          </a>
+          <a class="bf-cta bf-cta--quiet" href="/docs/club-starter/">
+            Club starter
+          </a>
         </div>
       </div>
       <figure class="bf-hero-panel" id="briefing-finding">
         <div class="bf-brief-card">
-          <p class="bf-brief-card__title">
-            Sample briefing for a {launchM} m launch
-          </p>
+          <p class="bf-brief-card__title">Sample briefing for a {launchM} m launch</p>
           <dl class="bf-brief-card__lines">
-            {
-              briefingLines.map((line) => (
-                <div>
-                  <dt>{line.term}</dt>
-                  <dd>{line.statement}</dd>
-                </div>
-              ))
-            }
+            {briefingLines.map((line) => (
+              <div>
+                <dt>{line.term}</dt>
+                <dd>{line.statement}</dd>
+              </div>
+            ))}
           </dl>
         </div>
       </figure>
     </div>
     <nav class="bf-docrail" aria-label="Briefing documentation">
       <span class="bf-docrail-label">Documentation</span>
-      {DOC_LINKS.map(({ label, href }) => <a href={href}>{label}</a>)}
+      {DOC_LINKS.map(({ label, href }) => (
+        <a href={href}>{label}</a>
+      ))}
     </nav>
   </div>
 </header>

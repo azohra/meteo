@@ -38,10 +38,7 @@ import RosesSection from "../components/station/sections/RosesSection.astro";
     />
 
     <div class="meteo-root station-gallery" id="station-exhibits">
-      <meteo-station-feed
-        id="station-feed"
-        thresholds='{"unit":"kmh","values":[12,20,28]}'
-      >
+      <meteo-station-feed id="station-feed" thresholds='{"unit":"kmh","values":[12,20,28]}'>
         <div class="station-gallery-inner section-inner">
           <CardsSection />
           <ChartsSection />
@@ -54,11 +51,11 @@ import RosesSection from "../components/station/sections/RosesSection.astro";
       <div class="section-inner">
         <h2 id="station-catalogue-title">Full component gallery</h2>
         <p>
-          The <a href="/docs/station/component-gallery/">component gallery</a> renders every
-          element in the custom-elements binding against the same simulated feed, including
-          standalone instruments, seasonal filters, climatology roses, trend charts, the air
-          matrix, the fleet table, compact strips, atoms, and an instrument wired with explicit
-          properties instead of a feed provider.
+          The <a href="/docs/station/component-gallery/">component gallery</a> renders every element
+          in the custom-elements binding against the same simulated feed, including standalone
+          instruments, seasonal filters, climatology roses, trend charts, the air matrix, the fleet
+          table, compact strips, atoms, and an instrument wired with explicit properties instead of
+          a feed provider.
         </p>
       </div>
     </section>
@@ -67,8 +64,8 @@ import RosesSection from "../components/station/sections/RosesSection.astro";
       <div class="section-inner">
         <h2 id="station-boundary-title">Pairing with forecasts</h2>
         <p>
-          <code>@azohra/meteo.station</code> handles live station observations independently of
-          the forecast and Meteogram packages; model forecasts come from
+          <code>@azohra/meteo.station</code> handles live station observations independently of the
+          forecast and Meteogram packages; model forecasts come from
           <a href="/forecast/">@azohra/meteo.forecast</a>. To wire your own stations, start with
           <a href="/docs/station/">the station documentation</a> for the wire contract, vendor
           adapters, feed handler, and both component bindings.

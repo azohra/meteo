@@ -15,7 +15,9 @@ const horizonHours = modelBySlug("hrdps-continental")?.horizonHours ?? 48;
   <div class="section-inner">
     <h2 id="cli-title">The CLI</h2>
     <p class="fc-section-lede">
-      Installing the package puts the <code>meteo</code> binary on your path, and <code>meteo forecast build</code> is the command that produces a dataset. The <a href="/docs/forecast/">forecast documentation</a> covers the rest of the CLI.
+      Installing the package puts the <code>meteo</code> binary on your path, and{" "}
+      <code>meteo forecast build</code> is the command that produces a dataset. The{" "}
+      <a href="/docs/forecast/">forecast documentation</a> covers the rest of the CLI.
     </p>
 
     <div class="fc-cli-grid">
@@ -38,9 +40,9 @@ const horizonHours = modelBySlug("hrdps-continental")?.horizonHours ?? 48;
     </div>
 
     <p class="fc-cli-note">
-      Omit <code>--dry-run</code> to fetch the newest complete run and write the
-      dataset. <code>--max-steps 8</code> caps the sample dataset at eight of
-      the model's {horizonHours} hourly steps.
+      Omit <code>--dry-run</code> to fetch the newest complete run and write the dataset.{" "}
+      <code>--max-steps 8</code> caps the sample dataset at eight of the model's {horizonHours}{" "}
+      hourly steps.
     </p>
   </div>
 </section>
@@ -97,8 +99,13 @@ const horizonHours = modelBySlug("hrdps-continental")?.horizonHours ?? 48;
     overflow-x: auto;
   }
 
-  .fc-term-body .t-prompt { color: var(--term-string); }
-  .fc-term-body .t-comment { color: var(--term-muted); font-style: italic; }
+  .fc-term-body .t-prompt {
+    color: var(--term-string);
+  }
+  .fc-term-body .t-comment {
+    color: var(--term-muted);
+    font-style: italic;
+  }
 
   .fc-cli-note {
     max-width: 46rem;

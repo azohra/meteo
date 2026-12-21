@@ -43,7 +43,9 @@ const statements: StatementRow[] = [
     term: "Height spread",
     statement:
       `${heights.spreadM} m separates the two peak lift tops: ` +
-      peaks.map((peak) => `${peak.model} reaches ${peak.aboveLaunchM} m above launch at ${peak.at}`).join("; ") +
+      peaks
+        .map((peak) => `${peak.model} reaches ${peak.aboveLaunchM} m above launch at ${peak.at}`)
+        .join("; ") +
       `. Both peaks and their spread are reported directly without computing a model mean.`,
   },
   {
@@ -87,7 +89,8 @@ const statements: StatementRow[] = [
             <header class="bf-compare-panel__head">
               <strong>{scenario.label}</strong>
               <span>
-                Window {vote.window}{vote.clipped ? " (already open at first hour)" : ""}, peak {vote.peakMps} m/s
+                Window {vote.window}
+                {vote.clipped ? " (already open at first hour)" : ""}, peak {vote.peakMps} m/s
               </span>
             </header>
             <SyntheticMeteogram
@@ -106,7 +109,9 @@ const statements: StatementRow[] = [
     <dl class="bf-compare-statements">
       {statements.map((row) => (
         <div>
-          <dt>{row.term} <code>{row.kind}</code></dt>
+          <dt>
+            {row.term} <code>{row.kind}</code>
+          </dt>
           <dd>{row.statement}</dd>
         </div>
       ))}

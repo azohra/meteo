@@ -61,7 +61,9 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
           </button>
         </div>
 
-        <a class="pg-hero-cta" href="/docs/club-starter/">Club starter</a>
+        <a class="pg-hero-cta" href="/docs/club-starter/">
+          Club starter
+        </a>
       </div>
     </header>
 
@@ -78,39 +80,53 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
             <span class="pg-sr-only">Dataset or scenario</span>
             <select id="pg-scenario" class="pg-select" aria-label="Dataset or scenario">
               <optgroup label="Teaching scenarios">
-                {
-                  scenarioDatasets.map((item) => (
-                    <option value={item.id}>{item.label}</option>
-                  ))
-                }
+                {scenarioDatasets.map((item) => (
+                  <option value={item.id}>{item.label}</option>
+                ))}
               </optgroup>
               <optgroup label="Bundled HRDPS sample (3 BC sites)">
-                {
-                  sampleDatasets.map((item) => (
-                    <option value={item.id}>{item.label}</option>
-                  ))
-                }
+                {sampleDatasets.map((item) => (
+                  <option value={item.id}>{item.label}</option>
+                ))}
               </optgroup>
             </select>
           </label>
 
           <div class="pg-toolbar-units">
             <div class="pg-segmented" role="group" aria-label="Wind speed unit">
-              <button type="button" data-pg-speed="kmh" aria-pressed="true">km/h</button>
-              <button type="button" data-pg-speed="kt" aria-pressed="false">kt</button>
-              <button type="button" data-pg-speed="mph" aria-pressed="false">mph</button>
+              <button type="button" data-pg-speed="kmh" aria-pressed="true">
+                km/h
+              </button>
+              <button type="button" data-pg-speed="kt" aria-pressed="false">
+                kt
+              </button>
+              <button type="button" data-pg-speed="mph" aria-pressed="false">
+                mph
+              </button>
             </div>
             <div class="pg-segmented" role="group" aria-label="Altitude unit">
-              <button type="button" data-pg-altitude="m" aria-pressed="true">m</button>
-              <button type="button" data-pg-altitude="ft" aria-pressed="false">ft</button>
+              <button type="button" data-pg-altitude="m" aria-pressed="true">
+                m
+              </button>
+              <button type="button" data-pg-altitude="ft" aria-pressed="false">
+                ft
+              </button>
             </div>
             <div class="pg-segmented" role="group" aria-label="Temperature unit">
-              <button type="button" data-pg-temp="C" aria-pressed="true">°C</button>
-              <button type="button" data-pg-temp="F" aria-pressed="false">°F</button>
+              <button type="button" data-pg-temp="C" aria-pressed="true">
+                °C
+              </button>
+              <button type="button" data-pg-temp="F" aria-pressed="false">
+                °F
+              </button>
             </div>
             <div class="pg-segmented" role="group" aria-label="Pressure unit">
-              <button type="button" data-pg-pressure="hPa" aria-pressed="true">hPa</button>
-              <button type="button" data-pg-pressure="kPa" aria-pressed="false">kPa</button>
+              <button type="button" data-pg-pressure="hPa" aria-pressed="true">
+                hPa
+              </button>
+              <button type="button" data-pg-pressure="kPa" aria-pressed="false">
+                kPa
+              </button>
             </div>
           </div>
 
@@ -166,7 +182,9 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
               </label>
             </div>
             <div class="pg-btn-row">
-              <button type="submit" class="pg-btn">Validate and load</button>
+              <button type="submit" class="pg-btn">
+                Validate and load
+              </button>
               <button type="button" id="pg-custom-reset" class="pg-btn pg-btn--quiet">
                 Reset to scenario
               </button>
@@ -190,7 +208,9 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
           >
             <div class="pg-rail-head">
               <h2 id="pg-launch-heading">Try your launch</h2>
-              <span class="pg-rail-sub">Live <code>analyzeForecast</code></span>
+              <span class="pg-rail-sub">
+                Live <code>analyzeForecast</code>
+              </span>
             </div>
 
             <div class="pg-launch-controls">
@@ -249,10 +269,18 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
                 <line x1="16" y1="60" x2="104" y2="60" class="pg-compass-axis"></line>
                 <path id="pg-compass-lee" class="pg-compass-lee" d=""></path>
                 <path id="pg-compass-arc" class="pg-compass-arc" d=""></path>
-                <text x="60" y="11" text-anchor="middle" class="pg-compass-label">N</text>
-                <text x="112" y="63" text-anchor="middle" class="pg-compass-label">E</text>
-                <text x="60" y="116" text-anchor="middle" class="pg-compass-label">S</text>
-                <text x="8" y="63" text-anchor="middle" class="pg-compass-label">W</text>
+                <text x="60" y="11" text-anchor="middle" class="pg-compass-label">
+                  N
+                </text>
+                <text x="112" y="63" text-anchor="middle" class="pg-compass-label">
+                  E
+                </text>
+                <text x="60" y="116" text-anchor="middle" class="pg-compass-label">
+                  S
+                </text>
+                <text x="8" y="63" text-anchor="middle" class="pg-compass-label">
+                  W
+                </text>
               </svg>
             </div>
 
@@ -310,7 +338,9 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
           <div class="pg-band-head">
             <div>
               <h2>Multi-site overview</h2>
-              <p id="pg-overview-note" class="pg-band-lede">{payload.siteOverview.note}</p>
+              <p id="pg-overview-note" class="pg-band-lede">
+                {payload.siteOverview.note}
+              </p>
             </div>
           </div>
 
@@ -400,12 +430,16 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
             <h2>Live station display</h2>
             <p class="pg-band-lede">
               Inspect <code>&lt;meteo-station-card&gt;</code>,{" "}
-              <code>&lt;meteo-wind-sample-strip&gt;</code>, and{" "}
-              <code>&lt;meteo-wind-rose&gt;</code> against deterministic simulated launch stations,
-              or test a public OpenWindMap / Pioupiou station ID on demand.
+              <code>&lt;meteo-wind-sample-strip&gt;</code>, and <code>&lt;meteo-wind-rose&gt;</code>{" "}
+              against deterministic simulated launch stations, or test a public OpenWindMap /
+              Pioupiou station ID on demand.
             </p>
           </div>
-          <div class="pg-preset-row pg-preset-row--flush" role="group" aria-label="Simulated station preset">
+          <div
+            class="pg-preset-row pg-preset-row--flush"
+            role="group"
+            aria-label="Simulated station preset"
+          >
             <button
               type="button"
               class="pg-chip"
@@ -441,7 +475,9 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
           >
             <div class="pg-station-grid">
               <div class="pg-station-primary">
-                <meteo-station-card id="pg-station-card" station-id="launch-ridge"
+                <meteo-station-card
+                  id="pg-station-card"
+                  station-id="launch-ridge"
                 ></meteo-station-card>
               </div>
 
@@ -470,15 +506,13 @@ const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
                     submit. If offline or CORS-blocked, the simulated station stays active.
                   </p>
                   <form id="pg-owm-form" class="pg-owm-form">
-                    <label class="pg-sr-only" for="pg-owm-id">OpenWindMap station ID</label>
-                    <input
-                      id="pg-owm-id"
-                      type="number"
-                      min="1"
-                      step="1"
-                      placeholder="e.g. 521"
-                    />
-                    <button type="submit" class="pg-btn">Load station</button>
+                    <label class="pg-sr-only" for="pg-owm-id">
+                      OpenWindMap station ID
+                    </label>
+                    <input id="pg-owm-id" type="number" min="1" step="1" placeholder="e.g. 521" />
+                    <button type="submit" class="pg-btn">
+                      Load station
+                    </button>
                   </form>
                   <p
                     id="pg-owm-status"

@@ -13,24 +13,20 @@ const next = index >= 0 && index < entries.length - 1 ? entries[index + 1] : nul
 ---
 
 <nav class="article-nav" aria-label="Logbook entry navigation">
-  {
-    previous ? (
-      <a href={previous.url} class="article-nav-link previous">
-        <span class="article-nav-direction">← Previous</span>
-        <span class="article-nav-title">{previous.title}</span>
-      </a>
-    ) : (
-      <span />
-    )
-  }
-  {
-    next && (
-      <a href={next.url} class="article-nav-link next">
-        <span class="article-nav-direction">Next →</span>
-        <span class="article-nav-title">{next.title}</span>
-      </a>
-    )
-  }
+  {previous ? (
+    <a href={previous.url} class="article-nav-link previous">
+      <span class="article-nav-direction">← Previous</span>
+      <span class="article-nav-title">{previous.title}</span>
+    </a>
+  ) : (
+    <span />
+  )}
+  {next && (
+    <a href={next.url} class="article-nav-link next">
+      <span class="article-nav-direction">Next →</span>
+      <span class="article-nav-title">{next.title}</span>
+    </a>
+  )}
 </nav>
 
 <style>

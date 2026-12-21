@@ -74,18 +74,38 @@ const laterInitial = timingHourValues(later.profile, initialHourIndex);
       data-timing-source
       set:html={JSON.stringify({ earlier: earlier.profile, later: later.profile })}
     />
-    <div class="meteo-gram-lab__readout meteo-gram-lab__readout--pair" aria-live="polite" aria-atomic="true">
+    <div
+      class="meteo-gram-lab__readout meteo-gram-lab__readout--pair"
+      aria-live="polite"
+      aria-atomic="true"
+    >
       <section aria-label="Earlier development values">
         <strong>{earlier.label}</strong>
-        <span>w* <b data-timing-earlier-thermal>{formatThermalMps(earlierInitial.thermalVelocityMps)}</b></span>
-        <span>Parcel top <b data-timing-earlier-boundary>{formatHeightM(earlierInitial.boundaryLayerTopM)}</b></span>
-        <span>Usable top <b data-timing-earlier-usable>{formatHeightM(earlierInitial.usableLiftTopM)}</b></span>
+        <span>
+          w*{" "}
+          <b data-timing-earlier-thermal>{formatThermalMps(earlierInitial.thermalVelocityMps)}</b>
+        </span>
+        <span>
+          Parcel top{" "}
+          <b data-timing-earlier-boundary>{formatHeightM(earlierInitial.boundaryLayerTopM)}</b>
+        </span>
+        <span>
+          Usable top{" "}
+          <b data-timing-earlier-usable>{formatHeightM(earlierInitial.usableLiftTopM)}</b>
+        </span>
       </section>
       <section aria-label="Later development values">
         <strong>{later.label}</strong>
-        <span>w* <b data-timing-later-thermal>{formatThermalMps(laterInitial.thermalVelocityMps)}</b></span>
-        <span>Parcel top <b data-timing-later-boundary>{formatHeightM(laterInitial.boundaryLayerTopM)}</b></span>
-        <span>Usable top <b data-timing-later-usable>{formatHeightM(laterInitial.usableLiftTopM)}</b></span>
+        <span>
+          w* <b data-timing-later-thermal>{formatThermalMps(laterInitial.thermalVelocityMps)}</b>
+        </span>
+        <span>
+          Parcel top{" "}
+          <b data-timing-later-boundary>{formatHeightM(laterInitial.boundaryLayerTopM)}</b>
+        </span>
+        <span>
+          Usable top <b data-timing-later-usable>{formatHeightM(laterInitial.usableLiftTopM)}</b>
+        </span>
       </section>
     </div>
     <div
@@ -97,11 +117,19 @@ const laterInitial = timingHourValues(later.profile, initialHourIndex);
       <div class="meteo-gram-lab__comparison">
         <section class="meteo-gram-lab__panel" aria-labelledby="model-disagreement-earlier-label">
           <h4 id="model-disagreement-earlier-label">{earlier.label}</h4>
-          <div class="meteo-gram-lab__mount" style="--meteo-gram-lab-scene-width: 100%" set:html={earlierSvg} />
+          <div
+            class="meteo-gram-lab__mount"
+            style="--meteo-gram-lab-scene-width: 100%"
+            set:html={earlierSvg}
+          />
         </section>
         <section class="meteo-gram-lab__panel" aria-labelledby="model-disagreement-later-label">
           <h4 id="model-disagreement-later-label">{later.label}</h4>
-          <div class="meteo-gram-lab__mount" style="--meteo-gram-lab-scene-width: 100%" set:html={laterSvg} />
+          <div
+            class="meteo-gram-lab__mount"
+            style="--meteo-gram-lab-scene-width: 100%"
+            set:html={laterSvg}
+          />
         </section>
       </div>
     </div>
@@ -120,12 +148,7 @@ const laterInitial = timingHourValues(later.profile, initialHourIndex);
 
 <script>
   import type { SiteForecast } from "@azohra/meteo.briefing/contract";
-  import {
-    formatHeightM,
-    formatThermalMps,
-    timingHourValues,
-    utcHourLabel,
-  } from "../../lib/labs";
+  import { formatHeightM, formatThermalMps, timingHourValues, utcHourLabel } from "../../lib/labs";
 
   type TimingKey = "earlier" | "later";
   type TimingValues = {
@@ -134,7 +157,9 @@ const laterInitial = timingHourValues(later.profile, initialHourIndex);
     usable: HTMLElement;
   };
 
-  for (const figure of document.querySelectorAll<HTMLElement>("#model-disagreement-lab[data-figure]")) {
+  for (const figure of document.querySelectorAll<HTMLElement>(
+    "#model-disagreement-lab[data-figure]",
+  )) {
     if (figure.dataset.timingReady === "true") continue;
     figure.dataset.timingReady = "true";
     const source = figure.querySelector<HTMLScriptElement>("[data-timing-source]");
@@ -142,16 +167,21 @@ const laterInitial = timingHourValues(later.profile, initialHourIndex);
     const hourOutput = figure.querySelector<HTMLOutputElement>("[data-timing-hour-output]");
     if (!source?.textContent || !hourControl || !hourOutput) continue;
 
-    const profiles = Object.freeze(JSON.parse(source.textContent)) as Readonly<Record<TimingKey, SiteForecast>>;
-    const values = Object.fromEntries((["earlier", "later"] as TimingKey[]).map((key) => [
-      key,
-      {
-        thermal: figure.querySelector<HTMLElement>(`[data-timing-${key}-thermal]`),
-        boundary: figure.querySelector<HTMLElement>(`[data-timing-${key}-boundary]`),
-        usable: figure.querySelector<HTMLElement>(`[data-timing-${key}-usable]`),
-      },
-    ])) as Record<TimingKey, Record<keyof TimingValues, HTMLElement | null>>;
-    if (Object.values(values).some((group) => Object.values(group).some((item) => item === null))) continue;
+    const profiles = Object.freeze(JSON.parse(source.textContent)) as Readonly<
+      Record<TimingKey, SiteForecast>
+    >;
+    const values = Object.fromEntries(
+      (["earlier", "later"] as TimingKey[]).map((key) => [
+        key,
+        {
+          thermal: figure.querySelector<HTMLElement>(`[data-timing-${key}-thermal]`),
+          boundary: figure.querySelector<HTMLElement>(`[data-timing-${key}-boundary]`),
+          usable: figure.querySelector<HTMLElement>(`[data-timing-${key}-usable]`),
+        },
+      ]),
+    ) as Record<TimingKey, Record<keyof TimingValues, HTMLElement | null>>;
+    if (Object.values(values).some((group) => Object.values(group).some((item) => item === null)))
+      continue;
 
     const render = () => {
       const index = Number(hourControl.value);

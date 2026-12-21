@@ -62,16 +62,20 @@ const description = ramps
   caption="The shipped stability ramp compared with the canadarasp palette it adapts. Neither greyscale row is strictly monotonic in lightness, so hue, the key, and readouts establish class order."
   units="sRGB colours and luminance-matched greyscale"
 >
-
-  <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable comparison of the two stability palettes with greyscale rows">
+  <div
+    class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll"
+    role="region"
+    tabindex="0"
+    aria-label="Scrollable comparison of the two stability palettes with greyscale rows"
+  >
     <svg
       viewBox={`0 0 1040 ${svgHeight}`}
       role="img"
       aria-labelledby="ramp-strips-svg-title ramp-strips-svg-desc"
     >
       <title id="ramp-strips-svg-title">
-        The default stability ramp and the historical canadarasp palette as swatch strips, each above its
-        luminance-matched greyscale row
+        The default stability ramp and the historical canadarasp palette as swatch strips, each
+        above its luminance-matched greyscale row
       </title>
       <desc id="ramp-strips-svg-desc">
         Eight stability classes from very unstable to strong inversion, left to right. {description}
@@ -97,7 +101,9 @@ const description = ramps
         const grayTop = swatchTop + SWATCH_H + PAD + 3 + PAD;
         return (
           <g>
-            <text x="0" y={top + 14} class="rs-name">{ramp.name}</text>
+            <text x="0" y={top + 14} class="rs-name">
+              {ramp.name}
+            </text>
             <rect
               x={LEFT - 14}
               y={top + 24}
@@ -114,8 +120,12 @@ const description = ramps
               fill={ramp.surfaceGrey}
               class="rs-backing"
             />
-            <text x={LEFT - 22} y={swatchTop + SWATCH_H / 2 + 4} class="rs-rowlabel">colour</text>
-            <text x={LEFT - 22} y={grayTop + GRAY_H / 2 + 4} class="rs-rowlabel">greyscale</text>
+            <text x={LEFT - 22} y={swatchTop + SWATCH_H / 2 + 4} class="rs-rowlabel">
+              colour
+            </text>
+            <text x={LEFT - 22} y={grayTop + GRAY_H / 2 + 4} class="rs-rowlabel">
+              greyscale
+            </text>
             {ramp.hexes.map((hex, column) => (
               <rect x={LEFT + column * COL} y={swatchTop} width={COL} height={SWATCH_H} fill={hex}>
                 <title>{`${CLASS_LABELS[CLASS_NAMES[column]]}: ${hex} on ${ramp.surface}`}</title>
@@ -127,7 +137,11 @@ const description = ramps
               </rect>
             ))}
             {ramp.hexes.map((hex, column) => (
-              <text x={LEFT + column * COL + COL / 2} y={grayTop + GRAY_H + PAD + 16} class="rs-hex">
+              <text
+                x={LEFT + column * COL + COL / 2}
+                y={grayTop + GRAY_H + PAD + 16}
+                class="rs-hex"
+              >
                 {hex}
               </text>
             ))}
@@ -136,7 +150,6 @@ const description = ramps
       })}
     </svg>
   </div>
-
 </Figure>
 
 <style>
@@ -144,13 +157,43 @@ const description = ramps
   .graphic-scroll {
     padding: 14px 10px;
   }
-  svg { display: block; width: 100%; min-width: 880px; height: auto; font-family: var(--mono); }
-  .rs-colhead { fill: var(--ink-soft); font-size: 10px; font-weight: 700; letter-spacing: .02em; text-anchor: middle; }
-  .rs-name { fill: var(--ink); font-family: var(--display); font-size: 17px; font-weight: 700; }
-  .rs-backing { stroke: var(--rule); stroke-width: 1; }
-  .rs-rowlabel { fill: var(--ink-mute); font-size: 10.5px; text-anchor: end; }
-  .rs-hex { fill: var(--ink-mute); font-size: 10px; text-anchor: middle; }
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 880px;
+    height: auto;
+    font-family: var(--mono);
+  }
+  .rs-colhead {
+    fill: var(--ink-soft);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-anchor: middle;
+  }
+  .rs-name {
+    fill: var(--ink);
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .rs-backing {
+    stroke: var(--rule);
+    stroke-width: 1;
+  }
+  .rs-rowlabel {
+    fill: var(--ink-mute);
+    font-size: 10.5px;
+    text-anchor: end;
+  }
+  .rs-hex {
+    fill: var(--ink-mute);
+    font-size: 10px;
+    text-anchor: middle;
+  }
   @media (max-width: 720px) {
-    .graphic-scroll { margin-inline: -8px; }
+    .graphic-scroll {
+      margin-inline: -8px;
+    }
   }
 </style>

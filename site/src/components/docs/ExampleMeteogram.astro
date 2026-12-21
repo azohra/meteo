@@ -5,10 +5,7 @@ import SyntheticMeteogram from "../meteogram/SyntheticMeteogram.astro";
 import MeteogramAnnotations from "../meteogram/MeteogramAnnotations.astro";
 import MeteogramKey from "../meteogram/MeteogramKey.astro";
 import MeteogramLayerControls from "../meteogram/MeteogramLayerControls.astro";
-import {
-  overlayAvailability,
-  renderSyntheticMeteogram,
-} from "../../lib/example-meteogram";
+import { overlayAvailability, renderSyntheticMeteogram } from "../../lib/example-meteogram";
 import { scenarioById } from "../../lib/scenarios";
 
 const scenario = scenarioById("convective-cycle");
@@ -27,11 +24,7 @@ const { scene } = renderSyntheticMeteogram(scenario, { overlays: {} }, idPrefix)
   {scenario}
   headingLevel="h2"
 >
-  <MeteogramLayerControls
-    slot="controls"
-    {availability}
-    overlays={DEFAULT_OVERLAYS}
-  />
+  <MeteogramLayerControls slot="controls" {availability} overlays={DEFAULT_OVERLAYS} />
 
   <MeteogramAnnotations {scenario} {scene} mode="summary" />
   <SyntheticMeteogram

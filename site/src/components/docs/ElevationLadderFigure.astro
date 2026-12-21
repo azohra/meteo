@@ -17,8 +17,7 @@ const X1 = 960;
 const BLOCK_H = 106;
 const LANE_DY = [40, 62];
 
-const format = (value: number) =>
-  value.toLocaleString("en-CA", { maximumFractionDigits: 1 });
+const format = (value: number) => value.toLocaleString("en-CA", { maximumFractionDigits: 1 });
 const delta = (value: number, reference: number) => {
   const difference = value - reference;
   return `${difference >= 0 ? "+" : "−"}${format(Math.abs(difference))} m`;
@@ -94,7 +93,12 @@ const attributions = ["glo30", "lidarbc", "mrdem30"].map((id) => {
   caption="The catalogue pick selects the highest-priority bare-earth DEM (lidarbc, then mrdem30, then glo30) as the launch altitude. Weather-model terrain (site.modelElevationM) varies by model and is published live in each forecast profile."
   units="elevation m MSL · deltas vs the catalogue pick"
 >
-  <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable per-site elevation ladder">
+  <div
+    class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll"
+    role="region"
+    tabindex="0"
+    aria-label="Scrollable per-site elevation ladder"
+  >
     <svg
       viewBox={`0 0 1000 ${svgHeight}`}
       role="img"
@@ -107,15 +111,21 @@ const attributions = ["glo30", "lidarbc", "mrdem30"].map((id) => {
 
       {blocks.map(({ site, top, axisY, pickX, laneTop, ticks, lanes }) => (
         <g>
-          <text x="20" y={top + 24} class="el-name">{site.name}</text>
-          <text x="20" y={top + 40} class="el-name-sub">{site.slug}</text>
+          <text x="20" y={top + 24} class="el-name">
+            {site.name}
+          </text>
+          <text x="20" y={top + 40} class="el-name-sub">
+            {site.slug}
+          </text>
 
           <line x1={X0} y1={axisY} x2={X1} y2={axisY} class="el-axis" />
           {ticks.map((tick) => (
             <>
               <line x1={tick.x} y1={axisY} x2={tick.x} y2={axisY + 4} class="el-axis" />
               {tick.value % 10 === 0 && (
-                <text x={tick.x} y={axisY + 16} class="el-axis-label">{tick.value}</text>
+                <text x={tick.x} y={axisY + 16} class="el-axis-label">
+                  {tick.value}
+                </text>
               )}
             </>
           ))}
@@ -124,8 +134,12 @@ const attributions = ["glo30", "lidarbc", "mrdem30"].map((id) => {
 
           {lanes.map((lane) => (
             <g>
-              <text x="140" y={lane.y + 4} class="el-lane-label">{lane.label}</text>
-              <text x="140" y={lane.y + 15} class="el-lane-sub">{lane.sub}</text>
+              <text x="140" y={lane.y + 4} class="el-lane-label">
+                {lane.label}
+              </text>
+              <text x="140" y={lane.y + 15} class="el-lane-sub">
+                {lane.sub}
+              </text>
               <line x1={X0} y1={lane.y} x2={X1} y2={lane.y} class="el-lane" />
               {lane.kind === "pick" ? (
                 <path
@@ -151,42 +165,127 @@ const attributions = ["glo30", "lidarbc", "mrdem30"].map((id) => {
   </div>
 
   <div slot="legend" class="el-legend">
-    <span><i class="el-key el-key--pick" aria-hidden="true"></i> catalogue elevation pick</span>
-    <span><i class="el-key el-key--surface" aria-hidden="true"></i> GLO-30 surface (DSM)</span>
+    <span>
+      <i class="el-key el-key--pick" aria-hidden="true"></i> catalogue elevation pick
+    </span>
+    <span>
+      <i class="el-key el-key--surface" aria-hidden="true"></i> GLO-30 surface (DSM)
+    </span>
     <span class="el-legend-note">
       model terrain (<code>site.modelElevationM</code>): live per profile, off these scales
     </span>
   </div>
 
   <p class="catalogue-source">
-    Sources:{attributions.map((attribution, index) => (
-      <span>{index > 0 ? ";" : ""} {attribution}</span>
-    ))}.
+    Sources:
+    {attributions.map((attribution, index) => (
+      <span>
+        {index > 0 ? ";" : ""} {attribution}
+      </span>
+    ))}
+    .
   </p>
 </Figure>
 
 <style>
-  svg { display: block; width: 100%; min-width: 860px; height: auto; font-family: var(--mono); }
-  .el-name { fill: var(--ink); font-family: var(--display); font-size: 17px; font-weight: 700; }
-  .el-name-sub { fill: var(--ink-mute); font-size: 10px; }
-  .el-lane-label { fill: var(--ink-soft); font-size: 10.5px; font-weight: 600; }
-  .el-lane-sub { fill: var(--ink-mute); font-size: 9px; }
-  .el-lane { stroke: var(--rule); stroke-width: .6; opacity: .55; }
-  .el-ref { stroke: var(--ink-mute); stroke-width: 1; stroke-dasharray: 2 3; }
-  .el-axis { stroke: var(--rule-strong); stroke-width: 1; }
-  .el-axis-label { fill: var(--ink-mute); font-size: 9.5px; text-anchor: middle; }
-  .el-pick { fill: var(--ink); }
-  .el-surface { fill: var(--accent); }
-  .el-value { fill: var(--ink); font-size: 10.5px; font-weight: 600; }
-  .el-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font: 13px/1.4 var(--sans); color: var(--ink-mute); }
-  .el-legend code { font-family: var(--mono); }
-  .el-key { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
-  .el-key--pick { background: var(--ink); transform: rotate(45deg); border-radius: 1px; }
-  .el-key--surface { background: var(--accent); }
-  .el-legend-note { color: var(--ink-soft); }
-  .catalogue-source { margin: 0; padding: 9px 14px; color: var(--ink-mute); font: 13px/1.5 var(--sans); border-top: 1px solid var(--rule); }
-  .catalogue-source code { font-family: var(--mono); }
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 860px;
+    height: auto;
+    font-family: var(--mono);
+  }
+  .el-name {
+    fill: var(--ink);
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .el-name-sub {
+    fill: var(--ink-mute);
+    font-size: 10px;
+  }
+  .el-lane-label {
+    fill: var(--ink-soft);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .el-lane-sub {
+    fill: var(--ink-mute);
+    font-size: 9px;
+  }
+  .el-lane {
+    stroke: var(--rule);
+    stroke-width: 0.6;
+    opacity: 0.55;
+  }
+  .el-ref {
+    stroke: var(--ink-mute);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+  .el-axis {
+    stroke: var(--rule-strong);
+    stroke-width: 1;
+  }
+  .el-axis-label {
+    fill: var(--ink-mute);
+    font-size: 9.5px;
+    text-anchor: middle;
+  }
+  .el-pick {
+    fill: var(--ink);
+  }
+  .el-surface {
+    fill: var(--accent);
+  }
+  .el-value {
+    fill: var(--ink);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .el-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    align-items: center;
+    font: 13px/1.4 var(--sans);
+    color: var(--ink-mute);
+  }
+  .el-legend code {
+    font-family: var(--mono);
+  }
+  .el-key {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 5px;
+    vertical-align: -1px;
+  }
+  .el-key--pick {
+    background: var(--ink);
+    transform: rotate(45deg);
+    border-radius: 1px;
+  }
+  .el-key--surface {
+    background: var(--accent);
+  }
+  .el-legend-note {
+    color: var(--ink-soft);
+  }
+  .catalogue-source {
+    margin: 0;
+    padding: 9px 14px;
+    color: var(--ink-mute);
+    font: 13px/1.5 var(--sans);
+    border-top: 1px solid var(--rule);
+  }
+  .catalogue-source code {
+    font-family: var(--mono);
+  }
   @media (max-width: 720px) {
-    .graphic-scroll { margin-inline: -8px; }
+    .graphic-scroll {
+      margin-inline: -8px;
+    }
   }
 </style>

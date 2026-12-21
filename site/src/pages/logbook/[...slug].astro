@@ -3,11 +3,7 @@ import { render } from "astro:content";
 import ArticleMeta from "../../components/logbook/ArticleMeta.astro";
 import ArticleNav from "../../components/logbook/ArticleNav.astro";
 import Base from "../../layouts/Base.astro";
-import {
-  relatedLogbookEntries,
-  logbookEntries,
-  type LogbookEntry,
-} from "../../lib/logbook";
+import { relatedLogbookEntries, logbookEntries, type LogbookEntry } from "../../lib/logbook";
 
 export function getStaticPaths() {
   return logbookEntries().map((doc) => ({ params: { slug: doc.slug }, props: { doc } }));
@@ -26,25 +22,27 @@ const related = relatedLogbookEntries(doc, entries);
 
 <Base title={`${doc.title} — meteo by Azohra`} description={doc.summary} activeNav="logbook">
   <main class="shell prose">
-    <p class="back-link"><a href="/logbook/">&larr; Logbook</a></p>
+    <p class="back-link">
+      <a href="/logbook/">&larr; Logbook</a>
+    </p>
     <ArticleMeta doc={doc} />
     <Content />
 
-    {
-      related.length > 0 && (
-        <aside class="related-entries" aria-labelledby="related-entries-title">
-          <p class="related-label" id="related-entries-title">Related entries</p>
-          <ul>
-            {related.map((entry) => (
-              <li>
-                <a href={entry.url}>{entry.title}</a>
-                <span>{entry.summary}</span>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )
-    }
+    {related.length > 0 && (
+      <aside class="related-entries" aria-labelledby="related-entries-title">
+        <p class="related-label" id="related-entries-title">
+          Related entries
+        </p>
+        <ul>
+          {related.map((entry) => (
+            <li>
+              <a href={entry.url}>{entry.title}</a>
+              <span>{entry.summary}</span>
+            </li>
+          ))}
+        </ul>
+      </aside>
+    )}
 
     <ArticleNav current={doc} entries={entries} />
   </main>

@@ -9,21 +9,27 @@
     <code>&lt;meteo-compass-fan&gt;</code> plots every sample in the rolling window as a faded
     direction vector, with opacity stepping down by age and the newest reading drawn as a solid
     needle — a narrow cluster indicates steady wind direction.
-    <code>&lt;meteo-recent-summaries&gt;</code> displays the station's 1-minute and 5-minute
-    rolling averages. Both highlight readings inside the launch direction window.
+    <code>&lt;meteo-recent-summaries&gt;</code> displays the station's 1-minute and 5-minute rolling
+    averages. Both highlight readings inside the launch direction window.
   </p>
   <div class="station-grid station-grid-roses">
     <div class="station-panel">
-      <h3><code>&lt;meteo-compass-fan&gt;</code></h3>
+      <h3>
+        <code>&lt;meteo-compass-fan&gt;</code>
+      </h3>
       <meteo-compass-fan
         favorable-directions='[{"fromDeg":260,"toDeg":340}]'
-        id="live-fan"></meteo-compass-fan>
+        id="live-fan"
+      ></meteo-compass-fan>
     </div>
     <div class="station-panel">
-      <h3><code>&lt;meteo-recent-summaries&gt;</code></h3>
+      <h3>
+        <code>&lt;meteo-recent-summaries&gt;</code>
+      </h3>
       <meteo-recent-summaries
         favorable-directions='[{"fromDeg":260,"toDeg":340}]'
-        id="live-summaries"></meteo-recent-summaries>
+        id="live-summaries"
+      ></meteo-recent-summaries>
     </div>
   </div>
 </section>

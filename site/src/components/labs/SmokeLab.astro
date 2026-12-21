@@ -2,11 +2,7 @@
 import ControlGroup from "../figure/ControlGroup.astro";
 import Figure from "../figure/Figure.astro";
 import Legend from "../figure/Legend.astro";
-import {
-  renderSmokeLabChart,
-  smokeLabSummary,
-  type LabScenarioSource,
-} from "../../lib/labs";
+import { renderSmokeLabChart, smokeLabSummary, type LabScenarioSource } from "../../lib/labs";
 import { scenarioById } from "../../lib/scenarios";
 
 const scenario = scenarioById("smoke-over-thermals");
@@ -50,16 +46,20 @@ const { scene: initialScene, svg: initialSvg } = renderSmokeLabChart(source, ini
   </ControlGroup>
 
   <div class="meteo-gram-lab" data-smoke-lab>
-    <script
-      is:inline
-      type="application/json"
-      data-smoke-source
-      set:html={JSON.stringify(source)}
-    />
+    <script is:inline type="application/json" data-smoke-source set:html={JSON.stringify(source)} />
     <div class="meteo-gram-lab__readout" aria-live="polite" aria-atomic="true">
-      <span>Sunlight reaching the ground <strong data-smoke-transmittance>{initialSummary.transmittancePercent.toFixed(0)} %</strong></span>
-      <span>Thermal strength kept <strong data-smoke-kept>{initialSummary.wStarKeptPercent.toFixed(0)} %</strong></span>
-      <span>Peak adjusted w* <strong data-smoke-peak>{initialSummary.peakAdjustedMps.toFixed(1)} m/s</strong></span>
+      <span>
+        Sunlight reaching the ground{" "}
+        <strong data-smoke-transmittance>{initialSummary.transmittancePercent.toFixed(0)} %</strong>
+      </span>
+      <span>
+        Thermal strength kept{" "}
+        <strong data-smoke-kept>{initialSummary.wStarKeptPercent.toFixed(0)} %</strong>
+      </span>
+      <span>
+        Peak adjusted w*{" "}
+        <strong data-smoke-peak>{initialSummary.peakAdjustedMps.toFixed(1)} m/s</strong>
+      </span>
     </div>
     <div
       class="meteo-gram-lab__chart-scroll"
@@ -103,9 +103,7 @@ const { scene: initialScene, svg: initialSvg } = renderSmokeLabChart(source, ini
     if (!source?.textContent || !slider || !output || !transmittance || !kept || !peak || !mount)
       continue;
 
-    const scenario = Object.freeze(
-      JSON.parse(source.textContent),
-    ) as Readonly<LabScenarioSource>;
+    const scenario = Object.freeze(JSON.parse(source.textContent)) as Readonly<LabScenarioSource>;
 
     const render = () => {
       const aot = Number(slider.value);

@@ -71,12 +71,20 @@ const description = series
   caption="The shipped default separates the conditional-purple boundary under deuteranopia while keeping all eight fills pale. Bars show normal-vision ΔE; dots show simulated deuteranopia."
   units="OKLab ΔE ×100"
 >
-
-  <div class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll" role="region" tabindex="0" aria-label="Scrollable chart of adjacent-pair colour difference for both palettes">
-    <svg viewBox="0 0 1040 452" role="img" aria-labelledby="ramp-delta-e-svg-title ramp-delta-e-svg-desc">
+  <div
+    class="meteo-gram-scroll meteo-gram-scroll--plate graphic-scroll"
+    role="region"
+    tabindex="0"
+    aria-label="Scrollable chart of adjacent-pair colour difference for both palettes"
+  >
+    <svg
+      viewBox="0 0 1040 452"
+      role="img"
+      aria-labelledby="ramp-delta-e-svg-title ramp-delta-e-svg-desc"
+    >
       <title id="ramp-delta-e-svg-title">
-        Adjacent-pair colour difference of the default stability ramp and the historical canadarasp palette,
-        under normal vision and simulated deuteranopia
+        Adjacent-pair colour difference of the default stability ramp and the historical canadarasp
+        palette, under normal vision and simulated deuteranopia
       </title>
       <desc id="ramp-delta-e-svg-desc">
         Seven adjacent class pairs, from very unstable through strong inversion, left to right.
@@ -88,19 +96,29 @@ const description = series
         {ticks.map((tick) => (
           <>
             <line x1={LEFT - 8} y1={y(tick)} x2={RIGHT} y2={y(tick)} />
-            <text x={LEFT - 16} y={y(tick) + 4}>{tick}</text>
+            <text x={LEFT - 16} y={y(tick) + 4}>
+              {tick}
+            </text>
           </>
         ))}
       </g>
-      <text x="24" y={TOP - 30} class="de-axis-name">adjacent ΔE</text>
+      <text x="24" y={TOP - 30} class="de-axis-name">
+        adjacent ΔE
+      </text>
 
       <g class="de-legend">
         <rect x="560" y={TOP - 40} width="14" height="14" class="de-bar de-default" />
-        <text x="582" y={TOP - 29}>{series[0].name}</text>
+        <text x="582" y={TOP - 29}>
+          {series[0].name}
+        </text>
         <rect x="726" y={TOP - 40} width="14" height="14" class="de-bar de-canadarasp" />
-        <text x="748" y={TOP - 29}>{series[1].name}</text>
+        <text x="748" y={TOP - 29}>
+          {series[1].name}
+        </text>
         <circle cx="905" cy={TOP - 33} r="4.5" class="de-dot" />
-        <text x="916" y={TOP - 29}>deuteranopia</text>
+        <text x="916" y={TOP - 29}>
+          deuteranopia
+        </text>
       </g>
 
       <line x1={LEFT - 8} y1={y(8)} x2={RIGHT} y2={y(8)} class="de-target" />
@@ -109,23 +127,39 @@ const description = series
         <g>
           {ramp.pairs.map((pair, pairIndex) => (
             <g>
-              <path d={barPath(barX(pairIndex, seriesIndex), y(pair.normal))} class={`de-bar ${ramp.css}`}>
+              <path
+                d={barPath(barX(pairIndex, seriesIndex), y(pair.normal))}
+                class={`de-bar ${ramp.css}`}
+              >
                 <title>
                   {`${ramp.name} · ${pairName(pair)}: ΔE ${pair.normal.toFixed(1)} normal, ${pair.deutan.toFixed(1)} deuteranopia, ${pair.protan.toFixed(1)} protanopia`}
                 </title>
               </path>
-              <circle cx={barX(pairIndex, seriesIndex) + BAR / 2} cy={y(pair.deutan)} r="4.5" class="de-dot">
+              <circle
+                cx={barX(pairIndex, seriesIndex) + BAR / 2}
+                cy={y(pair.deutan)}
+                r="4.5"
+                class="de-dot"
+              >
                 <title>
                   {`${ramp.name} · ${pairName(pair)} under deuteranopia: ΔE ${pair.deutan.toFixed(1)}`}
                 </title>
               </circle>
               {pair.normal === ramp.minNormal && (
-                <text x={barX(pairIndex, seriesIndex) + BAR / 2} y={y(pair.normal) - 8} class="de-value">
+                <text
+                  x={barX(pairIndex, seriesIndex) + BAR / 2}
+                  y={y(pair.normal) - 8}
+                  class="de-value"
+                >
                   {pair.normal.toFixed(1)}
                 </text>
               )}
               {pair.deutan === ramp.minDeutan && ramp.minDeutan < 6 && (
-                <text x={barX(pairIndex, seriesIndex) + BAR / 2 + 12} y={y(pair.deutan) + 4} class="de-value de-value-left">
+                <text
+                  x={barX(pairIndex, seriesIndex) + BAR / 2 + 12}
+                  y={y(pair.deutan) + 4}
+                  class="de-value de-value-left"
+                >
                   {pair.deutan.toFixed(1)}
                 </text>
               )}
@@ -134,7 +168,9 @@ const description = series
         </g>
       ))}
 
-      <text x={RIGHT} y={y(8) - 8} class="de-target-label">ΔE 8 · adjacent-pair target (normal vision; CVD floor 6)</text>
+      <text x={RIGHT} y={y(8) - 8} class="de-target-label">
+        ΔE 8 · adjacent-pair target (normal vision; CVD floor 6)
+      </text>
 
       {labelLines.map((lines, column) =>
         lines.map((line, lineIndex) => (
@@ -145,7 +181,6 @@ const description = series
       )}
     </svg>
   </div>
-
 </Figure>
 
 <style>
@@ -153,20 +188,76 @@ const description = series
   .graphic-scroll {
     padding: 10px 10px 4px;
   }
-  svg { display: block; width: 100%; min-width: 880px; height: auto; font-family: var(--mono); }
-  .de-grid line { stroke: var(--rule); stroke-width: 1; opacity: .45; }
-  .de-grid text { fill: var(--ink-mute); font-size: 11px; text-anchor: end; }
-  .de-axis-name { fill: var(--ink-mute); font-size: 10.5px; font-weight: 700; }
-  .de-legend text { fill: var(--ink-soft); font-size: 11.5px; }
-  .de-bar.de-default { fill: var(--model-1); }
-  .de-bar.de-canadarasp { fill: var(--model-2); }
-  .de-dot { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
-  .de-target { stroke: var(--accent); stroke-width: 1; }
-  .de-target-label { fill: var(--accent-strong); font-size: 10.5px; text-anchor: end; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
-  .de-value { fill: var(--ink); font-size: 11px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 2.4px; }
-  .de-value-left { text-anchor: start; }
-  .de-colhead { fill: var(--ink-soft); font-size: 10px; font-weight: 700; text-anchor: middle; }
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 880px;
+    height: auto;
+    font-family: var(--mono);
+  }
+  .de-grid line {
+    stroke: var(--rule);
+    stroke-width: 1;
+    opacity: 0.45;
+  }
+  .de-grid text {
+    fill: var(--ink-mute);
+    font-size: 11px;
+    text-anchor: end;
+  }
+  .de-axis-name {
+    fill: var(--ink-mute);
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .de-legend text {
+    fill: var(--ink-soft);
+    font-size: 11.5px;
+  }
+  .de-bar.de-default {
+    fill: var(--model-1);
+  }
+  .de-bar.de-canadarasp {
+    fill: var(--model-2);
+  }
+  .de-dot {
+    fill: var(--ink);
+    stroke: var(--surface);
+    stroke-width: 2;
+  }
+  .de-target {
+    stroke: var(--accent);
+    stroke-width: 1;
+  }
+  .de-target-label {
+    fill: var(--accent-strong);
+    font-size: 10.5px;
+    text-anchor: end;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 3px;
+  }
+  .de-value {
+    fill: var(--ink);
+    font-size: 11px;
+    font-weight: 700;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 2.4px;
+  }
+  .de-value-left {
+    text-anchor: start;
+  }
+  .de-colhead {
+    fill: var(--ink-soft);
+    font-size: 10px;
+    font-weight: 700;
+    text-anchor: middle;
+  }
   @media (max-width: 720px) {
-    .graphic-scroll { margin-inline: -8px; }
+    .graphic-scroll {
+      margin-inline: -8px;
+    }
   }
 </style>

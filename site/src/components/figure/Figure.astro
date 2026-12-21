@@ -47,7 +47,9 @@ const describedBy = hasCaption ? `${descriptionId} ${captionId}` : descriptionId
 >
   <FigureHeader {titleId} {title} {lesson} {headingLevel} />
 
-  <p id={descriptionId} class="meteo-gram-visually-hidden">{description}</p>
+  <p id={descriptionId} class="meteo-gram-visually-hidden">
+    {description}
+  </p>
 
   {Astro.slots.has("controls") && (
     <div class="meteo-gram-figure__controls">
