@@ -74,6 +74,10 @@
   dir: forecast
   intents:
     - forecast-bump-h5wasm
+"@azohra/meteo.forecast@0.8.0":
+  dir: forecast
+  intents:
+    - domain-filter-merged-sites
 "@azohra/meteo.grib@0.1.5":
   dir: grib
   intents:
