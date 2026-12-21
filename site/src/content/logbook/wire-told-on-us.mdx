@@ -40,7 +40,7 @@ On the same runner class and connection gate the same afternoon, `hpfx` delivere
 
 Moving the ensemble to the mirror lane and balancing lanes by measured transfer time instead of byte count took a fifteen-line diff.
 
-*Source: per-build summaries measured on the runners of [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts) over two days of scheduled ticks.*
+*Source: per-build summaries measured on the runners of [`azohra/forecasts`](https://github.com/azohra/forecasts) over two days of scheduled ticks.*
 
 ## Ideas the measurements ruled out
 
@@ -50,4 +50,4 @@ Moving the ensemble to the mirror lane and balancing lanes by measured transfer 
 
 ## What changed
 
-GOES granules now use the same per-bucket gate as the other NOAA builders, the ensemble fetches from `hpfx`, and the NAM builder (before its October 2026 retirement) ran with a gate sized to its round-trip latency. I kept the instrumentation in the engine: every build prints a `[wire]` report beside its summary (busy time vs wall time, concurrency vs gate, latency percentiles, CPU split, and one row per host). [Tune the wire](/docs/forecast/tune-the-wire/) documents the output, and [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts) logs it on every tick.
+GOES granules now use the same per-bucket gate as the other NOAA builders, the ensemble fetches from `hpfx`, and the NAM builder (before its October 2026 retirement) ran with a gate sized to its round-trip latency. I kept the instrumentation in the engine: every build prints a `[wire]` report beside its summary (busy time vs wall time, concurrency vs gate, latency percentiles, CPU split, and one row per host). [Tune the wire](/docs/forecast/tune-the-wire/) documents the output, and [`azohra/forecasts`](https://github.com/azohra/forecasts) logs it on every tick.

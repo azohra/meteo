@@ -44,7 +44,7 @@ This package is the engine; the project does not operate a public production
 instance. Each [operator](/docs/glossary/#operator) runs an instance from
 their own repository containing their schedule, `sites.json`, and storage
 credentials. The reference operator pipeline is
-[`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts).
+[`azohra/forecasts`](https://github.com/azohra/forecasts).
 
 Every instance writes identical document shapes at identical paths, so any
 tool built on `@azohra/meteo.briefing` works against any deployment.

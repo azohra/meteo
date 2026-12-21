@@ -22,7 +22,7 @@ The code predates this monorepo. Forecast tooling began in the archived [`azohra
 
 Putting the two repositories together exposed how much code they shared: units, wind-vector math, transport failures, schema tooling, and presentation rules. I then rewrote the forecast pipeline from Python to TypeScript and checked real provider fixtures and side-by-side builds for parity before retiring the Python version. The [GRIB correctness record](/docs/grib/correctness/) and [JPEG 2000 correctness record](/docs/j2k/correctness/) document how the byte decoders are verified against independent implementations.
 
-The repository separates the reusable engine from any live deployment. Operators choose their own sites, schedules, storage, credentials, and public pages in their own repositories. [`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts) is the public reference instance, and the [compatibility guide](/docs/compatibility/) documents versioning and migration rules.
+The repository separates the reusable engine from any live deployment. Operators choose their own sites, schedules, storage, credentials, and public pages in their own repositories. [`azohra/forecasts`](https://github.com/azohra/forecasts) is the public reference instance, and the [compatibility guide](/docs/compatibility/) documents versioning and migration rules.
 
 ## Learning in public
 

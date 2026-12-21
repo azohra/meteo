@@ -187,7 +187,7 @@ The project ships the engine, and each
 repository of their own
 ([engine and instance](https://meteo.azohra.com/docs/forecast/#engine-not-instance)).
 The reference operator's pipeline is public at
-[`azohra/acrophobia-forecasts`](https://github.com/azohra/acrophobia-forecasts).
+[`azohra/forecasts`](https://github.com/azohra/forecasts).
 To set up a club forecast and live station page end to end, follow the
 [Club starter](https://meteo.azohra.com/docs/club-starter/), or start at
 [Configure launches](https://meteo.azohra.com/docs/forecast/configure-launches/)
