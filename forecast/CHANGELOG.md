@@ -1,5 +1,11 @@
 # @azohra/meteo.forecast
 
+## 0.8.0
+
+### Minor Changes
+
+- Skip out-of-domain sites per model instead of failing multi-region builds, and accept repeatable `--sites` catalogues on `meteo forecast build` and `meteo forecast terrain` (including `--check` and `--sync`).
+
 ## 0.7.5
 
 ### Patch Changes
