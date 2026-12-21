@@ -196,20 +196,28 @@ export async function sampleDatamartField(
     }
     gridPointsCache.set(key, points);
   }
+  const inDomain: DatamartSite[] = [];
+  let firstOutside: { site: DatamartSite; distanceKm: number } | null = null;
   for (const site of sites) {
     const point = points.get(site.slug)!;
     if (maxDistanceKm !== undefined && point.distanceKm > maxDistanceKm) {
-      throw new Error(
-        `(${site.latitude}, ${site.longitude}) is outside the model grid ` +
-          `(nearest gridpoint ${point.distanceKm.toFixed(0)} km away)`,
-      );
+      firstOutside ??= { site, distanceKm: point.distanceKm };
+      continue;
     }
+    inDomain.push(site);
   }
+  if (inDomain.length === 0 && firstOutside !== null) {
+    throw new Error(
+      `(${firstOutside.site.latitude}, ${firstOutside.site.longitude}) is outside the model grid ` +
+        `(nearest gridpoint ${firstOutside.distanceKm.toFixed(0)} km away)`,
+    );
+  }
+  const sampleKey = `${key}|max=${maxDistanceKm ?? "none"}`;
   let cached = sampledByMessage.get(message);
-  if (cached === undefined || cached.key !== key) {
-    const indices = Uint32Array.from(sites, (site) => points.get(site.slug)!.index);
+  if (cached === undefined || cached.key !== sampleKey) {
+    const indices = Uint32Array.from(inDomain, (site) => points.get(site.slug)!.index);
     const entry = {
-      key,
+      key: sampleKey,
       pending: sampleFieldValuesAsync(field, indices, {
         ...(decodeJ2k !== undefined ? { decodeJ2k } : {}),
         ...(decodeJ2kSampled !== undefined ? { decodeJ2kSampled } : {}),
@@ -226,9 +234,9 @@ export async function sampleDatamartField(
   }
   const sampled = await cached.pending;
   const samples: Record<string, number | null> = {};
-  for (let i = 0; i < sites.length; i++) {
+  for (let i = 0; i < inDomain.length; i++) {
     const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
-    samples[sites[i]!.slug] = masked ? null : sampled.values[i]!;
+    samples[inDomain[i]!.slug] = masked ? null : sampled.values[i]!;
   }
   return samples;
 }

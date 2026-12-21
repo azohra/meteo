@@ -134,15 +134,20 @@ function gridPoints(
   }
   const grid = parseGrid(field.section3);
   const points = new Map<string, NearestGridpoint>();
+  let firstOutside: { site: SampleSite; distanceKm: number } | null = null;
   for (const site of sites) {
     const point = nearest(grid, site.latitude, site.longitude);
     if (point.distanceKm > maxDistanceKm) {
-      throw new Error(
-        `${site.name} is outside the model grid ` +
-          `(nearest gridpoint ${point.distanceKm.toFixed(0)} km away)`,
-      );
+      firstOutside ??= { site, distanceKm: point.distanceKm };
+      continue;
     }
     points.set(site.slug, point);
+  }
+  if (points.size === 0 && firstOutside !== null) {
+    throw new Error(
+      `${firstOutside.site.name} is outside the model grid ` +
+        `(nearest gridpoint ${firstOutside.distanceKm.toFixed(0)} km away)`,
+    );
   }
   gridPointsCache.set(key, points);
   return points;
@@ -168,11 +173,12 @@ function sampleField(
   nearest: NearestLookup,
 ): Record<string, GridPointValue> {
   const points = gridPoints(field, sites, maxDistanceKm, nearest);
-  const indices = Uint32Array.from(sites, (site) => points.get(site.slug)!.index);
+  const inDomain = sites.filter((site) => points.has(site.slug));
+  const indices = Uint32Array.from(inDomain, (site) => points.get(site.slug)!.index);
   const sampled = sampleFieldValues(field, indices, { missingValue: ECCODES_MISSING_VALUE });
   const samples: Record<string, GridPointValue> = {};
-  for (let i = 0; i < sites.length; i += 1) {
-    const site = sites[i]!;
+  for (let i = 0; i < inDomain.length; i += 1) {
+    const site = inDomain[i]!;
     const point = points.get(site.slug)!;
     const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
     samples[site.slug] = {

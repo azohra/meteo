@@ -796,9 +796,8 @@ describe("the dataset as the site catalogue's home", () => {
     process.env["METEO_R2_BUCKET"] = "meteo-data";
     const noSuchKey = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code></Error>';
     const wire = stubFetch([
-      { status: 200, body: catalogueBody }, // freshness: the catalogue
+      { status: 200, body: catalogueBody }, // resolved sites catalogue (once)
       { status: 404, body: noSuchKey }, // freshness: no context yet — stale
-      { status: 200, body: catalogueBody }, // the sites terrain measures
       { status: 200 }, // the context PUT
     ]);
     const generated: string[] = [];
@@ -818,9 +817,146 @@ describe("the dataset as the site catalogue's home", () => {
     expect(generated).toHaveLength(1);
     expect(existsSync(dirname(scratchOutput))).toBe(false);
     expect(io.out).toEqual(["regenerated site-context for 1 site(s) and published it"]);
+    expect(wire.requests).toHaveLength(3);
     const last = wire.requests[wire.requests.length - 1];
     expect(last.init?.method).toBe("PUT");
     expect(last.url).toContain("/site-context.json");
+  });
+
+  it("build merges repeated --sites sources including dataset and cleans up the scratch file", async () => {
+    const tmp = scratch();
+    const extraPath = join(tmp, "extra-sites.json");
+    const extraSite = {
+      slug: "alberta-rosalind",
+      name: "Rosalind",
+      latitude: 52.79,
+      longitude: -112.46,
+      timeZone: "America/Edmonton",
+    };
+    writeFileSync(extraPath, JSON.stringify({ schemaVersion: 2, sites: [extraSite] }));
+    const wire = stubFetch([{ status: 200, body: catalogueBody }]);
+    const io = capture();
+    let seenSlugs: string[] = [];
+    let seenPath = "";
+    const result = await main(
+      [
+        "forecast",
+        "build",
+        "--model",
+        "gfs",
+        "--sites",
+        "dataset",
+        "--sites",
+        extraPath,
+        "--output",
+        join(tmp, "out"),
+      ],
+      {
+        dataset: { fetch: wire.fetch },
+        runBuilder: async (_slug, options) => {
+          seenPath = options.sitesPath;
+          seenSlugs = (options.sites ?? []).map((site) => site.slug);
+          expect(existsSync(seenPath)).toBe(true);
+        },
+        ...io,
+      },
+    );
+    expect(result).toBe(0);
+    expect(seenSlugs).toEqual(["alberta-rosalind", SITE.slug]);
+    expect(existsSync(dirname(seenPath))).toBe(false);
+  });
+
+  it("build rejects conflicting duplicate slugs across repeated --sites", async () => {
+    const tmp = scratch();
+    const firstPath = join(tmp, "first.json");
+    const secondPath = join(tmp, "second.json");
+    writeFileSync(firstPath, JSON.stringify({ schemaVersion: 2, sites: [SITE] }));
+    writeFileSync(
+      secondPath,
+      JSON.stringify({ schemaVersion: 2, sites: [{ ...SITE, name: "Different Test Hill" }] }),
+    );
+    const io = capture();
+    const result = await main(
+      [
+        "forecast",
+        "build",
+        "--model",
+        "gfs",
+        "--sites",
+        firstPath,
+        "--sites",
+        secondPath,
+        "--dry-run",
+      ],
+      { runBuilder: neverDispatch, ...io },
+    );
+    expect(result).toBe(1);
+    expect(io.err.join("\n")).toContain(`conflicting definitions for site '${SITE.slug}'`);
+  });
+
+  it("terrain --sync merges dataset with an extra --sites file", async () => {
+    const tmp = scratch();
+    delete process.env["METEO_DATA_BASE"];
+    process.env["METEO_S3_ENDPOINT"] = "https://account.r2.cloudflarestorage.com";
+    process.env["AWS_ACCESS_KEY_ID"] = "key";
+    process.env["AWS_SECRET_ACCESS_KEY"] = "secret";
+    process.env["METEO_R2_BUCKET"] = "meteo-data";
+    const extraPath = join(tmp, "xc-sites.json");
+    const extraSite = {
+      slug: "alberta-rosalind",
+      name: "Rosalind",
+      latitude: 52.79,
+      longitude: -112.46,
+      timeZone: "America/Edmonton",
+    };
+    writeFileSync(extraPath, JSON.stringify({ schemaVersion: 2, sites: [extraSite] }));
+    const wire = stubFetch([
+      { status: 200, body: catalogueBody }, // dataset sites.json
+      // Published context only has dundee → stale against merged 2-site catalogue.
+      { status: 200, body: contextBody({ latitude: SITE.latitude, longitude: SITE.longitude }) },
+      { status: 200 }, // context PUT
+    ]);
+    let seenSlugs: string[] = [];
+    const io = capture();
+    const result = await main(
+      ["forecast", "terrain", "--sync", "--sites", "dataset", "--sites", extraPath],
+      {
+        dataset: { fetch: wire.fetch },
+        terrain: async (sites, outputPath) => {
+          seenSlugs = sites.map((site) => site.slug);
+          writeFileSync(outputPath, "{}");
+          return 0;
+        },
+        ...io,
+      },
+    );
+    expect(result).toBe(0);
+    expect(seenSlugs).toEqual(["alberta-rosalind", SITE.slug]);
+    expect(io.out).toEqual(["regenerated site-context for 2 site(s) and published it"]);
+  });
+
+  it("terrain requires --output when merging multiple --sites files", async () => {
+    const tmp = scratch();
+    const firstPath = join(tmp, "first.json");
+    const secondPath = join(tmp, "second.json");
+    writeFileSync(firstPath, JSON.stringify({ schemaVersion: 2, sites: [SITE] }));
+    writeFileSync(
+      secondPath,
+      JSON.stringify({
+        schemaVersion: 2,
+        sites: [{ ...SITE, slug: "other", name: "Other" }],
+      }),
+    );
+    const io = capture();
+    const result = await main(
+      ["forecast", "terrain", "--sites", firstPath, "--sites", secondPath],
+      {
+        terrain: neverDispatch,
+        ...io,
+      },
+    );
+    expect(result).toBe(2);
+    expect(io.err.join("\n")).toContain("--output is required");
   });
 
   it("publish --models uploads the packaged catalogue", async () => {

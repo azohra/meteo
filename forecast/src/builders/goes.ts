@@ -219,6 +219,15 @@ export async function buildGoesProduct(product: Product, options: GoesBuildOptio
     samplesByKey[index] = samples;
   };
   await sampleAt(0);
+  const activeSites = indices === null ? sites : sites.filter((site) => site.slug in indices!);
+  if (activeSites.length < sites.length) {
+    const activeSlugs = new Set(activeSites.map((site) => site.slug));
+    const skipped = sites.filter((site) => !activeSlugs.has(site.slug));
+    log(
+      `Skipped ${skipped.length} out-of-domain site(s) for ${product.label}: ` +
+        `${skipped.map((site) => site.slug).join(", ")}.`,
+    );
+  }
   await runConcurrent(
     keys.slice(1).map((_, offset) => () => sampleAt(offset + 1)),
     FETCH_CONCURRENCY,
@@ -260,7 +269,7 @@ export async function buildGoesProduct(product: Product, options: GoesBuildOptio
   let firstObservedAt: string | null = null;
   let lastObservedAt: string | null = null;
   let observationCount = 0;
-  for (const site of sites) {
+  for (const site of activeSites) {
     const { window, newlyAdded } = await mergedWindow(
       product,
       site.slug,
@@ -398,11 +407,11 @@ export const sampleGranule: GranuleSampler = async (url, product, sites, indices
     if (located === null) {
       ready = await ranged.prepareNavigation();
       if (ready) {
-        located = Object.fromEntries(sites.map((site) => [site.slug, siteIndex(ranged, site)]));
+        located = locateSites(ranged, sites);
       }
     }
     if (ready && located !== null) {
-      const coords = sites.map((site) => located[site.slug]!);
+      const coords = sites.flatMap((site) => (site.slug in located ? [located[site.slug]!] : []));
       if (await ranged.preparePixels([product.variable, "DQF"], coords)) {
         return sampleSites(ranged, product, sites, located);
       }
@@ -425,13 +434,16 @@ export function sampleSites(
   sites: readonly GoesSite[],
   indices: SiteIndices | null,
 ): { indices: SiteIndices; samples: Record<string, GranuleSample> } {
-  const located =
-    indices ?? Object.fromEntries(sites.map((site) => [site.slug, siteIndex(granule, site)]));
+  const located = indices ?? locateSites(granule, sites);
   const values = granule.variable(product.variable);
   const dqf = granule.variable("DQF");
   const samples: Record<string, GranuleSample> = {};
   for (const site of sites) {
-    const [yIndex, xIndex] = located[site.slug];
+    const coord = located[site.slug];
+    if (coord === undefined) {
+      continue;
+    }
+    const [yIndex, xIndex] = coord;
     const value = values.pixel(yIndex, xIndex);
     if (value === null) {
       continue;
@@ -445,11 +457,28 @@ export function sampleSites(
   return { indices: located, samples };
 }
 
+function locateSites(granule: GranuleReader, sites: readonly GoesSite[]): SiteIndices {
+  const located: SiteIndices = {};
+  let firstOutside: GoesSite | null = null;
+  for (const site of sites) {
+    const index = trySiteIndex(granule, site);
+    if (index === null) {
+      firstOutside ??= site;
+      continue;
+    }
+    located[site.slug] = index;
+  }
+  if (Object.keys(located).length === 0 && firstOutside !== null) {
+    throw new Error(`${firstOutside.name} is outside the GOES-18 full-disk grid`);
+  }
+  return located;
+}
+
 // GOES-R PUG Volume 3 forward equations, geodetic → scan angles.
-export function siteIndex(
+export function trySiteIndex(
   granule: GranuleReader,
   site: Pick<GoesSite, "name" | "latitude" | "longitude">,
-): readonly [number, number] {
+): readonly [number, number] | null {
   const projection = granule.variable("goes_imager_projection");
   const req = projection.attribute("semi_major_axis");
   const rpol = projection.attribute("semi_minor_axis");
@@ -468,7 +497,7 @@ export function siteIndex(
     satelliteRadius * (satelliteRadius - sx) <
     sy * sy + ((req * req) / (rpol * rpol)) * sz * sz
   ) {
-    throw new Error(`${site.name} is outside the GOES-18 full-disk grid`);
+    return null;
   }
   const x = Math.asin(-sy / Math.sqrt(sx * sx + sy * sy + sz * sz));
   const y = Math.atan(sz / sx);
@@ -481,9 +510,20 @@ export function siteIndex(
     Math.abs(xValues[xIndex] - x) > MAX_INDEX_OFFSET_RAD ||
     Math.abs(yValues[yIndex] - y) > MAX_INDEX_OFFSET_RAD
   ) {
-    throw new Error(`${site.name} is outside the GOES-18 full-disk grid`);
+    return null;
   }
   return [yIndex, xIndex];
+}
+
+export function siteIndex(
+  granule: GranuleReader,
+  site: Pick<GoesSite, "name" | "latitude" | "longitude">,
+): readonly [number, number] {
+  const index = trySiteIndex(granule, site);
+  if (index === null) {
+    throw new Error(`${site.name} is outside the GOES-18 full-disk grid`);
+  }
+  return index;
 }
 
 function nearestIndex(values: Float64Array, target: number): number {

@@ -57,7 +57,7 @@ site and output paths are validated consistently.
 ## Complete command surface
 
 ```text
-meteo forecast build (--model SLUG | --all) --sites PATH|dataset
+meteo forecast build (--model SLUG | --all) --sites PATH|dataset [--sites PATH|dataset ...]
                [--output PATH]
                [--max-steps N]
                [--reference-time ISO]
@@ -67,7 +67,7 @@ meteo forecast build (--model SLUG | --all) --sites PATH|dataset
 meteo forecast publish (--model SLUG [--data PATH] | --models) [--dry-run]
                [--cache-live VALUE] [--cache-closed-months VALUE]
 
-meteo forecast terrain (--sites PATH|dataset [--output PATH] | --check | --sync)
+meteo forecast terrain (--sites PATH|dataset [--sites PATH|dataset ...] [--output PATH] | (--check | --sync) [--sites PATH|dataset ...])
 
 meteo forecast runs-index [--output PATH]
 
@@ -83,9 +83,12 @@ meteo forecast catalogue [--output PATH]
 | `catalogue` | Emit the packaged `models.json` to stdout or `--output`. |
 
 A site catalogue is always required (`--sites` or `METEO_SITES`). Passing
-`--sites dataset` reads `sites.json` directly from the published dataset root.
+`--sites dataset` reads `sites.json` directly from the published dataset root;
+repeat `--sites` (or comma-separate `METEO_SITES`) to merge multiple sources by
+`slug` across both `build` and `terrain` (including `terrain --check` and
+`terrain --sync`, which default to `--sites dataset`).
 `--model` and `--all` are mutually exclusive; invalid slugs, bad site files,
-or unusable output paths fail immediately. Pass `--reference-time ISO` (such as
+conflicting duplicate slugs, or unusable output paths fail immediately. Pass `--reference-time ISO` (such as
 `2026-08-07T12:00:00Z`) to backfill a specific UTC forecast cycle instead of
 probing the latest run; GOES observation datasets (`goes18-dsr` and
 `goes18-aod`) have no forecast cycles and reject `--reference-time` with
@@ -111,8 +114,10 @@ Builds fail rather than writing partial or invalid documents:
   `` `${provider} returned no ${fieldName} for ${site.name}` ``.
 - Non-finite value reaching serialization:
   `` `non-finite value ${value} at ${path} — refusing to publish` ``.
-- Site outside the model's sampling guard: out-of-grid error naming the
-  nearest gridpoint distance.
+- Every catalogued site outside the model's sampling guard: out-of-grid error
+  naming the nearest gridpoint distance. When a catalogue spans both in-domain
+  and out-of-domain launches, regional models skip the out-of-domain launches
+  and publish only the in-domain subset in `<model>/manifest.json`.
 - Missing published dataset configuration: `PublisherConfigurationError`
   (step 4).
 

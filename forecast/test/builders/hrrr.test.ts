@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -450,5 +450,51 @@ describe("buildHrrr", () => {
     expect(index.members).toHaveLength(1);
     expect(index.members[0]!.referenceTime).toBe("2026-08-07T12:00:00Z");
     expect(index.members[0]!.lines).toBe(1);
+  });
+
+  it("skips out-of-domain sites and omits them from manifest.sites", async () => {
+    scratch = mkdtempSync(join(tmpdir(), "hrrr-domain-filter-"));
+    const away = {
+      slug: "whitehorse",
+      name: "Whitehorse",
+      latitude: 60.72,
+      longitude: -135.05,
+      timeZone: "America/Whitehorse",
+    };
+    const sitesPath = join(scratch, "sites.json");
+    writeFileSync(sitesPath, JSON.stringify({ schemaVersion: 2, sites: [SITE, away] }));
+    const outputRoot = join(scratch, "data");
+    const dataset = stubFetch([{ status: 404 }, { status: 404 }]);
+    const base = fakeWire();
+    const filteringWire: NoaaWire = {
+      fetchIndex: (url) => base.fetchIndex(url),
+      fetchRecord: (url, record) => base.fetchRecord(url, record),
+      sampleSites: (message, sites, maxDistanceKm) => {
+        const all = base.sampleSites(message, sites, maxDistanceKm);
+        delete all["whitehorse"];
+        return all;
+      },
+    };
+    const lines: string[] = [];
+
+    const built = await buildNoaa(HRRR, {
+      sitesPath,
+      outputRoot,
+      referenceTime: "2026-08-07T12:00:00Z",
+      maxSteps: 1,
+      dataset: { fetch: dataset.fetch },
+      wire: filteringWire,
+      generatedAt: () => "2026-08-07T18:30:00Z",
+      log: (line) => lines.push(line),
+    });
+
+    expect(built).toBe(true);
+    expect(existsSync(join(outputRoot, HRRR.slug, "sites", "boulder.json"))).toBe(true);
+    expect(existsSync(join(outputRoot, HRRR.slug, "sites", "whitehorse.json"))).toBe(false);
+    const manifest = JSON.parse(
+      readFileSync(join(outputRoot, HRRR.slug, "manifest.json"), "utf-8"),
+    ) as { sites: Array<{ slug: string }> };
+    expect(manifest.sites.map((site) => site.slug)).toEqual(["boulder"]);
+    expect(lines.some((line) => line.includes("Skipped 1 out-of-domain site(s)"))).toBe(true);
   });
 });

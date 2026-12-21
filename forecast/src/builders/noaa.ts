@@ -182,6 +182,7 @@ export interface BuildProfilesResult {
   firstForecastHour: number;
   forecastHours: number;
   lastForecastHour: number;
+  sites: Site[];
   profiles: ArchivableProfile[];
 }
 
@@ -189,7 +190,7 @@ export async function buildProfiles(
   model: NoaaModel,
   run: NoaaRun,
   referenceTime: string,
-  sites: readonly Site[],
+  requestedSites: readonly Site[],
   stats: DownloadCounters,
   options: BuildProfilesOptions = {},
 ): Promise<BuildProfilesResult> {
@@ -358,7 +359,7 @@ export async function buildProfiles(
         for (const [record, data] of fetched) {
           sampledCache.set(
             recordKey(token, forecastHour, record),
-            Promise.resolve(wire.sampleSites(data, sites, model.maxNearestKm)),
+            Promise.resolve(wire.sampleSites(data, requestedSites, model.maxNearestKm)),
           );
         }
       } else {
@@ -366,7 +367,7 @@ export async function buildProfiles(
           const data = await wire.fetchRecord(url, record);
           sampledCache.set(
             recordKey(token, forecastHour, record),
-            Promise.resolve(wire.sampleSites(data, sites, model.maxNearestKm)),
+            Promise.resolve(wire.sampleSites(data, requestedSites, model.maxNearestKm)),
           );
         }
       }
@@ -397,12 +398,22 @@ export async function buildProfiles(
           model.fileUrl(token, run.date, run.hour, forecastHour),
           record,
         );
-        return wire.sampleSites(data, sites, model.maxNearestKm);
+        return wire.sampleSites(data, requestedSites, model.maxNearestKm);
       })();
       sampledCache.set(key, cached);
     }
     return cached;
   };
+
+  const terrain = await recordValues(model.surfaceToken, firstForecastHour, "HGT", "surface");
+  const inDomain = requestedSites.filter((site) => site.slug in terrain);
+  const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
+  const modelElevationBySite: Record<string, number> = Object.fromEntries(
+    sites.map((site) => [
+      site.slug,
+      requiredValue("NOAA", terrain[site.slug]!.value, "model elevation", site),
+    ]),
+  );
 
   const windValues = async (
     token: string,
@@ -435,14 +446,6 @@ export async function buildProfiles(
     }
     return winds;
   };
-
-  const terrain = await recordValues(model.surfaceToken, firstForecastHour, "HGT", "surface");
-  const modelElevationBySite: Record<string, number> = Object.fromEntries(
-    sites.map((site) => [
-      site.slug,
-      requiredValue("NOAA", terrain[site.slug]!.value, "model elevation", site),
-    ]),
-  );
 
   const hoursBySite: Record<string, BuilderHour[]> = Object.fromEntries(
     sites.map((site) => [site.slug, forecastSlots.map((slot) => emptyHour(slot.validAt))]),
@@ -706,6 +709,7 @@ export async function buildProfiles(
     firstForecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[forecastSlots.length - 1]!.forecastHour,
+    sites,
     profiles,
   };
 }
@@ -716,6 +720,7 @@ function isMissingRecord(error: unknown): boolean {
 
 export interface NoaaBuildOptions {
   sitesPath: string;
+  sites?: readonly Site[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;

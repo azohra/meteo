@@ -30,6 +30,8 @@ export interface BuiltRun {
   firstForecastHour: number;
   forecastHours: number;
   lastForecastHour: number;
+  /** Sites actually covered by this model's domain; defaults to the requested catalogue. */
+  sites?: readonly Site[];
 }
 
 /** The model-specific parts of one run publication. */
@@ -88,6 +90,15 @@ export async function publishRun(
   const startedAt = performance.now();
   const stats = new DownloadCounters();
   const result = await publication.build(referenceTime, sites, stats);
+  const builtSites = result.sites ?? sites;
+  if (builtSites.length < sites.length) {
+    const builtSlugs = new Set(builtSites.map((site) => site.slug));
+    const skipped = sites.filter((site) => !builtSlugs.has(site.slug));
+    log(
+      `Skipped ${skipped.length} out-of-domain site(s) for ${publication.label}: ` +
+        `${skipped.map((site) => site.slug).join(", ")}.`,
+    );
+  }
 
   const outDir = join(outputRoot, publication.slug);
   const sitesDir = join(outDir, "sites");
@@ -130,7 +141,7 @@ export async function publishRun(
     model: publication.slug,
     referenceTime,
     schemaVersion: MANIFEST_SCHEMA_VERSION,
-    sites: sites.map((site) => ({ name: site.name, slug: site.slug })),
+    sites: builtSites.map((site) => ({ name: site.name, slug: site.slug })),
     stats: manifestStats(stats, startedAt),
   };
   writeJson(join(outDir, "manifest.json"), manifest, { compact: false });

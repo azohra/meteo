@@ -319,6 +319,7 @@ export interface BuildProfilesResult {
   firstForecastHour: number;
   forecastHours: number;
   lastForecastHour: number;
+  sites: Site[];
   profiles: ArchivableProfile[];
 }
 
@@ -344,7 +345,7 @@ async function sampleProfiles(
   model: DatamartModel,
   run: DatamartRun,
   referenceTime: string,
-  sites: readonly Site[],
+  requestedSites: readonly Site[],
   wire: DatamartWire,
   options: BuildProfilesOptions,
 ): Promise<BuildProfilesResult> {
@@ -357,6 +358,7 @@ async function sampleProfiles(
     forecastSlots = forecastSlots.slice(0, cap);
   }
 
+  let activeSites: readonly Site[] = requestedSites;
   const fetchGate = concurrencyLimit(FETCH_CONCURRENCY);
   const sample = async (
     variable: string,
@@ -364,12 +366,15 @@ async function sampleProfiles(
   ): Promise<Record<string, number | null>> => {
     const url = fileUrl(model, run.date, run.hour, forecastHour, variable);
     const message = await fetchGate(() => wire.fetchBytes(url));
-    return wire.sampleSites(message, sites, model.maxNearestKm);
+    return wire.sampleSites(message, activeSites, model.maxNearestKm);
   };
 
   const terrainHour =
     model.terrainHour === "firstSlot" ? forecastSlots[0]!.forecastHour : model.terrainHour;
   const terrain = await sample(model.terrainVariable, terrainHour);
+  const inDomain = requestedSites.filter((site) => site.slug in terrain);
+  const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
+  activeSites = sites;
   const modelElevationBySite: Record<string, number> = Object.fromEntries(
     sites.map((site) => [
       site.slug,
@@ -655,12 +660,14 @@ async function sampleProfiles(
     firstForecastHour: forecastSlots[0]!.forecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[lastHourIndex]!.forecastHour,
+    sites,
     profiles,
   };
 }
 
 export interface EcccBuildOptions {
   sitesPath: string;
+  sites?: readonly Site[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;

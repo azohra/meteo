@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -401,11 +401,18 @@ describe("Datamart GRIB sampling", () => {
     );
   });
 
-  it("rejects points off the grid entirely", async () => {
+  it("rejects points off the grid entirely when none fall inside", async () => {
     const away: Site = { ...DUNDEE, slug: "away", latitude: 40.0, longitude: -100.0 };
     await expect(sampleDatamartField(makeGrib(42.5), [away], 15.0)).rejects.toThrow(
       /outside the model grid/,
     );
+  });
+
+  it("skips out-of-domain sites when at least one site falls inside the grid", async () => {
+    const away: Site = { ...DUNDEE, slug: "away", latitude: 40.0, longitude: -100.0 };
+    expect(await sampleDatamartField(makeGrib(42.5), [DUNDEE, away], 15.0)).toEqual({
+      dundee: 42.5,
+    });
   });
 
   it("samples every site from one decoded field", async () => {
@@ -996,5 +1003,54 @@ describe("buildEccc", () => {
     expect(updatedIndex.members[0]!.referenceTime).toBe("2026-08-07T00:00:00Z");
     expect(updatedIndex.members[1]!.byteOffset).toBe(priorArchive.byteLength);
     expect(updatedIndex.members[1]!.referenceTime).toBe("2026-08-08T00:00:00Z");
+  });
+
+  it("skips out-of-domain sites and omits them from manifest.sites", async () => {
+    scratch = mkdtempSync(join(tmpdir(), "eccc-domain-filter-"));
+    const away: Site = {
+      slug: "away",
+      name: "Away",
+      latitude: 40.0,
+      longitude: -100.0,
+      timeZone: "America/Edmonton",
+    };
+    const sitesPath = join(scratch, "sites.json");
+    writeFileSync(sitesPath, JSON.stringify({ schemaVersion: 2, sites: [DUNDEE, away] }));
+    const outputRoot = join(scratch, "data");
+    const dataset = stubFetch([{ status: 404 }, { status: 404 }]);
+    const baseWire = fakeWire(fakeDatamart("20260808"));
+    const filteringWire: DatamartWire = {
+      fetchBytes: (url) => baseWire.fetchBytes(url),
+      sampleSites: async (message, sites, maxDistanceKm) => {
+        const all = await baseWire.sampleSites(message, sites, maxDistanceKm);
+        const filtered: Record<string, number | null> = {};
+        for (const site of sites) {
+          if (site.slug !== "away") {
+            filtered[site.slug] = all[site.slug]!;
+          }
+        }
+        return filtered;
+      },
+    };
+    const lines: string[] = [];
+
+    const built = await buildEccc(TEST_MODEL, {
+      sitesPath,
+      outputRoot,
+      referenceTime: "2026-08-08T00:00:00Z",
+      dataset: { fetch: dataset.fetch },
+      wire: filteringWire,
+      generatedAt: () => "2026-08-08T04:30:00Z",
+      log: (line) => lines.push(line),
+    });
+
+    expect(built).toBe(true);
+    expect(existsSync(join(outputRoot, "test-10km", "sites", "dundee.json"))).toBe(true);
+    expect(existsSync(join(outputRoot, "test-10km", "sites", "away.json"))).toBe(false);
+    const manifest = JSON.parse(
+      readFileSync(join(outputRoot, "test-10km", "manifest.json"), "utf-8"),
+    ) as { sites: Array<{ slug: string }> };
+    expect(manifest.sites.map((site) => site.slug)).toEqual(["dundee"]);
+    expect(lines.some((line) => line.includes("Skipped 1 out-of-domain site(s)"))).toBe(true);
   });
 });

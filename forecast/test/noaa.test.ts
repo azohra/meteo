@@ -250,10 +250,22 @@ describe("sampleSites (synthetic)", () => {
     expect(first["a"]!.distanceKm).toBe(second["a"]!.distanceKm);
   });
 
-  it("still rejects sites far from any gridpoint", () => {
+  it("still rejects when every site is far from any gridpoint", () => {
     const sites = [{ slug: "a", name: "A", latitude: 47.0, longitude: 11.0 }];
 
     expect(() => sampleSites(constantMessage(1.0), sites, 1)).toThrow(/outside the model grid/);
+  });
+
+  it("skips out-of-domain sites when at least one site falls inside the grid", () => {
+    const mixed = [
+      { slug: "inside", name: "Inside", latitude: 30.0, longitude: 20.0 },
+      { slug: "outside", name: "Outside", latitude: 47.0, longitude: 11.0 },
+    ];
+
+    const samples = sampleSites(constantMessage(3.25), mixed, 1);
+
+    expect(Object.keys(samples)).toEqual(["inside"]);
+    expect(samples["inside"]!.value).toBe(3.25);
   });
 
   it("publishes a bitmap-masked gridpoint as absence, never a value", () => {
