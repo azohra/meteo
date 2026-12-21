@@ -51,6 +51,38 @@ export function parseSites(input: string | unknown, source = "sites.json"): Site
   return parsed.data.sites;
 }
 
+/**
+ * Merges one or more validated site catalogues into a single sorted list.
+ * Duplicate slugs with identical identity fields are deduplicated; duplicate
+ * slugs whose coordinates, name, or time zone disagree throw loudly.
+ */
+export function mergeSites(catalogues: readonly (readonly Site[])[]): Site[] {
+  const bySlug = new Map<string, Site>();
+  for (const catalogue of catalogues) {
+    for (const site of catalogue) {
+      const existing = bySlug.get(site.slug);
+      if (existing !== undefined) {
+        if (
+          existing.name !== site.name ||
+          existing.latitude !== site.latitude ||
+          existing.longitude !== site.longitude ||
+          existing.timeZone !== site.timeZone
+        ) {
+          throw new Error(
+            `conflicting definitions for site '${site.slug}' across merged catalogues`,
+          );
+        }
+        continue;
+      }
+      bySlug.set(site.slug, site);
+    }
+  }
+  if (bySlug.size === 0) {
+    throw new Error("merged site catalogues list no sites");
+  }
+  return [...bySlug.values()].sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+}
+
 function requireIdentityOnly(site: Record<string, unknown>, source: string): void {
   const label = `${source} site '${String(site.slug ?? "<unnamed>")}'`;
   if ("elevationM" in site) {

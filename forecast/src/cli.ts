@@ -14,7 +14,7 @@ import {
   type PublisherConfig,
 } from "./config.js";
 import type { DatasetOptions } from "./dataset.js";
-import { parseSites, SITES_SCHEMA_VERSION, type Site } from "./sites.js";
+import { mergeSites, parseSites, SITES_SCHEMA_VERSION, type Site } from "./sites.js";
 
 class CliFailure extends Error {}
 
@@ -22,10 +22,10 @@ class UsageError extends Error {}
 
 const USAGE = "usage: meteo forecast <build|publish|terrain|runs-index|catalogue> ...";
 const BUILD_USAGE =
-  "usage: meteo forecast build (--model SLUG | --all) --sites PATH|dataset " +
+  "usage: meteo forecast build (--model SLUG | --all) --sites PATH|dataset [--sites PATH|dataset ...] " +
   "[--output PATH] [--max-steps N] [--reference-time ISO] [--history|--no-history] [--dry-run]";
 const TERRAIN_USAGE =
-  "usage: meteo forecast terrain (--sites PATH|dataset [--output PATH] | --check | --sync)";
+  "usage: meteo forecast terrain (--sites PATH|dataset [--sites PATH|dataset ...] [--output PATH] | (--check | --sync) [--sites PATH|dataset ...])";
 const RUNS_INDEX_USAGE = "usage: meteo forecast runs-index [--output PATH]";
 const CATALOGUE_USAGE = "usage: meteo forecast catalogue [--output PATH]";
 const PUBLISH_USAGE =
@@ -69,56 +69,100 @@ interface ResolvedSites {
   sitesPath: string;
   sites: readonly Site[];
   fromDataset: boolean;
+  isMultiSource: boolean;
   cleanup: () => void;
 }
 
-/* Parses the site catalogue once and returns it alongside its path so
-   builders can reuse the parsed array without a second disk read. For
-   `--sites dataset`, writes a scratch file for the build's duration so
-   callers expecting a file path still have one, then removes the scratch
-   directory in finally. */
+function requestedSiteSpecs(sites: readonly string[] | undefined): string[] {
+  if (sites !== undefined && sites.length > 0) {
+    return sites.filter((entry) => entry.length > 0);
+  }
+  const envValue = process.env["METEO_SITES"];
+  if (envValue === undefined || envValue.trim() === "") {
+    return [];
+  }
+  return envValue
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+/* Parses and merges one or more site catalogues once and returns them alongside
+   a file path so builders can reuse the parsed array without a second disk
+   read. When reading from `dataset` or merging multiple sources, writes a
+   scratch file for the build's duration so callers expecting a file path still
+   have one, then removes the scratch directory in finally. */
 async function resolveSites(
-  sites: string | undefined,
+  sites: readonly string[] | undefined,
   overrides: CliOverrides,
   { writeScratch = true }: { writeScratch?: boolean } = {},
 ): Promise<ResolvedSites> {
-  const requested = sites ?? process.env["METEO_SITES"];
-  if (requested !== "dataset") {
-    const sitesPath = requiredSitesPath(sites);
+  const specs = requestedSiteSpecs(sites);
+  if (specs.length === 0) {
+    throw new UsageError("a site catalogue is required: pass --sites PATH or set METEO_SITES");
+  }
+
+  let fromDataset = false;
+  const catalogues: Site[][] = [];
+  const labels: string[] = [];
+  let cachedDatasetSites: Site[] | null = null;
+
+  for (const spec of specs) {
+    if (spec === "dataset") {
+      fromDataset = true;
+      if (cachedDatasetSites === null) {
+        const { publishedSites } = await import("./published-sites.js");
+        cachedDatasetSites = await publishedSites(overrides.dataset ?? {});
+      }
+      catalogues.push(cachedDatasetSites);
+      labels.push("dataset");
+    } else {
+      const resolvedPath = resolvePath(spec);
+      catalogues.push(loadSitesForCli(resolvedPath));
+      labels.push(resolvedPath);
+    }
+  }
+
+  const isMultiSource = specs.length > 1;
+  let merged: Site[];
+  if (!isMultiSource) {
+    merged = catalogues[0]!;
+  } else {
+    try {
+      merged = mergeSites(catalogues);
+    } catch (error) {
+      throw new PublisherConfigurationError((error as Error).message);
+    }
+  }
+
+  if (!fromDataset && !isMultiSource) {
     return {
-      sitesPath,
-      sites: loadSitesForCli(sitesPath),
+      sitesPath: labels[0]!,
+      sites: merged,
       fromDataset: false,
+      isMultiSource: false,
       cleanup: () => {},
     };
   }
-  const { publishedSites } = await import("./published-sites.js");
-  const catalogued = await publishedSites(overrides.dataset ?? {});
   if (!writeScratch) {
     return {
-      sitesPath: "dataset",
-      sites: catalogued,
-      fromDataset: true,
+      sitesPath: labels.join(" + "),
+      sites: merged,
+      fromDataset,
+      isMultiSource,
       cleanup: () => {},
     };
   }
   const directory = mkdtempSync(join(tmpdir(), "meteo-sites-"));
   const path = join(directory, "sites.json");
-  writeFileSync(path, JSON.stringify({ schemaVersion: SITES_SCHEMA_VERSION, sites: catalogued }));
+  writeFileSync(path, JSON.stringify({ schemaVersion: SITES_SCHEMA_VERSION, sites: merged }));
   return {
     sitesPath: path,
-    sites: catalogued,
-    fromDataset: true,
+    sites: merged,
+    fromDataset,
+    isMultiSource,
     cleanup: () => rmSync(directory, { recursive: true, force: true }),
   };
-}
-
-function requiredSitesPath(sites: string | undefined): string {
-  const path = sites ?? process.env["METEO_SITES"];
-  if (path === undefined || path === "") {
-    throw new UsageError("a site catalogue is required: pass --sites PATH or set METEO_SITES");
-  }
-  return resolvePath(path);
 }
 
 function selectedModels(model: string | undefined, all: boolean): readonly string[] {
@@ -153,7 +197,7 @@ async function buildCommand(
     options: {
       model: { type: "string" },
       all: { type: "boolean", default: false },
-      sites: { type: "string" },
+      sites: { type: "string", multiple: true },
       output: { type: "string", default: DEFAULT_OUTPUT_ROOT },
       "max-steps": { type: "string" },
       "reference-time": { type: "string" },
@@ -359,7 +403,7 @@ async function terrainCommand(
   const { values } = parseArgs({
     args: [...args],
     options: {
-      sites: { type: "string" },
+      sites: { type: "string", multiple: true },
       output: { type: "string" },
       check: { type: "boolean", default: false },
       sync: { type: "boolean", default: false },
@@ -367,9 +411,9 @@ async function terrainCommand(
     allowPositionals: false,
   });
   if (values.check || values.sync) {
-    if (values.sites !== undefined || values.output !== undefined) {
+    if (values.output !== undefined) {
       throw new UsageError(
-        `--${values.check ? "check" : "sync"} reads the published dataset; it takes no --sites or --output`,
+        `--${values.check ? "check" : "sync"} publishes to the dataset; it takes no --output`,
       );
     }
     if (values.check && values.sync) {
@@ -379,7 +423,11 @@ async function terrainCommand(
     }
     const { publishedContextFresh } = await import("./context-freshness.js");
     try {
-      const fresh = await publishedContextFresh(overrides.dataset ?? {});
+      const specs = requestedSiteSpecs(values.sites);
+      const resolved = await resolveSites(specs.length > 0 ? specs : ["dataset"], overrides, {
+        writeScratch: false,
+      });
+      const fresh = await publishedContextFresh(overrides.dataset ?? {}, resolved.sites);
       if (values.check) {
         stdout(fresh ? "fresh" : "stale");
         return 0;
@@ -390,20 +438,18 @@ async function terrainCommand(
         stdout("fresh");
         return 0;
       }
-      const { publishedSites } = await import("./published-sites.js");
-      const sites = await publishedSites(overrides.dataset ?? {});
       const tempDir = mkdtempSync(join(tmpdir(), "meteo-terrain-"));
       try {
         const output = join(tempDir, "site-context.json");
         const generate = overrides.terrain ?? (await import("./terrain.js")).generate;
-        const code = await generate(sites, output);
+        const code = await generate(resolved.sites, output);
         if (code !== 0) return code;
         const { publishSiteContext } = await import("./upload.js");
         await publishSiteContext(readFileSync(output), { ...(overrides.dataset ?? {}) });
       } finally {
         rmSync(tempDir, { recursive: true, force: true });
       }
-      stdout(`regenerated site-context for ${sites.length} site(s) and published it`);
+      stdout(`regenerated site-context for ${resolved.sites.length} site(s) and published it`);
     } catch (error) {
       if (error instanceof PublisherConfigurationError) {
         throw error;
@@ -413,8 +459,10 @@ async function terrainCommand(
     return 0;
   }
   const resolved = await resolveSites(values.sites, overrides, { writeScratch: false });
-  if (resolved.fromDataset && values.output === undefined) {
-    throw new UsageError("--output is required when reading sites from --sites dataset");
+  if ((resolved.fromDataset || resolved.isMultiSource) && values.output === undefined) {
+    throw new UsageError(
+      "--output is required when reading sites from --sites dataset or merging multiple catalogues",
+    );
   }
   const output =
     values.output === undefined

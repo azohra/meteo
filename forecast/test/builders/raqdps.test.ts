@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -401,6 +401,51 @@ describe("buildRaqdps", () => {
 
     expect(built).toBe(false);
     expect(lines).toEqual(["RAQDPS run 2026-08-09T12:00:00Z is already published."]);
+  });
+
+  it("skips out-of-domain sites and omits them from manifest.sites", async () => {
+    scratch = mkdtempSync(join(tmpdir(), "raqdps-domain-filter-"));
+    const away: Site = {
+      slug: "away",
+      name: "Away",
+      latitude: 64.0,
+      longitude: -139.0,
+      timeZone: "America/Whitehorse",
+    };
+    const sitesPath = join(scratch, "sites.json");
+    writeFileSync(sitesPath, JSON.stringify({ schemaVersion: 2, sites: [SITE, away] }));
+    const outputRoot = join(scratch, "data");
+    const dataset = stubFetch([{ status: 404 }, { status: 404 }]);
+    const base = fakeWire();
+    const filteringWire: DatamartWire = {
+      fetchBytes: (url) => base.fetchBytes(url),
+      sampleSites: async (message, sites, maxDistanceKm) => {
+        const all = await base.sampleSites(message, sites, maxDistanceKm);
+        delete all["away"];
+        return all;
+      },
+    };
+    const lines: string[] = [];
+
+    const built = await buildRaqdps({
+      sitesPath,
+      outputRoot,
+      referenceTime: "2026-08-09T12:00:00Z",
+      maxSteps: 2,
+      dataset: { fetch: dataset.fetch },
+      wire: filteringWire,
+      generatedAt: () => "2026-08-09T17:12:00Z",
+      log: (line) => lines.push(line),
+    });
+
+    expect(built).toBe(true);
+    expect(existsSync(join(outputRoot, SLUG, "sites", "dundee.json"))).toBe(true);
+    expect(existsSync(join(outputRoot, SLUG, "sites", "away.json"))).toBe(false);
+    const manifest = JSON.parse(readFileSync(join(outputRoot, SLUG, "manifest.json"), "utf-8")) as {
+      sites: Array<{ slug: string }>;
+    };
+    expect(manifest.sites.map((site) => site.slug)).toEqual(["dundee"]);
+    expect(lines.some((line) => line.includes("Skipped 1 out-of-domain site(s)"))).toBe(true);
   });
 });
 

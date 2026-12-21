@@ -92,6 +92,7 @@ export interface BuildDocumentsResult {
   firstForecastHour: number;
   forecastHours: number;
   lastForecastHour: number;
+  sites: Site[];
   documents: SmokeDocument[];
 }
 
@@ -115,7 +116,7 @@ export async function buildDocuments(
 async function sampleDocuments(
   run: RaqdpsRun,
   referenceTime: string,
-  sites: readonly Site[],
+  requestedSites: readonly Site[],
   wire: DatamartWire,
   options: BuildDocumentsOptions,
 ): Promise<BuildDocumentsResult> {
@@ -128,6 +129,7 @@ async function sampleDocuments(
     forecastSlots = forecastSlots.slice(0, cap);
   }
 
+  let activeSites: readonly Site[] = requestedSites;
   const fetchGate = concurrencyLimit(FETCH_CONCURRENCY);
   const sample = async (
     variable: string,
@@ -135,31 +137,51 @@ async function sampleDocuments(
   ): Promise<Record<string, number | null>> => {
     const url = fileUrl(run.date, run.hour, forecastHour, variable);
     const message = await fetchGate(() => wire.fetchBytes(url));
-    return wire.sampleSites(message, sites, MAX_NEAREST_KM);
+    return wire.sampleSites(message, activeSites, MAX_NEAREST_KM);
   };
+
+  const smokeEntries = Object.entries(SMOKE_FIELDS);
+  const [firstFieldName, [firstVariable, firstConvert]] = smokeEntries[0]!;
+  const firstValues = await sample(firstVariable, forecastSlots[0]!.forecastHour);
+  const inDomain = requestedSites.filter((site) => site.slug in firstValues);
+  const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
+  activeSites = sites;
 
   const valuesBySite: Record<string, Array<Record<string, number>>> = Object.fromEntries(
     sites.map((site) => [site.slug, forecastSlots.map(() => ({}))]),
   );
 
+  const recordField = (
+    hourIndex: number,
+    fieldName: string,
+    convert: (v: number) => number,
+    values: Record<string, number | null>,
+  ): void => {
+    for (const site of sites) {
+      const value = values[site.slug];
+      if (value === null || value === undefined || !Number.isFinite(value)) {
+        throw new Error(`Datamart returned no ${fieldName} for ${site.name}`);
+      }
+      valuesBySite[site.slug]![hourIndex]![fieldName] = Math.max(0.0, convert(value));
+    }
+  };
+
+  recordField(0, firstFieldName, firstConvert, firstValues);
+
   const fieldTask =
     (hourIndex: number, fieldName: string, variable: string, convert: (v: number) => number) =>
     async (): Promise<void> => {
       const values = await sample(variable, forecastSlots[hourIndex]!.forecastHour);
-      for (const site of sites) {
-        const value = values[site.slug];
-        if (value === null || value === undefined || !Number.isFinite(value)) {
-          throw new Error(`Datamart returned no ${fieldName} for ${site.name}`);
-        }
-        valuesBySite[site.slug]![hourIndex]![fieldName] = Math.max(0.0, convert(value));
-      }
+      recordField(hourIndex, fieldName, convert, values);
     };
 
   await runConcurrent(
     forecastSlots.flatMap((_slot, hourIndex) =>
-      Object.entries(SMOKE_FIELDS).map(([fieldName, [variable, convert]]) =>
-        fieldTask(hourIndex, fieldName, variable, convert),
-      ),
+      smokeEntries
+        .filter(([fieldName]) => !(hourIndex === 0 && fieldName === firstFieldName))
+        .map(([fieldName, [variable, convert]]) =>
+          fieldTask(hourIndex, fieldName, variable, convert),
+        ),
     ),
     TASK_CONCURRENCY,
   );
@@ -190,12 +212,14 @@ async function sampleDocuments(
     firstForecastHour: forecastSlots[0]!.forecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[forecastSlots.length - 1]!.forecastHour,
+    sites,
     documents,
   };
 }
 
 export interface RaqdpsBuildOptions {
   sitesPath: string;
+  sites?: readonly Site[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;

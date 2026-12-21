@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseSites, type Site } from "../src/sites.js";
+import { mergeSites, parseSites, type Site } from "../src/sites.js";
 
 const SITE: Site = {
   slug: "dundee",
@@ -75,5 +75,32 @@ describe("parseSites", () => {
         new Set(["slug", "name", "latitude", "longitude", "timeZone"]),
       );
     }
+  });
+});
+
+describe("mergeSites", () => {
+  const SECOND: Site = {
+    slug: "alberta-rosalind",
+    name: "Rosalind",
+    latitude: 52.79,
+    longitude: -112.46,
+    timeZone: "America/Edmonton",
+  };
+
+  it("merges catalogues in canonical slug order and collapses identical duplicates", () => {
+    expect(mergeSites([[SITE], [SECOND, { ...SITE }]])).toEqual([SECOND, SITE]);
+  });
+
+  it("rejects conflicting definitions for the same slug", () => {
+    expect(() => mergeSites([[SITE], [{ ...SITE, name: "Dundee North" }]])).toThrowError(
+      /conflicting definitions for site 'dundee'/,
+    );
+    expect(() => mergeSites([[SITE], [{ ...SITE, latitude: 49.3 }]])).toThrowError(
+      /conflicting definitions for site 'dundee'/,
+    );
+  });
+
+  it("rejects an empty merged catalogue", () => {
+    expect(() => mergeSites([[], []])).toThrowError(/no sites/);
   });
 });

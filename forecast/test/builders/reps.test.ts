@@ -1027,6 +1027,28 @@ describe("buildReps", () => {
   it("enforces the regional maxNearestKm domain guard", () => {
     expect(REPS.maxNearestKm).toBe(25.0);
   });
+
+  it("skips out-of-domain sites when sampling scalar and wind members, and throws if none fall inside", async () => {
+    const away: Site = {
+      slug: "away",
+      name: "Away",
+      latitude: 10.0,
+      longitude: -50.0,
+      timeZone: "America/Toronto",
+    };
+    const file = ensembleFile((member) => 280.0 + member);
+    const scalars = await sampleScalarMembers(REPS, file, [SITE, away], "temperatureC", noJ2k);
+    expect(Object.keys(scalars[0]!)).toEqual(["dundee"]);
+    expect(scalars[0]!["dundee"]).toBe(280.0);
+
+    const winds = await sampleWindMembers(REPS, file, [SITE, away], noJ2k);
+    expect(Object.keys(winds[0]!.values)).toEqual(["dundee"]);
+    expect(Object.keys(winds[0]!.points!)).toEqual(["dundee"]);
+
+    await expect(sampleScalarMembers(REPS, file, [away], "temperatureC", noJ2k)).rejects.toThrow(
+      /outside the model grid/,
+    );
+  });
 });
 
 const catalogue = JSON.parse(readFileSync(packagedModelsPath(), "utf-8")) as {

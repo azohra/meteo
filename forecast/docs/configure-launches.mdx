@@ -12,7 +12,11 @@ the catalogue. If the engine is not installed yet, start with
 [Install](/docs/forecast/#install).
 
 Pass the catalogue path with `--sites` (or `METEO_SITES`). The CLI resolves
-the path on each run, so the file can live anywhere in your project.
+the path on each run, so the file can live anywhere in your project. Repeat
+`--sites` (or separate entries with commas in `METEO_SITES`) to merge multiple
+catalogues by `slug` — for example `--sites dataset --sites extra-sites.json`.
+Identical duplicate entries collapse; conflicting definitions for the same
+`slug` fail immediately.
 
 ## Catalogue shape
 
@@ -86,6 +90,7 @@ there. Once published, builders can read it directly via
 
 [Choose models](/docs/forecast/choosing-models/) to pick a `--model` slug,
 then [run one model](/docs/forecast/run-one-model/) with `--dry-run` to
-validate `sites.json` before downloading anything. A site outside a model's
-domain fails the build with an out-of-grid error instead of publishing a
-clamped boundary value.
+validate `sites.json` before downloading anything. Regional models skip any
+site outside their grid domain rather than publishing clamped boundary values,
+omitting skipped sites from `<model>/manifest.json` and failing only when no
+catalogued site falls inside the domain.

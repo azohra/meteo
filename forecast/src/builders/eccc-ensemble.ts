@@ -325,7 +325,10 @@ export async function latestCompleteRun(
 }
 
 const gridCache = new Map<string, Grid>();
-const gridPointsCache = new Map<string, { points: NearestGridpoint[]; indices: Uint32Array }>();
+const gridPointsCache = new Map<
+  string,
+  { activeSites: readonly EnsembleSite[]; points: NearestGridpoint[]; indices: Uint32Array }
+>();
 
 export function resetEnsembleGridCache(): void {
   gridCache.clear();
@@ -347,29 +350,35 @@ function cachedSitePoints(
   grid: Grid,
   sites: readonly EnsembleSite[],
   maxNearestKm: number | undefined,
-): { points: NearestGridpoint[]; indices: Uint32Array } {
+): { activeSites: readonly EnsembleSite[]; points: NearestGridpoint[]; indices: Uint32Array } {
   const cacheKey = [
     gKey,
+    `max=${maxNearestKm ?? "none"}`,
     ...sites.map((site) => `${site.slug},${site.latitude},${site.longitude}`),
   ].join("|");
   let entry = gridPointsCache.get(cacheKey);
   if (entry === undefined) {
-    const points = sites.map((site) => nearestGridpoint(grid, site.latitude, site.longitude));
-    const indices = Uint32Array.from(points, (point) => point.index);
-    entry = { points, indices };
-    gridPointsCache.set(cacheKey, entry);
-  }
-  if (maxNearestKm !== undefined) {
-    for (let i = 0; i < sites.length; i += 1) {
-      const point = entry.points[i]!;
-      if (point.distanceKm > maxNearestKm) {
-        const site = sites[i]!;
-        throw new Error(
-          `(${site.latitude}, ${site.longitude}) is outside the model grid ` +
-            `(nearest gridpoint ${point.distanceKm.toFixed(0)} km away)`,
-        );
+    const activeSites: EnsembleSite[] = [];
+    const points: NearestGridpoint[] = [];
+    let firstOutside: { site: EnsembleSite; distanceKm: number } | null = null;
+    for (const site of sites) {
+      const point = nearestGridpoint(grid, site.latitude, site.longitude);
+      if (maxNearestKm !== undefined && point.distanceKm > maxNearestKm) {
+        firstOutside ??= { site, distanceKm: point.distanceKm };
+        continue;
       }
+      activeSites.push(site);
+      points.push(point);
     }
+    if (activeSites.length === 0 && firstOutside !== null) {
+      throw new Error(
+        `(${firstOutside.site.latitude}, ${firstOutside.site.longitude}) is outside the model grid ` +
+          `(nearest gridpoint ${firstOutside.distanceKm.toFixed(0)} km away)`,
+      );
+    }
+    const indices = Uint32Array.from(points, (point) => point.index);
+    entry = { activeSites, points, indices };
+    gridPointsCache.set(cacheKey, entry);
   }
   return entry;
 }
@@ -380,7 +389,12 @@ async function sampleMembers<T>(
   sites: readonly EnsembleSite[],
   field: string,
   validateGrid: (grid: Grid) => void,
-  pack: (values: Record<string, number>, grid: Grid, points: readonly NearestGridpoint[]) => T,
+  pack: (
+    values: Record<string, number>,
+    grid: Grid,
+    points: readonly NearestGridpoint[],
+    activeSites: readonly EnsembleSite[],
+  ) => T,
   decodeJ2k?: DecodeJ2kAsync,
   decodeJ2kSampled?: DecodeJ2kSampled,
 ): Promise<Record<number, T>> {
@@ -388,6 +402,7 @@ async function sampleMembers<T>(
   const parsed: Array<{
     grib: GribField;
     grid: Grid;
+    activeSites: readonly EnsembleSite[];
     points: NearestGridpoint[];
     indices: Uint32Array;
     member: number;
@@ -396,10 +411,16 @@ async function sampleMembers<T>(
     for (const grib of parseFields(message)) {
       const { key, grid } = cachedGrid(grib.section3);
       validateGrid(grid);
-      const { points, indices } = cachedSitePoints(key, grid, sites, model.maxNearestKm);
+      const { activeSites, points, indices } = cachedSitePoints(
+        key,
+        grid,
+        sites,
+        model.maxNearestKm,
+      );
       parsed.push({
         grib,
         grid,
+        activeSites,
         points,
         indices,
         member: requiredPerturbationNumber(model, grib.section4, field),
@@ -407,23 +428,23 @@ async function sampleMembers<T>(
     }
   }
   await Promise.all(
-    parsed.map(async ({ grib, grid, points, indices, member }) => {
+    parsed.map(async ({ grib, grid, activeSites, points, indices, member }) => {
       const sampled = await sampleFieldValuesAsync(grib, indices, {
         ...(decodeJ2k !== undefined ? { decodeJ2k } : {}),
         ...(decodeJ2kSampled !== undefined ? { decodeJ2kSampled } : {}),
         missingValue: ECCODES_MISSING_VALUE,
       });
       const values: Record<string, number> = {};
-      for (let i = 0; i < sites.length; i += 1) {
+      for (let i = 0; i < activeSites.length; i += 1) {
         const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
-        values[sites[i]!.slug] = memberRequiredValue(
+        values[activeSites[i]!.slug] = memberRequiredValue(
           masked ? null : sampled.values[i],
           field,
-          sites[i]!,
+          activeSites[i]!,
           member,
         );
       }
-      members[member] = pack(values, grid, points);
+      members[member] = pack(values, grid, points, activeSites);
     }),
   );
   requireAllMembers(model, members, field);
@@ -483,11 +504,11 @@ export async function sampleWindMembers(
         }
       }
     },
-    (values, grid, points) => {
+    (values, grid, points, activeSites) => {
       const bySlug: Record<string, { latitude: number; longitude: number }> = {};
-      for (let i = 0; i < sites.length; i += 1) {
+      for (let i = 0; i < activeSites.length; i += 1) {
         const pt = points[i]!;
-        bySlug[sites[i]!.slug] = { latitude: pt.latitude, longitude: pt.longitude };
+        bySlug[activeSites[i]!.slug] = { latitude: pt.latitude, longitude: pt.longitude };
       }
       return grid.kind === "rotated"
         ? {
@@ -582,6 +603,7 @@ export interface BuildDocumentsResult {
   firstForecastHour: number;
   forecastHours: number;
   lastForecastHour: number;
+  sites: Site[];
   documents: EnsembleDocument[];
 }
 
@@ -615,7 +637,7 @@ async function sampleDocuments(
   model: EnsembleModel,
   referenceTime: string,
   forecastSlots: readonly ForecastSlot[],
-  sites: readonly Site[],
+  requestedSites: readonly Site[],
   stats: DownloadCounters,
   options: BuildDocumentsOptions,
   decodeJ2k: DecodeJ2kAsync,
@@ -627,17 +649,22 @@ async function sampleDocuments(
   const rawFetch = options.fetchBytes ?? ((url: string) => fetchBytes(url, { stats }));
   const wireFetch = (url: string): Promise<Uint8Array> => fetchGate(() => rawFetch(url));
 
+  let activeSites: readonly Site[] = requestedSites;
   const fetchMembers: FetchMembers = async (variableLevel, forecastHour, field) =>
     sampleScalarMembers(
       model,
       await wireFetch(model.fileUrl(variableLevel, runDate, runHour, forecastHour)),
-      sites,
+      activeSites,
       field,
       decodeJ2k,
       decodeJ2kSampled,
     );
 
   const rawTerrain = await fetchMembers(model.terrainVariable, 0, "model elevation");
+  const controlTerrain = rawTerrain[PERTURBATION_NUMBERS[0]!] ?? {};
+  const inDomain = requestedSites.filter((site) => site.slug in controlTerrain);
+  const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
+  activeSites = sites;
   const terrain: MemberValues = Object.fromEntries(
     Object.entries(rawTerrain).map(([member, memberValues]) => [
       member,
@@ -897,6 +924,7 @@ async function sampleDocuments(
     firstForecastHour: forecastSlots[0]!.forecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[lastHourIndex]!.forecastHour,
+    sites,
     documents,
   };
 }
@@ -966,6 +994,7 @@ export function aggregateHours(
 
 export interface EnsembleBuildOptions {
   sitesPath: string;
+  sites?: readonly Site[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;

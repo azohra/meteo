@@ -190,6 +190,53 @@ describe("site navigation", () => {
     );
   });
 
+  it("skips off-disk sites when at least one site falls inside the full disk", () => {
+    const navGranule = new FakeGranule();
+    const granule: GranuleReader = {
+      variable: (name) => {
+        if (name === "DSR") {
+          return {
+            attribute: () => 0,
+            values: () => new Float64Array(),
+            pixel: () => 512.0,
+          };
+        }
+        if (name === "DQF") {
+          return {
+            attribute: () => 0,
+            values: () => new Float64Array(),
+            pixel: () => 0,
+          };
+        }
+        return navGranule.variable(name);
+      },
+    };
+    const dundee: GoesSite = {
+      slug: "dundee",
+      name: "Dundee",
+      latitude: 49.291977,
+      longitude: -117.183569,
+    };
+    const antipode: GoesSite = {
+      slug: "antipode",
+      name: "Antipode",
+      latitude: 0.0,
+      longitude: 43.0,
+    };
+    const { indices, samples } = sampleSites(
+      granule,
+      PRODUCTS["goes18-dsr"],
+      [dundee, antipode],
+      null,
+    );
+    expect(Object.keys(indices)).toEqual(["dundee"]);
+    expect(samples).toEqual({ dundee: { value: 512.0, quality: 0 } });
+
+    expect(() => sampleSites(granule, PRODUCTS["goes18-dsr"], [antipode], null)).toThrow(
+      /outside the GOES-18 full-disk grid/,
+    );
+  });
+
   it("scan key stamps parse to UTC instants", () => {
     expect(
       scanKeyInstant(
