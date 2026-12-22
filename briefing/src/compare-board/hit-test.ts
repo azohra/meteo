@@ -1,10 +1,14 @@
 import type { CompareBoardRow, CompareBoardScene } from "./types.js";
 
-/** Minimum readable SVG width in px; narrower viewports scroll horizontally at 1:1. */
-export const COMPARE_BOARD_MIN_WIDTH = 900;
+/** Minimum SVG width in px for the 7-column tabular layout; narrower viewports switch to stacked per-model cards with zero horizontal scroll. */
+export const COMPARE_BOARD_MIN_WIDTH = 760;
+
+/** Minimum SVG width in px for the narrow stacked-card layout. */
+export const COMPARE_BOARD_STACKED_MIN_WIDTH = 280;
 
 /** Shared layout geometry for the reference SVG compare board and its hit-tester. */
 export const COMPARE_BOARD_LAYOUT = {
+  mode: "table" as const,
   pad: 12,
   headHeight: 30,
   rowHeight: 52,
@@ -32,6 +36,7 @@ export interface CompareBoardColumnRect {
 }
 
 export interface CompareBoardLayout {
+  readonly mode: "table" | "stacked";
   readonly pad: number;
   readonly headHeight: number;
   readonly rowHeight: number;
@@ -48,15 +53,53 @@ export interface CompareBoardLayout {
 /**
  * Resolves compare-board column geometry for an optional target width in px.
  * Omitting `widthPx` returns the canonical `COMPARE_BOARD_LAYOUT` (`1012px`).
- * Narrower targets clamp at `COMPARE_BOARD_MIN_WIDTH` so columns stay legible
- * inside a horizontal scroll container; wider targets expand the timeline lane
- * and give text columns extra breathing room so the board fills its container.
+ * Targets below `COMPARE_BOARD_MIN_WIDTH` switch to a stacked per-model card
+ * layout that fits the container width with zero horizontal scrolling and full
+ * 1:1 text legibility; wider targets expand the timeline lane and columns.
  */
 export function compareBoardLayout(widthPx?: number): CompareBoardLayout {
   if (widthPx === undefined || !Number.isFinite(widthPx) || widthPx <= 0) {
     return COMPARE_BOARD_LAYOUT;
   }
-  const target = Math.max(COMPARE_BOARD_MIN_WIDTH, Math.floor(widthPx));
+  const floored = Math.floor(widthPx);
+  if (floored < COMPARE_BOARD_MIN_WIDTH) {
+    const width = Math.max(COMPARE_BOARD_STACKED_MIN_WIDTH, floored);
+    const pad = COMPARE_BOARD_LAYOUT.pad;
+    const inner = width - 2 * pad;
+    const colGap = 8;
+    const launchW = Math.round((inner - 2 * colGap) * 0.43);
+    const gustW = Math.round((inner - 2 * colGap) * 0.22);
+    const aloftW = inner - 2 * colGap - launchW - gustW;
+    const launchX = pad;
+    const gustX = launchX + launchW + colGap;
+    const aloftX = gustX + gustW + colGap;
+    const topW = launchW;
+    const stormsX = gustX;
+    const stormsW = inner - topW - colGap;
+    return {
+      mode: "stacked",
+      pad,
+      headHeight: 24,
+      rowHeight: 136,
+      laneTop: 26,
+      laneHeight: 30,
+      barTop: 30,
+      barHeight: 9,
+      limitHeight: 4,
+      limitTops: { surfaceWind: 41, gust: 46, bandWind: 51 },
+      cols: {
+        model: { x: pad, w: inner },
+        lane: { x: pad, w: inner },
+        launch: { x: launchX, w: launchW },
+        gust: { x: gustX, w: gustW },
+        aloft: { x: aloftX, w: aloftW },
+        top: { x: pad, w: topW },
+        storms: { x: stormsX, w: stormsW },
+      },
+      width,
+    };
+  }
+  const target = floored;
   const delta = target - COMPARE_BOARD_LAYOUT.width;
   if (delta === 0) return COMPARE_BOARD_LAYOUT;
 
@@ -70,7 +113,25 @@ export function compareBoardLayout(widthPx?: number): CompareBoardLayout {
   let stormsW: number = base.storms.w;
 
   if (delta < 0) {
-    laneW += delta;
+    // Proportionally compact columns across the 1012 -> 760 span so tablet/narrow
+    // widths stay balanced without crushing the timeline lane alone.
+    const maxShrink = COMPARE_BOARD_LAYOUT.width - COMPARE_BOARD_MIN_WIDTH;
+    const t = Math.min(1, -delta / maxShrink);
+    const shrinkModel = Math.round(24 * t);
+    const shrinkLaunch = Math.round(28 * t);
+    const shrinkGust = Math.round(10 * t);
+    const shrinkAloft = Math.round(18 * t);
+    const shrinkTop = Math.round(16 * t);
+    const shrinkStorms = Math.round(28 * t);
+    const shrinkLane =
+      -delta - (shrinkModel + shrinkLaunch + shrinkGust + shrinkAloft + shrinkTop + shrinkStorms);
+    modelW -= shrinkModel;
+    laneW -= shrinkLane;
+    launchW -= shrinkLaunch;
+    gustW -= shrinkGust;
+    aloftW -= shrinkAloft;
+    topW -= shrinkTop;
+    stormsW -= shrinkStorms;
   } else {
     const extraModel = Math.round(delta * 0.14);
     const extraLaunch = Math.round(delta * 0.12);
@@ -195,6 +256,27 @@ export function compareBoardHitTest(
   const rowIndex = Math.floor((y - bodyTop) / layout.rowHeight);
   const row = scene.rows[rowIndex];
   if (row === undefined) return null;
+
+  if (layout.mode === "stacked") {
+    if (x < 0 || x >= layout.width) return null;
+    const dy = y - (bodyTop + rowIndex * layout.rowHeight);
+    if (dy < layout.laneTop) {
+      return { rowIndex, row, column: "model", laneFraction: null, timeMs: null };
+    }
+    if (dy < layout.laneTop + layout.laneHeight) {
+      const lane = layout.cols.lane;
+      const laneFraction = Math.min(1, Math.max(0, (x - lane.x) / lane.w));
+      const timeMs = scene.axis.startMs + laneFraction * (scene.axis.endMs - scene.axis.startMs);
+      return { rowIndex, row, column: "lane", laneFraction, timeMs };
+    }
+    if (dy < 103) {
+      const col: CompareBoardColumnKey =
+        x < layout.cols.gust.x ? "launch" : x < layout.cols.aloft.x ? "gust" : "aloft";
+      return { rowIndex, row, column: col, laneFraction: null, timeMs: null };
+    }
+    const col: CompareBoardColumnKey = x < layout.cols.storms.x ? "top" : "storms";
+    return { rowIndex, row, column: col, laneFraction: null, timeMs: null };
+  }
 
   let column: CompareBoardColumnKey | null = null;
   for (let i = 0; i < COLUMN_ORDER.length; i += 1) {

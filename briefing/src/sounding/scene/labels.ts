@@ -119,6 +119,13 @@ export interface LabelBox {
   y2: number;
 }
 
+export interface Segment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 export interface TriggerLabelInput {
   markerX: number;
   markerY: number;
@@ -140,6 +147,10 @@ export interface TriggerLabelSolveOptions {
   baseOffsetPx: number;
   gapX?: number;
   gapY?: number;
+  /** Primary trace polyline segments (Temperature, Dew point, Parcel) the label must avoid crossing. */
+  avoidSegments?: ReadonlyArray<Segment>;
+  /** Secondary guide segments (e.g. trigger dry adiabat) avoided when clean slots exist. */
+  softSegments?: ReadonlyArray<Segment>;
 }
 
 const LABEL_ASCENT_PX = 10;
@@ -149,11 +160,42 @@ export function boxesOverlap(a: LabelBox, b: LabelBox, padX = 0, padY = 0): bool
   return a.x1 < b.x2 + padX && a.x2 + padX > b.x1 && a.y1 < b.y2 + padY && a.y2 + padY > b.y1;
 }
 
+/** Exact Liang-Barsky test for whether a line segment intersects a padded axis-aligned box. */
+export function segmentIntersectsBox(seg: Segment, box: LabelBox, padX = 0, padY = 0): boolean {
+  const minX = box.x1 - padX;
+  const maxX = box.x2 + padX;
+  const minY = box.y1 - padY;
+  const maxY = box.y2 + padY;
+  const dx = seg.x2 - seg.x1;
+  const dy = seg.y2 - seg.y1;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return (
+    clip(-dx, seg.x1 - minX) &&
+    clip(dx, maxX - seg.x1) &&
+    clip(-dy, seg.y1 - minY) &&
+    clip(dy, maxY - seg.y1)
+  );
+}
+
 /**
  * Places the trigger-temperature (`Tc`) label inside the sounding plot without
- * overlapping any trace identity label, altitude mark label, or the trigger
- * marker triangle itself. Starts beside the marker on the base row and climbs
- * upward row-by-row until a clear slot is found.
+ * overlapping any trace identity label, altitude mark label, plotted trace
+ * curve (Temperature, Dew point, Parcel), or the trigger marker triangle
+ * itself. Scores candidate slots across rows to keep the label near the
+ * marker while staying completely clear of curve intersections.
  */
 export function solveTriggerLabel(
   input: TriggerLabelInput,
@@ -165,7 +207,10 @@ export function solveTriggerLabel(
   const minY = options.plotTop + 12;
   const gapX = options.gapX ?? 6;
   const gapY = options.gapY ?? 2;
+  const avoidSegments = options.avoidSegments ?? [];
+  const softSegments = options.softSegments ?? [];
   const tx = Math.min(maxX, Math.max(minX, input.markerX));
+  const baseY = options.plotBottom - options.baseOffsetPx;
   const preferEnd = tx > options.plotLeft + (options.plotRight - options.plotLeft) * 0.62;
 
   const makeCandidate = (
@@ -185,78 +230,88 @@ export function solveTriggerLabel(
     };
   };
 
-  let fallback: TriggerLabelPlacement = makeCandidate(
-    preferEnd ? tx - 6 : tx + 6,
-    Math.max(minY, options.plotBottom - options.baseOffsetPx),
-    preferEnd ? "end" : "start",
-  ).placement;
-  let bestOverlapArea = Number.POSITIVE_INFINITY;
-
-  const testCandidates = (
-    candidates: ReadonlyArray<{ placement: TriggerLabelPlacement; box: LabelBox }>,
-  ): TriggerLabelPlacement | null => {
-    for (const candidate of candidates) {
-      const collides = obstacles.some((obstacle) =>
-        boxesOverlap(candidate.box, obstacle, gapX, gapY),
-      );
-      if (!collides) return candidate.placement;
-
-      let overlapArea = 0;
-      for (const obstacle of obstacles) {
-        const ox = Math.max(
-          0,
-          Math.min(candidate.box.x2 + gapX, obstacle.x2) -
-            Math.max(candidate.box.x1, obstacle.x1 - gapX),
-        );
-        const oy = Math.max(
-          0,
-          Math.min(candidate.box.y2 + gapY, obstacle.y2) -
-            Math.max(candidate.box.y1, obstacle.y1 - gapY),
-        );
-        overlapArea += ox * oy;
-      }
-      if (overlapArea < bestOverlapArea) {
-        bestOverlapArea = overlapArea;
-        fallback = candidate.placement;
-      }
-    }
-    return null;
-  };
-
-  // Pass 1: test near-marker candidates (tx ± 6) across rows 0..2 BEFORE
-  // falling back to opposite-edge minX/maxX so Tc stays beside its triangle.
-  for (let row = 0; row <= 2; row += 1) {
-    const y = options.plotBottom - options.baseOffsetPx - row * options.rowHeightPx;
-    if (y < minY) break;
-    const near = preferEnd
-      ? [makeCandidate(tx - 6, y, "end"), makeCandidate(tx + 6, y, "start")]
-      : [makeCandidate(tx + 6, y, "start"), makeCandidate(tx - 6, y, "end")];
-    const hit = testCandidates(near);
-    if (hit !== null) return hit;
+  interface ScoredCandidate {
+    placement: TriggerLabelPlacement;
+    hasObstacle: number;
+    hardCurveHits: number;
+    obstacleArea: number;
+    softCurveHits: number;
+    distance: number;
   }
 
-  // Pass 2: full search across all rows including opposite-edge fallbacks.
+  let best: ScoredCandidate | null = null;
+  const isBetter = (a: ScoredCandidate, b: ScoredCandidate): boolean => {
+    if (a.hasObstacle !== b.hasObstacle) return a.hasObstacle < b.hasObstacle;
+    if (a.hardCurveHits !== b.hardCurveHits) return a.hardCurveHits < b.hardCurveHits;
+    if (a.obstacleArea !== b.obstacleArea) return a.obstacleArea < b.obstacleArea;
+    if (a.softCurveHits !== b.softCurveHits) return a.softCurveHits < b.softCurveHits;
+    return a.distance < b.distance;
+  };
+
+  const evaluate = (candidate: { placement: TriggerLabelPlacement; box: LabelBox }): void => {
+    const { placement, box } = candidate;
+    let obstacleArea = 0;
+    for (const obstacle of obstacles) {
+      if (!boxesOverlap(box, obstacle, gapX, gapY)) continue;
+      const ox = Math.max(
+        0,
+        Math.min(box.x2 + gapX, obstacle.x2) - Math.max(box.x1, obstacle.x1 - gapX),
+      );
+      const oy = Math.max(
+        0,
+        Math.min(box.y2 + gapY, obstacle.y2) - Math.max(box.y1, obstacle.y1 - gapY),
+      );
+      obstacleArea += ox * oy;
+    }
+    let hardCurveHits = 0;
+    for (const seg of avoidSegments) {
+      if (segmentIntersectsBox(seg, box, 3, 2)) hardCurveHits += 1;
+    }
+    let softCurveHits = 0;
+    for (const seg of softSegments) {
+      if (segmentIntersectsBox(seg, box, 2, 1)) softCurveHits += 1;
+    }
+    const dx = tx < box.x1 ? box.x1 - tx : tx > box.x2 ? tx - box.x2 : 0;
+    const dy = Math.abs(placement.y - baseY);
+    const scored: ScoredCandidate = {
+      placement,
+      hasObstacle: obstacleArea > 0 ? 1 : 0,
+      hardCurveHits,
+      obstacleArea,
+      softCurveHits,
+      distance: dx + dy * 1.15,
+    };
+    if (best === null || isBetter(scored, best)) best = scored;
+  };
+
   for (let row = 0; ; row += 1) {
-    const y = options.plotBottom - options.baseOffsetPx - row * options.rowHeightPx;
+    const y = baseY - row * options.rowHeightPx;
     if (y < minY) break;
 
     const candidates = preferEnd
       ? [
-          makeCandidate(tx - 6, y, "end"),
           makeCandidate(tx + 6, y, "start"),
+          makeCandidate(tx - 6, y, "end"),
+          ...(row >= 1 ? [makeCandidate(tx - input.widthPx / 2, y, "start")] : []),
           makeCandidate(maxX, y, "end"),
           makeCandidate(minX, y, "start"),
         ]
       : [
           makeCandidate(tx + 6, y, "start"),
           makeCandidate(tx - 6, y, "end"),
-          makeCandidate(maxX, y, "end"),
+          ...(row >= 1 ? [makeCandidate(tx - input.widthPx / 2, y, "start")] : []),
           makeCandidate(minX, y, "start"),
+          makeCandidate(maxX, y, "end"),
         ];
 
-    const hit = testCandidates(candidates);
-    if (hit !== null) return hit;
+    for (const candidate of candidates) {
+      evaluate(candidate);
+    }
   }
 
-  return fallback;
+  return (
+    (best as ScoredCandidate | null)?.placement ??
+    makeCandidate(preferEnd ? tx - 6 : tx + 6, Math.max(minY, baseY), preferEnd ? "end" : "start")
+      .placement
+  );
 }

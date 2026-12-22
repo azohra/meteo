@@ -28,7 +28,7 @@ import {
   yForAltitude,
 } from "../../scene/altitude-axis.js";
 import { resolveSoundingSelection } from "./hit-test.js";
-import { solveTriggerLabel, solveVerticalLabels, type LabelBox } from "./labels.js";
+import { solveTriggerLabel, solveVerticalLabels, type LabelBox, type Segment } from "./labels.js";
 import {
   DEFAULT_SOUNDING_OVERLAYS,
   type SoundingAdiabatCurve,
@@ -67,11 +67,11 @@ const TRACE_LABEL_BASE_OFFSET = 8;
 const TRACE_LEGEND_GAP_PX = 14;
 
 /* Mark labels: stacked apart when marks coincide, leader tick when nudged. */
-const MARK_LABEL_MIN_GAP = 14;
+const MARK_LABEL_MIN_GAP = 16;
 const MARK_LABEL_EDGE_PAD = 6;
 const MARK_LEADER_EDGE_PAD = 2.5;
-const MARK_LABEL_CHAR_PX = 6.0;
-const TRIGGER_LABEL_CHAR_PX = 6.4;
+const MARK_LABEL_CHAR_PX = 6.5;
+const TRIGGER_LABEL_CHAR_PX = 6.6;
 const DEFAULT_SOUNDING_BARB_MIN_GAP_PX = 20;
 
 interface TraceBands {
@@ -927,9 +927,9 @@ export function buildSoundingScene(
     };
 
     let solved = solveSides();
-    // Detect cross-side horizontal+vertical collisions (common on narrow plots when
-    // LCL, cloud base, and usable lift sit close in altitude on opposite sides) and
-    // collapse colliding peers onto the wider side so vertical stacking clears them.
+    // Detect cross-side horizontal+vertical collisions (common on narrow plots or when
+    // LCL, cloud base, BL top, and usable lift sit within ~150 m on opposite sides) and
+    // collapse colliding peers onto one side iteratively until every pair clears cleanly.
     const markBox = (ml: SoundingMarkLabel): LabelBox => {
       const w = Math.ceil(ml.text.length * MARK_LABEL_CHAR_PX);
       return {
@@ -939,20 +939,23 @@ export function buildSoundingScene(
         y2: ml.y + 3,
       };
     };
-    let movedAny = false;
-    const lefts = solved.filter((m) => m.anchor === "start");
-    const rights = solved.filter((m) => m.anchor === "end");
-    for (const l of lefts) {
-      const lb = markBox(l);
-      for (const r of rights) {
-        const rb = markBox(r);
-        if (lb.x1 < rb.x2 + 6 && lb.x2 + 6 > rb.x1 && lb.y1 < rb.y2 + 2 && lb.y2 + 2 > rb.y1) {
-          assignedSide.set(r.key, "left");
-          movedAny = true;
+    for (let pass = 0; pass < entries.length; pass += 1) {
+      let movedAny = false;
+      const lefts = solved.filter((m) => m.anchor === "start");
+      const rights = solved.filter((m) => m.anchor === "end");
+      for (const l of lefts) {
+        const lb = markBox(l);
+        for (const r of rights) {
+          const rb = markBox(r);
+          if (lb.x1 < rb.x2 + 10 && lb.x2 + 10 > rb.x1 && lb.y1 < rb.y2 + 4 && lb.y2 + 4 > rb.y1) {
+            assignedSide.set(r.key, "left");
+            movedAny = true;
+          }
         }
       }
+      if (!movedAny) break;
+      solved = solveSides();
     }
-    if (movedAny) solved = solveSides();
     markLabels.push(...solved);
   }
 
@@ -1051,7 +1054,20 @@ export function buildSoundingScene(
       : "";
     const trigX = x(triggerData.temperatureC);
     const trigY = y(floorM);
+    const trigTopX = x(topTempC);
+    const trigTopY = y(targetM);
     const labelText = `Tc ${displayT}${temperatureUnitLabel(units.temperature)}${timeSuffix}`;
+    const avoidSegments: Segment[] = [];
+    for (const trace of traces) {
+      for (let i = 0; i + 1 < trace.samples.length; i += 1) {
+        avoidSegments.push({
+          x1: trace.samples[i].x,
+          y1: trace.samples[i].y,
+          x2: trace.samples[i + 1].x,
+          y2: trace.samples[i + 1].y,
+        });
+      }
+    }
     const obstacles: LabelBox[] = [
       ...traces.map((trace) => ({
         x1: trace.label.chip.x1,
@@ -1084,13 +1100,15 @@ export function buildSoundingScene(
         plotBottom: plotTop + plotHeight,
         rowHeightPx: TRACE_LABEL_ROW_H,
         baseOffsetPx: TRACE_LABEL_BASE_OFFSET,
+        avoidSegments,
+        softSegments: [{ x1: trigX, y1: trigY, x2: trigTopX, y2: trigTopY }],
       },
     );
     triggerMark = {
       ...triggerData,
       x: trigX,
       y: trigY,
-      path: `M${short(trigX)} ${short(trigY)}L${short(x(topTempC))} ${short(y(targetM))}`,
+      path: `M${short(trigX)} ${short(trigY)}L${short(trigTopX)} ${short(trigTopY)}`,
       label: labelText,
       labelPlacement,
     };

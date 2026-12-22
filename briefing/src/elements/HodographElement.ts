@@ -299,10 +299,12 @@ export class HodographElement extends MeteoBriefingElement {
   #onKeyDown(event: KeyboardEvent): void {
     if (!this.#scene) return;
     if (event.key === "Escape") {
-      event.preventDefault();
-      this.#pinIdx = null;
-      this.#hoverIdx = null;
-      this.#updateSelection();
+      if (this.#pinIdx !== null || this.#hoverIdx !== null) {
+        event.preventDefault();
+        this.#pinIdx = null;
+        this.#hoverIdx = null;
+        this.#updateSelection();
+      }
       return;
     }
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -330,15 +332,50 @@ export class HodographElement extends MeteoBriefingElement {
     this.#readout.setAttribute("aria-live", this.#hoverIdx !== null ? "off" : "polite");
 
     if (!selection) {
-      this.#readout.replaceChildren(
-        h(
-          "span",
-          null,
-          this.#scene.climbBand?.shearVector
-            ? `${this.#scene.climbBand.label} · ${this.#scene.climbBand.shearVector.label}`
-            : BRIEFING_STRINGS.hodographHint,
-        ),
-      );
+      if (this.#scene.climbBand?.shearVector) {
+        this.#readout.replaceChildren(
+          h(
+            "span",
+            null,
+            `${this.#scene.climbBand.label} · ${this.#scene.climbBand.shearVector.label}`,
+          ),
+        );
+      } else if (this.#scene.points.length > 0) {
+        const sfc = this.#scene.points[0];
+        const peak = this.#scene.points.reduce(
+          (best, pt) => (pt.speedMps > best.speedMps ? pt : best),
+          sfc,
+        );
+        const summaryNodes: Node[] = [
+          h(
+            "span",
+            { class: "meteo-briefing-readout-item" },
+            h("span", { class: "meteo-briefing-readout-label" }, "Sfc"),
+            h(
+              "span",
+              { class: "meteo-briefing-readout-value" },
+              `${compassDirection(sfc.directionDeg)} ${formatSpeed(sfc.speedMps, this.#lastUnits.speed)}`,
+            ),
+          ),
+        ];
+        if (peak !== sfc) {
+          summaryNodes.push(
+            h(
+              "span",
+              { class: "meteo-briefing-readout-item" },
+              h("span", { class: "meteo-briefing-readout-label" }, "Peak"),
+              h(
+                "span",
+                { class: "meteo-briefing-readout-value" },
+                `${compassDirection(peak.directionDeg)} ${formatSpeed(peak.speedMps, this.#lastUnits.speed)} @ ${peak.label}`,
+              ),
+            ),
+          );
+        }
+        this.#readout.replaceChildren(...summaryNodes);
+      } else {
+        this.#readout.replaceChildren(h("span", null, this.#scene.capNote));
+      }
       return;
     }
 

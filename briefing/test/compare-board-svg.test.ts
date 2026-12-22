@@ -155,12 +155,36 @@ describe("renderCompareBoardSvg structure", () => {
     expect(midLayout.width).toBe(956);
     expect(midLayout.cols.lane.w).toBeLessThan(COMPARE_BOARD_LAYOUT.cols.lane.w);
 
-    // Narrow mobile widths clamp at COMPARE_BOARD_MIN_WIDTH so columns stay legible when scrolling.
+    // Narrow mobile widths switch to stacked per-model cards matching exact container width (zero horizontal scroll).
     const narrowLayout = compareBoardLayout(360);
-    expect(narrowLayout.width).toBe(COMPARE_BOARD_MIN_WIDTH);
-    expect(compareBoardDimensions(scene, { widthPx: 360 }).width).toBe(COMPARE_BOARD_MIN_WIDTH);
+    expect(narrowLayout.mode).toBe("stacked");
+    expect(narrowLayout.width).toBe(360);
+    expect(compareBoardDimensions(scene, { widthPx: 360 }).width).toBe(360);
+    const stackedSvg = renderCompareBoardSvg(scene, { widthPx: 360 });
+    expect(stackedSvg).toContain('viewBox="0 0 360 ');
+    expect(stackedSvg).toContain('width="360"');
+    expect(stackedSvg).toContain("LAUNCH m/s");
+    expect(stackedSvg).toContain("STORMS");
 
-    // Hit-testing uses the same responsive column boundaries.
+    // Stacked hit-testing maps model header, full-width lane, and metric rows accurately.
+    const stackedLaneHit = compareBoardHitTest(
+      scene,
+      narrowLayout.cols.lane.x + narrowLayout.cols.lane.w / 2,
+      narrowLayout.headHeight + narrowLayout.laneTop + 10,
+      { widthPx: 360 },
+    );
+    expect(stackedLaneHit?.rowIndex).toBe(0);
+    expect(stackedLaneHit?.column).toBe("lane");
+    expect(stackedLaneHit?.laneFraction).toBeCloseTo(0.5, 4);
+    const stackedStormsHit = compareBoardHitTest(
+      scene,
+      narrowLayout.cols.storms.x + 10,
+      narrowLayout.headHeight + 115,
+      { widthPx: 360 },
+    );
+    expect(stackedStormsHit?.column).toBe("storms");
+
+    // Wide hit-testing uses the same responsive column boundaries.
     const laneMidX = wideLayout.cols.lane.x + wideLayout.cols.lane.w / 2;
     const hit = compareBoardHitTest(scene, laneMidX, wideLayout.headHeight + 10, { widthPx: 1310 });
     expect(hit?.column).toBe("lane");
@@ -172,5 +196,92 @@ describe("renderCompareBoardSvg structure", () => {
       { widthPx: 1310 },
     );
     expect(stormsHit?.column).toBe("storms");
+    expect(COMPARE_BOARD_MIN_WIDTH).toBe(760);
+  });
+
+  it("renders human-readable quiet failure labels, collapses degenerate launch/run ranges, and hides zero-CAPE storm noise", () => {
+    const analyses = boardAnalyses();
+    const baseScene = buildCompareBoardScene(analyses, compareAnalyses(analyses), {
+      dateKey: "2026-08-09",
+      timeZone: "America/Vancouver",
+    });
+    const firstRow = baseScene.rows[0];
+    const customScene = {
+      ...baseScene,
+      rows: [
+        // Quiet row with raw internal tokens `wstar` and `depth`
+        {
+          ...firstRow,
+          member: "quiet-both",
+          model: "hrdps-continental",
+          vote: {
+            kind: "quiet" as const,
+            failed: ["wstar" as const, "depth" as const],
+            peakThermalVelocityMps: 0.4,
+            peakLiftDepthM: 120,
+          },
+          windows: [],
+          launch: null,
+          storms: {
+            source: "capTiming" as const,
+            verdict: "noInstability" as const,
+            cadence: "hourly" as const,
+            stepHours: 1,
+            peakCapeJkg: 0,
+            peakCapeAt: {
+              at: { validAt: "2026-08-09T19:00:00Z", local: "2026-08-09T12:00" },
+              atMs: Date.parse("2026-08-09T19:00:00Z"),
+              x: 0.5,
+            },
+            capBreak: null,
+            capeAtBreakJkg: null,
+            precipStartsAt: null,
+            peakPrecipMmHr: null,
+            precipSemantics: null,
+            noPrecipAboveThreshold: true,
+          },
+        },
+        // Single-instant window with identical calm start & end endpoints (`· 3` === `· 3`)
+        {
+          ...firstRow,
+          member: "degenerate-launch",
+          model: "rdps",
+          launch: {
+            window: {
+              start: { validAt: "2026-08-09T19:00:00Z", local: "2026-08-09T12:00" },
+              end: { validAt: "2026-08-09T19:00:00Z", local: "2026-08-09T12:00" },
+            },
+            start: { speedMps: 0.8, directionDeg: null },
+            end: { speedMps: 0.8, directionDeg: null },
+            peakLift: {
+              speedMps: 0.8,
+              directionDeg: null,
+              at: {
+                at: { validAt: "2026-08-09T19:00:00Z", local: "2026-08-09T12:00" },
+                atMs: Date.parse("2026-08-09T19:00:00Z"),
+                x: 0.5,
+              },
+            },
+            netVeerDeg: 0,
+            directionFloorMps: 1,
+          },
+        },
+      ],
+    };
+
+    const rendered = renderCompareBoardSvg(customScene, { units: { speed: "kmh", altitude: "m" } });
+    // Raw internal tokens never leak into human-facing board text or tooltips.
+    expect(rendered).not.toContain("wstar");
+    expect(rendered).not.toContain("depth");
+    expect(rendered).toContain("weak, shallow lift");
+    // Identical start and end launch speeds collapse into a single value with no `→` or `veer 0°`.
+    expect(rendered).toContain(">· 3 km/h</text>");
+    expect(rendered).not.toContain("· 3 → · 3");
+    expect(rendered).not.toContain("veer 0°");
+    // Zero-CAPE noInstability renders blank rather than noisy `no instability / CAPE 0 J/kg`.
+    expect(rendered).not.toContain("CAPE 0 J/kg");
+    // Single-instant exceedance run in golden row renders `at 12:00`, never `12:00–12:00`.
+    expect(svg).toContain("at 12:00");
+    expect(svg).not.toContain("12:00–12:00");
   });
 });

@@ -38,6 +38,8 @@ export interface KeyStabilityClass {
 export interface KeyStabilityGroup {
   id: string;
   label: string;
+  /** Optional concise fallback used on narrow viewports before resorting to ellipsis truncation. */
+  shortLabel?: string;
   span: number;
 }
 
@@ -131,7 +133,12 @@ const KEY_RAMP_ORDER: ReadonlyArray<{
 
 const STABILITY_GROUPS: ReadonlyArray<KeyStabilityGroup> = [
   { id: "stab-group-unstable", label: "Unstable", span: 2 },
-  { id: "stab-group-conditional", label: "Conditional instability", span: 3 },
+  {
+    id: "stab-group-conditional",
+    label: "Conditional instability",
+    shortLabel: "Conditional",
+    span: 3,
+  },
   { id: "stab-group-stable", label: "Stable", span: 1 },
   { id: "stab-group-inverted", label: "Inverted", span: 2 },
 ];
@@ -230,6 +237,7 @@ export function buildKeySpec(scene: MeteogramScene, options: KeySpecOptions = {}
           groups: STABILITY_GROUPS.map((group) => ({
             ...group,
             label: labels[group.id] ?? group.label,
+            ...(labels[group.id] !== undefined ? { shortLabel: undefined } : {}),
           })),
         }
       : null,
@@ -268,7 +276,7 @@ export function buildKeySpec(scene: MeteogramScene, options: KeySpecOptions = {}
       scene.stationOverlay && scene.stationOverlay.marks.length > 0
         ? {
             id: "meteo-gram-station",
-            label: labels["meteo-gram-station"] ?? scene.stationOverlay.provenanceLabel,
+            label: labels["meteo-gram-station"] ?? "Station observation",
           }
         : null,
   };
@@ -299,6 +307,7 @@ export interface KeyLayoutRow {
 export interface KeyLayoutStability {
   title: string;
   titleX: number;
+  titleY: number;
   barX: number;
   barTop: number;
   barHeight: number;
@@ -430,7 +439,13 @@ export function layoutKeySpec(spec: KeySpec, options: { maxWidthPx?: number } = 
       ? Math.max(options.maxWidthPx, maxRowWidth + 2 * KEY_PAD)
       : Math.max(maxRowWidth, minStabilityWidth) + 2 * KEY_PAD;
   const rowBottom = wrappedRows.length > 0 ? 6 + wrappedRows.length * KEY_ROW_H : 6;
-  const barTop = rowBottom + 14;
+  const stackStabilityTitle = Boolean(
+    spec.stability &&
+    options.maxWidthPx !== undefined &&
+    options.maxWidthPx > 0 &&
+    (width - 2 * KEY_PAD - titleWidth) / spec.stability.classes.length < KEY_MIN_CELL_W,
+  );
+  const barTop = stackStabilityTitle ? rowBottom + 28 : rowBottom + 14;
   const height = spec.stability ? barTop + KEY_BAR_H + 10 : rowBottom + 6;
 
   const rows: KeyLayoutRow[] = wrappedRows.map((row, rowIndex) => {
@@ -451,8 +466,11 @@ export function layoutKeySpec(spec: KeySpec, options: { maxWidthPx?: number } = 
 
   let stability: KeyLayoutStability | null = null;
   if (spec.stability) {
-    const barX = KEY_PAD + titleWidth;
-    const cellW = (width - 2 * KEY_PAD - titleWidth) / spec.stability.classes.length;
+    const barX = stackStabilityTitle ? KEY_PAD : KEY_PAD + titleWidth;
+    const titleY = stackStabilityTitle ? rowBottom + 10 : barTop + KEY_BAR_H / 2 + 3;
+    const cellW =
+      (width - 2 * KEY_PAD - (stackStabilityTitle ? 0 : titleWidth)) /
+      spec.stability.classes.length;
     const classes = spec.stability.classes.map((entry, index) => ({
       className: entry.className,
       label: entry.label,
@@ -465,11 +483,17 @@ export function layoutKeySpec(spec: KeySpec, options: { maxWidthPx?: number } = 
     }));
     let offset = 0;
     const groups = spec.stability.groups.map((group) => {
-      const maxPx = group.span * cellW - 8;
-      const label =
+      const maxPx = group.span * cellW - 4;
+      const candidate =
         group.label.length * KEY_GROUP_CHAR_PX <= maxPx
           ? group.label
-          : `${group.label.slice(0, Math.max(1, Math.floor(maxPx / KEY_GROUP_CHAR_PX) - 1))}…`;
+          : group.shortLabel && group.shortLabel.length * KEY_GROUP_CHAR_PX <= maxPx
+            ? group.shortLabel
+            : (group.shortLabel ?? group.label);
+      const label =
+        candidate.length * KEY_GROUP_CHAR_PX <= maxPx
+          ? candidate
+          : `${candidate.slice(0, Math.max(1, Math.floor(maxPx / KEY_GROUP_CHAR_PX) - 1))}…`;
       const x = barX + (offset + group.span / 2) * cellW;
       offset += group.span;
       return { x, label };
@@ -477,6 +501,7 @@ export function layoutKeySpec(spec: KeySpec, options: { maxWidthPx?: number } = 
     stability = {
       title,
       titleX: KEY_PAD,
+      titleY,
       barX,
       barTop,
       barHeight: KEY_BAR_H,

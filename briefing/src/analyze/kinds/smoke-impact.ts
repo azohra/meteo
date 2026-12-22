@@ -70,11 +70,17 @@ interface SmokeRow {
   companion: number;
 }
 
+export interface SmokeImpactResult {
+  findings: SmokeImpactFinding[];
+  /** True when either profile smoke or a joined smoke document matched at least one hour (even if smoke concentration was zero). */
+  matched: boolean;
+}
+
 export function findSmokeImpact(
   context: Context,
   windows: ThermalWindowFinding[],
   smoke: SmokeDocument | null,
-): SmokeImpactFinding[] {
+): SmokeImpactResult {
   const { profile } = context;
 
   const windowHoursByDay = new Map<LocalDayKey, Set<string>>();
@@ -94,6 +100,8 @@ export function findSmokeImpact(
     const semantics = isSmokeAwareProfile(profile) ? "radiativelyCoupled" : "passive";
     const findings: SmokeImpactProfileFinding[] = [];
     for (const [day, rows] of groupByDay(profileRows, context)) {
+      const surfacePeak = surfacePeakOf(rows, context);
+      if (surfacePeak.peakSurfaceUgm3 <= 0) continue;
       const window = duringWindowOf(rows, windowHoursByDay.get(day));
       const aotPeak = companionPeakOf(rows);
       findings.push({
@@ -101,7 +109,7 @@ export function findSmokeImpact(
         source: "profile",
         day,
         semantics,
-        ...surfacePeakOf(rows, context),
+        ...surfacePeak,
         peakAot: round3(aotPeak.companion),
         peakAotAt: context.cite(aotPeak.validAt),
         duringWindow: window && {
@@ -115,10 +123,10 @@ export function findSmokeImpact(
         },
       });
     }
-    return findings;
+    return { findings, matched: true };
   }
 
-  if (!smoke) return [];
+  if (!smoke) return { findings: [], matched: false };
   const smokeByValidAt = smokeHoursByValidAt(smoke);
   const joinedRows: SmokeRow[] = [];
   for (const hour of profile.hours) {
@@ -129,7 +137,7 @@ export function findSmokeImpact(
     if (surfaceUgm3 === null || companion === null) continue;
     joinedRows.push({ validAt: hour.validAt, surfaceUgm3, companion });
   }
-  if (joinedRows.length === 0) return [];
+  if (joinedRows.length === 0) return { findings: [], matched: false };
 
   const profileHoursByDay = new Map<LocalDayKey, number>();
   for (const hour of profile.hours) {
@@ -139,6 +147,8 @@ export function findSmokeImpact(
 
   const findings: SmokeImpactJoinedFinding[] = [];
   for (const [day, rows] of groupByDay(joinedRows, context)) {
+    const surfacePeak = surfacePeakOf(rows, context);
+    if (surfacePeak.peakSurfaceUgm3 <= 0) continue;
     const window = duringWindowOf(rows, windowHoursByDay.get(day));
     const columnPeak = companionPeakOf(rows);
     findings.push({
@@ -146,7 +156,7 @@ export function findSmokeImpact(
       source: "joined",
       day,
       semantics: "passive",
-      ...surfacePeakOf(rows, context),
+      ...surfacePeak,
       peakColumnMgm2: round1(columnPeak.companion),
       peakColumnAt: context.cite(columnPeak.validAt),
       smokeRun: { model: smoke.model, referenceTime: smoke.run.referenceTime },
@@ -162,7 +172,7 @@ export function findSmokeImpact(
       },
     });
   }
-  return findings;
+  return { findings, matched: true };
 }
 
 function groupByDay(rows: SmokeRow[], context: Context): Map<LocalDayKey, SmokeRow[]> {

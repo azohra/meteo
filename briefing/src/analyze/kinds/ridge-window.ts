@@ -1,10 +1,11 @@
-import { inDirectionArcs, solarEventsForDate } from "@azohra/meteo.core";
+import { inDirectionArcs } from "@azohra/meteo.core";
 import type { ForecastHour } from "../../contract.js";
 import { localDateKey } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
 import { componentsToWind, windToComponents } from "../../derive/wind.js";
 import { windowTouchedDays, type ThermalWindowFinding } from "./thermal-window.js";
 import {
+  createDaylightChecker,
   leadHoursTo,
   resolveLaunchArcs,
   round2,
@@ -51,8 +52,6 @@ export interface RidgeWindowFinding {
   };
 }
 
-const TWILIGHT_BUFFER_MS = 30 * 60_000;
-
 export function findRidgeWindows(
   context: Context,
   windows: ThermalWindowFinding[],
@@ -68,29 +67,11 @@ export function findRidgeWindows(
   const { profile, steps, timeZone } = context;
   const limits = context.thresholds.ridgeWindow;
   const thermalDays = new Set(windows.flatMap((window) => windowTouchedDays(window, timeZone)));
-
-  const solarBoundsByDay = new Map<LocalDayKey, { startMs: number; endMs: number } | null>();
-  const isDaylight = (hour: ForecastHour, day: LocalDayKey): boolean => {
-    let bounds = solarBoundsByDay.get(day);
-    if (bounds === undefined) {
-      const events = solarEventsForDate(day, profile.site.latitude, profile.site.longitude);
-      bounds =
-        events === null
-          ? null
-          : {
-              startMs: events.sunrise.getTime() - TWILIGHT_BUFFER_MS,
-              endMs: events.sunset.getTime() + TWILIGHT_BUFFER_MS,
-            };
-      solarBoundsByDay.set(day, bounds);
-    }
-    if (bounds === null) return true;
-    const ms = Date.parse(hour.validAt);
-    return ms >= bounds.startMs && ms <= bounds.endMs;
-  };
+  const isDaylight = createDaylightChecker(profile.site.latitude, profile.site.longitude);
 
   const qualifies = (hour: ForecastHour): boolean => {
     const day = localDateKey(hour.validAt, timeZone);
-    if (!isDaylight(hour, day)) return false;
+    if (!isDaylight(hour.validAt, day)) return false;
     const speedMps = p50(hour.surface.windSpeedMps);
     const directionDeg = p50(hour.surface.windDirectionDeg);
     if (speedMps === null || directionDeg === null) return false;

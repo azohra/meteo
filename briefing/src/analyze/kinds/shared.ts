@@ -1,4 +1,4 @@
-import { normalizeDegrees, type DirectionArc } from "@azohra/meteo.core";
+import { normalizeDegrees, solarEventsForDate, type DirectionArc } from "@azohra/meteo.core";
 import type { ForecastHour, SiteContext, SiteContextEntry, SiteForecast } from "../../contract.js";
 import { ensureTimeZone, localDateKey, localIsoMinute } from "../../derive/day-window.js";
 import { p50 } from "../../derive/ensemble.js";
@@ -186,6 +186,37 @@ export function resolveSiteContextEntry(
     return siteContext.sites[siteId] ?? null;
   }
   return siteContext;
+}
+
+const TWILIGHT_BUFFER_MS = 30 * 60_000;
+
+/**
+ * Returns a cached predicate checking whether a forecast hour falls within
+ * civil daylight / flying hours (sunrise − 30 min to sunset + 30 min) for its
+ * local day. Falls back to `true` when polar solar bounds are unavailable.
+ */
+export function createDaylightChecker(
+  latitude: number,
+  longitude: number,
+): (validAt: string, day: LocalDayKey) => boolean {
+  const boundsByDay = new Map<LocalDayKey, { startMs: number; endMs: number } | null>();
+  return (validAt, day) => {
+    let bounds = boundsByDay.get(day);
+    if (bounds === undefined) {
+      const events = solarEventsForDate(day, latitude, longitude);
+      bounds =
+        events === null
+          ? null
+          : {
+              startMs: events.sunrise.getTime() - TWILIGHT_BUFFER_MS,
+              endMs: events.sunset.getTime() + TWILIGHT_BUFFER_MS,
+            };
+      boundsByDay.set(day, bounds);
+    }
+    if (bounds === null) return true;
+    const ms = Date.parse(validAt);
+    return ms >= bounds.startMs && ms <= bounds.endMs;
+  };
 }
 
 export interface ResolvedLaunchArcs {

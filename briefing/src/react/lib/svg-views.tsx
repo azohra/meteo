@@ -289,16 +289,19 @@ export function CompareBoardSvg({
   includeStylesheet?: boolean;
   onSelectModel?: (model: string, row: CompareBoardRow) => void;
 }) {
-  return renderSvgNode(
-    buildCompareBoardSvgNode(scene, {
-      idPrefix,
-      units,
-      selectedModel,
-      modelLabels,
-      selectableModels,
-      widthPx,
-      onSelectModel,
-      stylesheet: includeStylesheet ? undefined : null,
-    }),
-  );
+  const tree = buildCompareBoardSvgNode(scene, {
+    idPrefix,
+    units,
+    selectedModel,
+    modelLabels,
+    selectableModels,
+    widthPx,
+    onSelectModel,
+    stylesheet: includeStylesheet ? undefined : null,
+  });
+  const props = toReactSvgProps(tree.attrs);
+  const children = tree.children?.map((child, idx) => renderSvgChild(child, idx));
+  return children && children.length > 0
+    ? createElement(tree.tag, props, ...children)
+    : createElement(tree.tag, props);
 }

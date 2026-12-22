@@ -345,15 +345,15 @@
 .meteo-briefing-stage {
   position: relative;
   width: 100%;
+  min-width: 0;
   max-width: 100%;
   border-radius: 8px;
   cursor: crosshair;
   touch-action: pan-y;
 }
 
-/* Intrinsic 1:1 sizing via SVG width/height attributes; soundings, hodographs,
-   and keys scale smoothly to narrow viewports while Meteograms scroll horizontally
-   at 1:1 whenever minColumnWidthPx exceeds the stage width. */
+/* Intrinsic 1:1 sizing via SVG width/height attributes; charts fit their
+   measured container width cleanly with zero horizontal scroll on mobile. */
 .meteo-briefing-stage svg,
 .meteo-briefing-key svg {
   display: block;
@@ -362,14 +362,8 @@
 }
 
 .meteo-briefing-meteogram .meteo-briefing-stage {
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-x pan-y;
-}
-
-.meteo-briefing-meteogram .meteo-briefing-stage svg {
-  max-width: none;
+  overflow-x: hidden;
+  touch-action: pan-y;
 }
 
 .meteo-briefing-hodograph .meteo-briefing-stage {
@@ -405,14 +399,13 @@
 
 .meteo-briefing-compare-scroll {
   width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+  overflow-x: hidden;
 }
 
 .meteo-briefing-compare-scroll svg {
   display: block;
-  max-width: none;
+  max-width: 100%;
   height: auto;
 }
 
@@ -523,6 +516,17 @@
   background: var(--meteo-surface-raised, light-dark(#f4f6f9, #212d3a));
   border: 1px dashed var(--meteo-border, light-dark(#dbe2e9, #2b3844));
   border-radius: var(--meteo-radius, 12px);
+}
+
+@media (max-width: 520px) {
+  .meteo-briefing-card {
+    padding: 0.55rem 0.5rem;
+  }
+
+  .meteo-briefing-readout {
+    min-height: 3.1rem;
+    align-content: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

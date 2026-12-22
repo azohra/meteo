@@ -97,6 +97,10 @@ import {
 const PROFILE_GAP = 8;
 const MARGIN_LEFT = 60;
 const MARGIN_RIGHT = 60;
+const COMPACT_WIDTH_THRESHOLD = 520;
+const COMPACT_MARGIN_LEFT = 52;
+const COMPACT_MARGIN_RIGHT = 44;
+const STATION_EDGE_INSET_PX = 12;
 const DEFAULT_COLUMN_WIDTH = 44;
 const DEFAULT_PLOT_HEIGHT = 290;
 const HOUR_LABEL_DY = 18;
@@ -1004,6 +1008,7 @@ export function prepareMeteogramData(
   const normalizedStationSeries = options.stationObservations
     ? extractObservedStationSeries(options.stationObservations)
     : null;
+  const maxStationOffset = Math.max(0, hourTimesMs.length - 1);
   const allStationInWindow =
     normalizedStationSeries && normalizedStationSeries.points.length > 0 && hourTimesMs.length > 0
       ? normalizedStationSeries.points
@@ -1011,8 +1016,12 @@ export function prepareMeteogramData(
           .filter(
             (
               entry,
-            ): entry is { point: NormalizedStationSeries["points"][number]; offset: number } =>
-              entry.offset !== null,
+            ): entry is { point: NormalizedStationSeries["points"][number]; offset: number } => {
+              if (entry.offset === null) return false;
+              return hourTimesMs.length === 1
+                ? Math.abs(entry.offset) <= 0.25
+                : entry.offset >= 0 && entry.offset <= maxStationOffset;
+            },
           )
       : [];
   const hasStationObservationsInWindow = allStationInWindow.length > 0;
@@ -1183,10 +1192,14 @@ export function layoutMeteogramScene(
   options: MeteogramLayoutOptions = {},
 ): MeteogramScene {
   const { hours, overlays, units, floorM, topM, launchElevationM, launchWindows } = data;
+  const compactMargins =
+    options.widthPx !== undefined && options.widthPx <= COMPACT_WIDTH_THRESHOLD;
+  const marginLeft = compactMargins ? COMPACT_MARGIN_LEFT : MARGIN_LEFT;
+  const marginRight = compactMargins ? COMPACT_MARGIN_RIGHT : MARGIN_RIGHT;
   const fitColumns = Math.max(hours.length, Math.max(1, Math.floor(options.fitMinColumns ?? 1)));
   let columnWidth =
     options.widthPx !== undefined
-      ? Math.max(1, (options.widthPx - MARGIN_LEFT - MARGIN_RIGHT) / fitColumns)
+      ? Math.max(1, (options.widthPx - marginLeft - marginRight) / fitColumns)
       : (options.columnWidthPx ?? DEFAULT_COLUMN_WIDTH);
   if (options.maxColumnWidthPx !== undefined) {
     columnWidth = Math.min(columnWidth, options.maxColumnWidthPx);
@@ -1196,12 +1209,49 @@ export function layoutMeteogramScene(
   }
 
   const plotWidth = columnWidth * Math.max(hours.length, 1);
-  const stripGeometry: StripGeometry = { marginLeft: MARGIN_LEFT, columnWidth, plotWidth };
+  const stripGeometry: StripGeometry = { marginLeft, columnWidth, plotWidth };
   const plotTop = data.stackGeometry.height + PROFILE_GAP;
-  const width = MARGIN_LEFT + plotWidth + MARGIN_RIGHT;
+  const width = marginLeft + plotWidth + marginRight;
+  const barbScale = options.barbScale ?? pitchBarbScale(columnWidth);
+  const barbFootprint = 2 * BARB_GLYPH_RADIUS * barbScale;
+
+  // Keep observed station marks cleanly inset from the left/right clip boundaries so
+  // barbs, wind speeds, and temperatures are never sliced in half at the lane edges.
+  const stationMinX = marginLeft + STATION_EDGE_INSET_PX;
+  const stationMaxX = marginLeft + plotWidth - STATION_EDGE_INSET_PX;
+  const insetStationEntries =
+    data.stationSeries && data.stationInWindow.length > 0
+      ? data.stationInWindow.filter(({ offset }) => {
+          const px = marginLeft + offset * columnWidth + columnWidth / 2;
+          return px >= stationMinX && px <= stationMaxX;
+        })
+      : [];
+  const selectedStationEntries: Array<(typeof insetStationEntries)[number]> = [];
+  if (insetStationEntries.length > 0) {
+    const minSpacingPx = Math.max(30, Math.min(columnWidth - 2, barbFootprint * 0.8));
+    for (let i = 0; i < insetStationEntries.length; i += 1) {
+      const entry = insetStationEntries[i];
+      const px = marginLeft + entry.offset * columnWidth + columnWidth / 2;
+      const isLast = i === insetStationEntries.length - 1;
+      if (selectedStationEntries.length === 0) {
+        selectedStationEntries.push(entry);
+        continue;
+      }
+      const prevPx =
+        marginLeft +
+        selectedStationEntries[selectedStationEntries.length - 1].offset * columnWidth +
+        columnWidth / 2;
+      if (px - prevPx >= minSpacingPx) {
+        selectedStationEntries.push(entry);
+      } else if (isLast) {
+        selectedStationEntries[selectedStationEntries.length - 1] = entry;
+      }
+    }
+  }
+
   const surfaceTemperatureRow = overlays.surfaceTemperature && hours.length > 0;
   const windWindowRow = launchWindows.length > 0;
-  const hasStationLane = Boolean(data.stationSeries && data.stationInWindow.length > 0);
+  const hasStationLane = Boolean(data.stationSeries && selectedStationEntries.length > 0);
   const chromeBelowPlot =
     (windWindowRow ? WIND_WINDOW_ROW_PX : 0) +
     HOUR_LABEL_DY +
@@ -1218,7 +1268,7 @@ export function layoutMeteogramScene(
 
   const altitudeScale = { plotTop, plotHeight, floorM, topM };
   const y = (altitudeM: number) => yForAltitude(altitudeScale, altitudeM);
-  const x = (index: number) => MARGIN_LEFT + index * columnWidth;
+  const x = (index: number) => marginLeft + index * columnWidth;
   const xCenter = (index: number) => x(index) + columnWidth / 2;
 
   const strips = layoutStrips([...data.stripSpecs], {
@@ -1227,7 +1277,7 @@ export function layoutMeteogramScene(
   });
 
   const fields = resolveFieldsForFrame(data, {
-    plotLeft: MARGIN_LEFT,
+    plotLeft: marginLeft,
     plotTop,
     plotBottom,
     plotWidth,
@@ -1327,8 +1377,6 @@ export function layoutMeteogramScene(
     }
   }
 
-  const barbScale = options.barbScale ?? pitchBarbScale(columnWidth);
-  const barbFootprint = 2 * BARB_GLYPH_RADIUS * barbScale;
   const barbStride =
     options.barbStride === undefined || options.barbStride === "auto"
       ? Math.max(1, Math.ceil(barbFootprint / columnWidth))
@@ -1517,14 +1565,14 @@ export function layoutMeteogramScene(
     }
     if (launch) {
       occupied.push({
-        x1: MARGIN_LEFT + 5,
-        x2: MARGIN_LEFT + 9 + launch.label.length * 6.2,
+        x1: marginLeft + 5,
+        x2: marginLeft + 9 + launch.label.length * 6.2,
         y1: launch.y - 16,
         y2: launch.y + 2,
       });
     }
-    const plotMinX = MARGIN_LEFT + 4;
-    const plotMaxX = MARGIN_LEFT + plotWidth - 4;
+    const plotMinX = marginLeft + 4;
+    const plotMaxX = marginLeft + plotWidth - 4;
     const plotMinY = plotTop + 12;
     const plotMaxY = plotBottom - 4;
 
@@ -1584,9 +1632,8 @@ export function layoutMeteogramScene(
   }
 
   let stationOverlay: StationOverlay | null = null;
-  if (data.stationSeries && data.stationInWindow.length > 0) {
+  if (data.stationSeries && selectedStationEntries.length > 0) {
     const stationSeries = data.stationSeries;
-    const inWindow = data.stationInWindow;
     const stationElevationM =
       stationSeries.elevationM !== null &&
       stationSeries.elevationM >= floorM &&
@@ -1604,27 +1651,8 @@ export function layoutMeteogramScene(
     const tempLabelY = laneTop + STATION_LANE_TEMP_DY;
     const stationBarbScale = Math.min(barbScale, 0.58);
 
-    const minSpacingPx = Math.max(30, Math.min(columnWidth - 2, barbFootprint * 0.8));
-    const selected: Array<(typeof inWindow)[number]> = [];
-    for (let i = 0; i < inWindow.length; i += 1) {
-      const entry = inWindow[i];
-      const px = MARGIN_LEFT + entry.offset * columnWidth + columnWidth / 2;
-      const isLast = i === inWindow.length - 1;
-      if (selected.length === 0) {
-        selected.push(entry);
-        continue;
-      }
-      const prevPx =
-        MARGIN_LEFT + selected[selected.length - 1].offset * columnWidth + columnWidth / 2;
-      if (px - prevPx >= minSpacingPx) {
-        selected.push(entry);
-      } else if (isLast) {
-        selected[selected.length - 1] = entry;
-      }
-    }
-
-    const marks: StationObservationMark[] = selected.map(({ point, offset }) => {
-      const markX = MARGIN_LEFT + offset * columnWidth + columnWidth / 2;
+    const marks: StationObservationMark[] = selectedStationEntries.map(({ point, offset }) => {
+      const markX = marginLeft + offset * columnWidth + columnWidth / 2;
       const speedKmh = point.windSpeedMps === null ? null : msToKmh(point.windSpeedMps);
       const gustKmh = point.windGustMps === null ? null : msToKmh(point.windGustMps);
       let barb: StationObservationMark["barb"] = null;
@@ -1671,7 +1699,7 @@ export function layoutMeteogramScene(
       };
     });
 
-    const lastObservedAt = inWindow[inWindow.length - 1].point.observedAt;
+    const lastObservedAt = insetStationEntries[insetStationEntries.length - 1].point.observedAt;
     stationOverlay = {
       stationName: stationSeries.stationName,
       stationId: stationSeries.stationId,
@@ -1695,7 +1723,7 @@ export function layoutMeteogramScene(
     height,
     ariaLabel: sceneAriaLabel(data.profile, data.hourValidAts, data.timeZone, ariaHour),
     scales: {
-      plotLeft: MARGIN_LEFT,
+      plotLeft: marginLeft,
       plotTop,
       plotWidth,
       plotHeight,

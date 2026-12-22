@@ -380,10 +380,15 @@ export class SiteOverviewElement extends MeteoBriefingElement {
               )
             : h("span", { class: "meteo-briefing-badge" }, "quiet");
 
+      const formatWindowClock = (start: { local: string }, end: { local: string }) => {
+        const s = start.local.slice(11);
+        const e = end.local.slice(11);
+        return s === e ? s : `${s}–${e}`;
+      };
       const windowText = site.thermalWindow
-        ? `${site.thermalWindow.start.local.slice(11)}–${site.thermalWindow.end.local.slice(11)} (${site.thermalWindow.durationHours}h)`
+        ? `${formatWindowClock(site.thermalWindow.start, site.thermalWindow.end)} (${site.thermalWindow.durationHours}h)`
         : site.ridgeWindow
-          ? `${site.ridgeWindow.start.local.slice(11)}–${site.ridgeWindow.end.local.slice(11)} (${site.ridgeWindow.durationHours}h)`
+          ? `${formatWindowClock(site.ridgeWindow.start, site.ridgeWindow.end)} (${site.ridgeWindow.durationHours}h)`
           : "—";
 
       const wStarText = site.thermalWindow

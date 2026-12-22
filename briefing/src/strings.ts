@@ -17,8 +17,8 @@ export const BRIEFING_STRINGS = {
 
   // Touch-safe inspection hints
   meteogramHint: "Hover or tap to inspect hours and altitudes; select to pin.",
-  soundingHint: "Hover or tap column to inspect temperature, buoyancy, and winds.",
-  hodographHint: "Hover or tap wind points to inspect level speed and shear.",
+  soundingHint: "Column profile",
+  hodographHint: "Wind profile",
   compareHint: "Select a row to switch models.",
 
   // Pin, controls, and badges
@@ -42,7 +42,7 @@ export const BRIEFING_STRINGS = {
 
 export function triggerHint(triggerLabel: string): string {
   const clean = triggerLabel.replace(/^Tc\s+/i, "");
-  return `Trigger ${clean} — hover or tap column to read level data.`;
+  return `Trigger ${clean}`;
 }
 
 export function meteogramStageAriaLabel(siteName: string): string {

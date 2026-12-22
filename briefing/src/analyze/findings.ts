@@ -154,7 +154,7 @@ export function analyzeForecast(
   };
 
   const windows = findThermalWindows(context);
-  const smokeImpacts = findSmokeImpact(context, windows, options.smoke ?? null);
+  const smokeImpactResult = findSmokeImpact(context, windows, options.smoke ?? null);
   const findings: ForecastFinding[] = [
     ...findTerrainMismatch(context),
     ...windows,
@@ -165,13 +165,13 @@ export function analyzeForecast(
     ...findLiftCeilings(context, windows),
     ...findCapTiming(context, windows),
     ...findConvectiveDays(context, windows),
-    ...smokeImpacts,
+    ...smokeImpactResult.findings,
     ...findWindSummaries(context, windows),
     ...findWindExceedance(context, windows),
     ...findWindDirection(context, windows),
     ...findBandShear(context, windows),
     ...findEnsembleMembership(context),
-    findDataCaveats(context, timeZoneSource, smokeImpacts.length > 0),
+    findDataCaveats(context, timeZoneSource, smokeImpactResult.matched),
   ];
 
   let extensions: Array<{ extension: string; statements: unknown[] }> | undefined;

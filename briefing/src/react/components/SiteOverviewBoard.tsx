@@ -50,7 +50,9 @@ export interface SiteOverviewBoardProps {
 }
 
 function clockRange(start: { local: string }, end: { local: string }): string {
-  return `${start.local.slice(11)}–${end.local.slice(11)}`;
+  const s = start.local.slice(11);
+  const e = end.local.slice(11);
+  return s === e ? s : `${s}–${e}`;
 }
 
 export function SiteOverviewBoard(props: SiteOverviewBoardProps) {
