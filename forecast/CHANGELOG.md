@@ -1,5 +1,12 @@
 # @azohra/meteo.forecast
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies:
+  - @azohra/meteo.briefing@0.9.3
+
 ## 0.8.0
 
 ### Minor Changes

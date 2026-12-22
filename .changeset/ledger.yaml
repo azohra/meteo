@@ -30,6 +30,10 @@
   dir: briefing
   intents:
     - runtime-speed-optimizations
+"@azohra/meteo.briefing@0.9.3":
+  dir: briefing
+  intents:
+    - briefing-chart-geometry-thresholds
 "@azohra/meteo.core@0.3.1":
   dir: core
   intents:
