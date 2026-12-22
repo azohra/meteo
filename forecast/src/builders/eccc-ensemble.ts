@@ -25,9 +25,19 @@ import {
   fetchBytes,
   lazyJ2kPool,
 } from "../providers/datamart.js";
+import {
+  buildCorridorSlab,
+  corridorSampleTargets,
+  deriveCorridorBlhAndWStar,
+  MPS_TO_KMH,
+  type CorridorDefinition,
+  type CorridorSampleTarget,
+  type CorridorSlabFile,
+  type CorridorSlabSample,
+} from "../corridors.js";
 import type { DatasetOptions } from "../dataset.js";
 import { deriveSiteForecast, type SourceHour } from "../derive.js";
-import { aggregateMemberProfiles, type MemberProfile } from "../ensemble.js";
+import { aggregateMemberProfiles, circularMedian, type MemberProfile } from "../ensemble.js";
 import { dewPointC, dewPointDepressionC } from "@azohra/meteo.briefing/derive";
 import { windFromUv } from "../providers/noaa.js";
 import { maskSentinel } from "../sentinel.js";
@@ -397,6 +407,7 @@ async function sampleMembers<T>(
   ) => T,
   decodeJ2k?: DecodeJ2kAsync,
   decodeJ2kSampled?: DecodeJ2kSampled,
+  optionalSlugs?: ReadonlySet<string>,
 ): Promise<Record<number, T>> {
   const members: Record<number, T> = {};
   const parsed: Array<{
@@ -436,13 +447,15 @@ async function sampleMembers<T>(
       });
       const values: Record<string, number> = {};
       for (let i = 0; i < activeSites.length; i += 1) {
+        const site = activeSites[i]!;
         const masked = sampled.missingMask !== undefined && sampled.missingMask[i] === 1;
-        values[activeSites[i]!.slug] = memberRequiredValue(
-          masked ? null : sampled.values[i],
-          field,
-          activeSites[i]!,
-          member,
-        );
+        const raw = masked ? null : sampled.values[i];
+        if (optionalSlugs?.has(site.slug)) {
+          values[site.slug] =
+            raw !== null && raw !== undefined && Number.isFinite(raw) ? raw : Number.NaN;
+        } else {
+          values[site.slug] = memberRequiredValue(raw, field, site, member);
+        }
       }
       members[member] = pack(values, grid, points, activeSites);
     }),
@@ -458,6 +471,7 @@ export async function sampleScalarMembers(
   field: string,
   decodeJ2k?: DecodeJ2kAsync,
   decodeJ2kSampled?: DecodeJ2kSampled,
+  optionalSlugs?: ReadonlySet<string>,
 ): Promise<MemberValues> {
   return sampleMembers(
     model,
@@ -472,6 +486,7 @@ export async function sampleScalarMembers(
     (values) => values,
     decodeJ2k,
     decodeJ2kSampled,
+    optionalSlugs,
   );
 }
 
@@ -481,6 +496,7 @@ export async function sampleWindMembers(
   sites: readonly EnsembleSite[],
   decodeJ2k?: DecodeJ2kAsync,
   decodeJ2kSampled?: DecodeJ2kSampled,
+  optionalSlugs?: ReadonlySet<string>,
 ): Promise<Record<number, WindMemberSamples>> {
   return sampleMembers(
     model,
@@ -521,6 +537,7 @@ export async function sampleWindMembers(
     },
     decodeJ2k,
     decodeJ2kSampled,
+    optionalSlugs,
   );
 }
 
@@ -588,6 +605,7 @@ export interface BuildDocumentsOptions {
   fetchBytes?: (url: string) => Promise<Uint8Array>;
   decodeJ2k?: DecodeJ2kAsync;
   generatedAt?: () => string;
+  corridors?: readonly CorridorDefinition[];
 }
 
 export interface EnsembleDocument {
@@ -605,6 +623,7 @@ export interface BuildDocumentsResult {
   lastForecastHour: number;
   sites: Site[];
   documents: EnsembleDocument[];
+  corridorSlab?: CorridorSlabFile | null;
 }
 
 export async function buildDocuments(
@@ -649,22 +668,64 @@ async function sampleDocuments(
   const rawFetch = options.fetchBytes ?? ((url: string) => fetchBytes(url, { stats }));
   const wireFetch = (url: string): Promise<Uint8Array> => fetchGate(() => rawFetch(url));
 
+  const corridorDefinitions = options.corridors ?? [];
+  const corridorTargets =
+    corridorDefinitions.length > 0 ? corridorSampleTargets(corridorDefinitions) : [];
+  const optionalSlugs =
+    corridorTargets.length > 0 ? new Set(corridorTargets.map((point) => point.slug)) : undefined;
+
   let activeSites: readonly Site[] = requestedSites;
-  const fetchMembers: FetchMembers = async (variableLevel, forecastHour, field) =>
-    sampleScalarMembers(
+  let activeCorridors: readonly CorridorSampleTarget[] = corridorTargets;
+  const fetchMembersWithCorridors = async (
+    variableLevel: string,
+    forecastHour: number,
+    field: string,
+    includeCorridors: boolean,
+  ): Promise<MemberValues> => {
+    const targets: readonly EnsembleSite[] =
+      includeCorridors && activeCorridors.length > 0
+        ? [...activeSites, ...activeCorridors]
+        : activeSites;
+    return sampleScalarMembers(
       model,
       await wireFetch(model.fileUrl(variableLevel, runDate, runHour, forecastHour)),
-      activeSites,
+      targets,
       field,
       decodeJ2k,
       decodeJ2kSampled,
+      includeCorridors ? optionalSlugs : undefined,
     );
+  };
+  const fetchMembers: FetchMembers = (variableLevel, forecastHour, field) =>
+    fetchMembersWithCorridors(variableLevel, forecastHour, field, false);
 
-  const rawTerrain = await fetchMembers(model.terrainVariable, 0, "model elevation");
+  const terrainBytes = await wireFetch(model.fileUrl(model.terrainVariable, runDate, runHour, 0));
+  const terrainTargets: readonly EnsembleSite[] =
+    activeCorridors.length > 0 ? [...requestedSites, ...activeCorridors] : requestedSites;
+  const rawTerrain = await sampleScalarMembers(
+    model,
+    terrainBytes,
+    terrainTargets,
+    "model elevation",
+    decodeJ2k,
+    decodeJ2kSampled,
+    optionalSlugs,
+  );
   const controlTerrain = rawTerrain[PERTURBATION_NUMBERS[0]!] ?? {};
   const inDomain = requestedSites.filter((site) => site.slug in controlTerrain);
+  if (inDomain.length === 0 && activeCorridors.length > 0) {
+    await sampleScalarMembers(
+      model,
+      terrainBytes,
+      requestedSites,
+      "model elevation",
+      decodeJ2k,
+      decodeJ2kSampled,
+    );
+  }
   const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
   activeSites = sites;
+  activeCorridors = corridorTargets.filter((point) => point.slug in controlTerrain);
   const terrain: MemberValues = Object.fromEntries(
     Object.entries(rawTerrain).map(([member, memberValues]) => [
       member,
@@ -674,6 +735,26 @@ async function sampleDocuments(
     ]),
   );
   await model.verifyTerrain?.(terrain, fetchMembers, sites);
+
+  const corridorStore =
+    activeCorridors.length > 0
+      ? createEnsembleCorridorStore(
+          activeCorridors.length,
+          forecastSlots.length,
+          model.capeVariable !== undefined,
+        )
+      : null;
+  if (corridorStore !== null) {
+    for (let p = 0; p < activeCorridors.length; p += 1) {
+      const slug = activeCorridors[p]!.slug;
+      for (const member of PERTURBATION_NUMBERS) {
+        const value = terrain[member]![slug];
+        if (value !== undefined && Number.isFinite(value)) {
+          corridorStore.terrainM[p * MEMBER_COUNT + member] = value;
+        }
+      }
+    }
+  }
 
   const hours: Record<string, Record<number, EnsembleHour[]>> = Object.fromEntries(
     sites.map((site) => [
@@ -698,24 +779,44 @@ async function sampleDocuments(
         hours[site.slug]![member]![hourIndex]![field] = convert(values[member]![site.slug]!);
       }
     }
+    if (corridorStore !== null) {
+      const target = corridorStore.surfaceArray(field);
+      if (target !== null) {
+        for (let p = 0; p < activeCorridors.length; p += 1) {
+          const slug = activeCorridors[p]!.slug;
+          const cellBase = (p * forecastSlots.length + hourIndex) * MEMBER_COUNT;
+          for (const member of PERTURBATION_NUMBERS) {
+            const raw = values[member]![slug];
+            if (raw === undefined || !Number.isFinite(raw)) continue;
+            const converted = convert(raw);
+            if (typeof converted === "number" && Number.isFinite(converted)) {
+              target[cellBase + member] = converted;
+            }
+          }
+        }
+      }
+    }
   };
 
   const surfaceTask =
     (hourIndex: number, field: string, variableLevel: string, convert: (value: number) => number) =>
     async (): Promise<void> => {
-      const values = await fetchMembers(
+      const includeCorridors = corridorStore !== null && corridorStore.surfaceArray(field) !== null;
+      const values = await fetchMembersWithCorridors(
         variableLevel,
         forecastSlots[hourIndex]!.forecastHour,
         field,
+        includeCorridors,
       );
       store(hourIndex, field, values, convert);
     };
 
   const capeTask = (hourIndex: number) => async (): Promise<void> => {
-    const values = await fetchMembers(
+    const values = await fetchMembersWithCorridors(
       model.capeVariable!,
       forecastSlots[hourIndex]!.forecastHour,
       "capeJkg",
+      true,
     );
     store(hourIndex, "capeJkg", values, (value) => maskSentinel(value, model.capeSentinel!));
   };
@@ -729,15 +830,32 @@ async function sampleDocuments(
       convert: (value: number) => number,
     ) =>
     async (): Promise<void> => {
-      const values = await fetchMembers(
+      const needCorridors = field === "heightM" || field === "temperatureC";
+      const values = await fetchMembersWithCorridors(
         model.isobaricVariable(variable, pressureHpa),
         forecastSlots[hourIndex]!.forecastHour,
         `${field}@${pressureHpa}`,
+        needCorridors,
       );
       for (const member of PERTURBATION_NUMBERS) {
         for (const site of sites) {
           const levels = hours[site.slug]![member]![hourIndex]!.levels;
           (levels[pressureHpa] ??= { pressureHpa })[field] = convert(values[member]![site.slug]!);
+        }
+      }
+      if (needCorridors && corridorStore !== null) {
+        const levelIndex = PRESSURE_LEVELS.indexOf(pressureHpa as (typeof PRESSURE_LEVELS)[number]);
+        const target = field === "heightM" ? corridorStore.levelHeightM : corridorStore.levelTempC;
+        for (let p = 0; p < activeCorridors.length; p += 1) {
+          const slug = activeCorridors[p]!.slug;
+          const cellBase =
+            (p * forecastSlots.length + hourIndex) * MEMBER_COUNT * PRESSURE_LEVELS.length;
+          for (const member of PERTURBATION_NUMBERS) {
+            const raw = values[member]![slug];
+            if (raw !== undefined && Number.isFinite(raw)) {
+              target[cellBase + member * PRESSURE_LEVELS.length + levelIndex] = convert(raw);
+            }
+          }
         }
       }
     };
@@ -746,7 +864,10 @@ async function sampleDocuments(
     Object.fromEntries(
       PERTURBATION_NUMBERS.map((member) => [
         member,
-        Object.fromEntries(sites.map((site) => [site.slug, 0.0])),
+        Object.fromEntries([
+          ...sites.map((site) => [site.slug, 0.0] as const),
+          ...activeCorridors.map((point) => [point.slug, 0.0] as const),
+        ]),
       ]),
     );
   const accumulated = new Map<string, Promise<MemberValues>>();
@@ -761,7 +882,7 @@ async function sampleDocuments(
     const key = `${variable}#${forecastHour}`;
     let cached = accumulated.get(key);
     if (cached === undefined) {
-      cached = fetchMembers(variable, forecastHour, `accumulated ${variable}`);
+      cached = fetchMembersWithCorridors(variable, forecastHour, `accumulated ${variable}`, true);
       accumulated.set(key, cached);
     }
     return cached;
@@ -789,25 +910,54 @@ async function sampleDocuments(
           );
         }
       }
+      if (corridorStore !== null) {
+        const target = corridorStore.surfaceArray(field);
+        if (target !== null) {
+          for (let p = 0; p < activeCorridors.length; p += 1) {
+            const slug = activeCorridors[p]!.slug;
+            const cellBase = (p * forecastSlots.length + hourIndex) * MEMBER_COUNT;
+            for (const member of PERTURBATION_NUMBERS) {
+              const cur = current[member]![slug];
+              const prev = previous[member]![slug];
+              if (
+                cur !== undefined &&
+                prev !== undefined &&
+                Number.isFinite(cur) &&
+                Number.isFinite(prev)
+              ) {
+                target[cellBase + member] = rate(cur - prev, windowHours);
+              }
+            }
+          }
+        }
+      }
     };
 
   const windTask =
     (hourIndex: number, levelToken: string, pressureHpa: number | null) =>
     async (): Promise<void> => {
       const forecastHour = forecastSlots[hourIndex]!.forecastHour;
+      const needCorridors =
+        activeCorridors.length > 0 &&
+        (pressureHpa === null || pressureHpa === 850 || pressureHpa === 700);
+      const windTargets: readonly EnsembleSite[] = needCorridors
+        ? [...sites, ...activeCorridors]
+        : sites;
       const uMembers = await sampleWindMembers(
         model,
         await wireFetch(model.fileUrl(`UGRD_${levelToken}`, runDate, runHour, forecastHour)),
-        sites,
+        windTargets,
         decodeJ2k,
         decodeJ2kSampled,
+        needCorridors ? optionalSlugs : undefined,
       );
       const vMembers = await sampleWindMembers(
         model,
         await wireFetch(model.fileUrl(`VGRD_${levelToken}`, runDate, runHour, forecastHour)),
-        sites,
+        windTargets,
         decodeJ2k,
         decodeJ2kSampled,
+        needCorridors ? optionalSlugs : undefined,
       );
       for (const member of PERTURBATION_NUMBERS) {
         for (const site of sites) {
@@ -835,6 +985,41 @@ async function sampleDocuments(
             const level = (hour.levels[pressureHpa] ??= { pressureHpa });
             level["windSpeedMps"] = speed;
             level["windDirectionDeg"] = direction;
+          }
+        }
+      }
+      if (needCorridors && corridorStore !== null) {
+        const [speedArr, dirArr] =
+          pressureHpa === null
+            ? [corridorStore.wind10mSpeedMps, corridorStore.wind10mDirDeg]
+            : pressureHpa === 850
+              ? [corridorStore.wind850SpeedMps, corridorStore.wind850DirDeg]
+              : [corridorStore.wind700SpeedMps, corridorStore.wind700DirDeg];
+        for (let p = 0; p < activeCorridors.length; p += 1) {
+          const point = activeCorridors[p]!;
+          const slug = point.slug;
+          const cellBase = (p * forecastSlots.length + hourIndex) * MEMBER_COUNT;
+          for (const member of PERTURBATION_NUMBERS) {
+            const u = uMembers[member]!.values[slug];
+            const v = vMembers[member]!.values[slug];
+            if (u === undefined || v === undefined || !Number.isFinite(u) || !Number.isFinite(v)) {
+              continue;
+            }
+            const gridPoint = uMembers[member]!.points?.[slug] ?? point;
+            const [east, north] =
+              model.windComponents === "gridRelative"
+                ? earthWind(
+                    u,
+                    v,
+                    gridPoint.latitude,
+                    gridPoint.longitude,
+                    uMembers[member]!.southPoleLatitude!,
+                    uMembers[member]!.southPoleLongitude!,
+                  )
+                : [u, v];
+            const [speed, direction] = windFromUv(east, north);
+            speedArr[cellBase + member] = speed;
+            dirArr[cellBase + member] = direction;
           }
         }
       }
@@ -920,13 +1105,227 @@ async function sampleDocuments(
       hours: aggregateHours(model, memberProfiles),
     });
   }
+  const corridorSlab =
+    corridorStore !== null
+      ? buildEnsembleCorridorSlab(
+          model.slug,
+          referenceTime,
+          generatedAt,
+          forecastSlots.map((slot) => slot.validAt),
+          corridorDefinitions,
+          activeCorridors,
+          corridorStore,
+        )
+      : undefined;
+
   return {
     firstForecastHour: forecastSlots[0]!.forecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[lastHourIndex]!.forecastHour,
     sites,
     documents,
+    ...(corridorSlab !== undefined ? { corridorSlab } : {}),
   };
+}
+
+interface EnsembleCorridorStore {
+  pointCount: number;
+  timeCount: number;
+  terrainM: Float64Array;
+  temperatureC: Float64Array;
+  relativeHumidityPercent: Float64Array;
+  seaLevelPressureHpa: Float64Array;
+  sensibleHeatFluxWm2: Float64Array;
+  latentHeatFluxWm2: Float64Array;
+  cloudCoverPercent: Float64Array;
+  precipitationMm: Float64Array;
+  capeJkg: Float64Array | null;
+  wind10mSpeedMps: Float64Array;
+  wind10mDirDeg: Float64Array;
+  wind850SpeedMps: Float64Array;
+  wind850DirDeg: Float64Array;
+  wind700SpeedMps: Float64Array;
+  wind700DirDeg: Float64Array;
+  levelHeightM: Float64Array;
+  levelTempC: Float64Array;
+  surfaceArray(field: string): Float64Array | null;
+}
+
+function nanArray(length: number): Float64Array {
+  return new Float64Array(length).fill(Number.NaN);
+}
+
+function createEnsembleCorridorStore(
+  pointCount: number,
+  timeCount: number,
+  hasCape: boolean,
+): EnsembleCorridorStore {
+  const cells = pointCount * timeCount * MEMBER_COUNT;
+  const temperatureC = nanArray(cells);
+  const relativeHumidityPercent = nanArray(cells);
+  const seaLevelPressureHpa = nanArray(cells);
+  const sensibleHeatFluxWm2 = nanArray(cells);
+  const latentHeatFluxWm2 = nanArray(cells);
+  const cloudCoverPercent = nanArray(cells);
+  const precipitationMm = nanArray(cells);
+  const capeJkg = hasCape ? nanArray(cells) : null;
+  const surfaceMap: Record<string, Float64Array | null> = {
+    temperatureC,
+    relativeHumidityPercent,
+    seaLevelPressureHpa,
+    sensibleHeatFluxWm2,
+    latentHeatFluxWm2,
+    cloudCoverPercent,
+    precipitationMm,
+    capeJkg,
+  };
+  return {
+    pointCount,
+    timeCount,
+    terrainM: nanArray(pointCount * MEMBER_COUNT),
+    temperatureC,
+    relativeHumidityPercent,
+    seaLevelPressureHpa,
+    sensibleHeatFluxWm2,
+    latentHeatFluxWm2,
+    cloudCoverPercent,
+    precipitationMm,
+    capeJkg,
+    wind10mSpeedMps: nanArray(cells),
+    wind10mDirDeg: nanArray(cells),
+    wind850SpeedMps: nanArray(cells),
+    wind850DirDeg: nanArray(cells),
+    wind700SpeedMps: nanArray(cells),
+    wind700DirDeg: nanArray(cells),
+    levelHeightM: nanArray(cells * PRESSURE_LEVELS.length),
+    levelTempC: nanArray(cells * PRESSURE_LEVELS.length),
+    surfaceArray: (field) => surfaceMap[field] ?? null,
+  };
+}
+
+function meanFinite(values: readonly number[]): number | null {
+  let sum = 0;
+  let count = 0;
+  for (const value of values) {
+    if (Number.isFinite(value)) {
+      sum += value;
+      count += 1;
+    }
+  }
+  return count > 0 ? sum / count : null;
+}
+
+function meanSlice(array: Float64Array, start: number, count: number): number | null {
+  let sum = 0;
+  let present = 0;
+  for (let i = 0; i < count; i += 1) {
+    const value = array[start + i]!;
+    if (Number.isFinite(value)) {
+      sum += value;
+      present += 1;
+    }
+  }
+  return present > 0 ? sum / present : null;
+}
+
+function circularMedianSlice(array: Float64Array, start: number, count: number): number | null {
+  const bearings: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const value = array[start + i]!;
+    if (Number.isFinite(value)) {
+      bearings.push(value);
+    }
+  }
+  return bearings.length > 0 ? circularMedian(bearings) : null;
+}
+
+function buildEnsembleCorridorSlab(
+  modelSlug: string,
+  referenceTime: string,
+  generatedAt: string,
+  validTimes: readonly string[],
+  corridors: readonly CorridorDefinition[],
+  activeCorridors: readonly CorridorSampleTarget[],
+  store: EnsembleCorridorStore,
+): CorridorSlabFile | null {
+  const points = activeCorridors.map((point, p) => {
+    const controlElevation = store.terrainM[p * MEMBER_COUNT]!;
+    const elevationM = Number.isFinite(controlElevation)
+      ? controlElevation
+      : meanSlice(store.terrainM, p * MEMBER_COUNT, MEMBER_COUNT);
+    return { corridor: point.corridor, lat: point.lat, lon: point.lon, elevationM };
+  });
+
+  const samples: CorridorSlabSample[][] = activeCorridors.map((_point, p) => {
+    const pointSamples: CorridorSlabSample[] = [];
+    for (let t = 0; t < store.timeCount; t += 1) {
+      const cellBase = (p * store.timeCount + t) * MEMBER_COUNT;
+      const levelCellBase = cellBase * PRESSURE_LEVELS.length;
+      const memberDewpoints: number[] = [];
+      const memberBlhs: number[] = [];
+      const memberWStars: number[] = [];
+
+      for (let m = 0; m < MEMBER_COUNT; m += 1) {
+        const idx = cellBase + m;
+        const temp = store.temperatureC[idx]!;
+        const rh = store.relativeHumidityPercent[idx]!;
+        if (Number.isFinite(temp) && Number.isFinite(rh)) {
+          memberDewpoints.push(dewPointC(temp, rh));
+        }
+        const memberTerrain = store.terrainM[p * MEMBER_COUNT + m]!;
+        const levels: Array<{ pressureHpa: number; heightM: number; temperatureC: number }> = [];
+        const memberLevelBase = levelCellBase + m * PRESSURE_LEVELS.length;
+        for (let l = 0; l < PRESSURE_LEVELS.length; l += 1) {
+          const heightM = store.levelHeightM[memberLevelBase + l]!;
+          const temperatureC = store.levelTempC[memberLevelBase + l]!;
+          if (Number.isFinite(heightM) && Number.isFinite(temperatureC)) {
+            levels.push({ pressureHpa: PRESSURE_LEVELS[l]!, heightM, temperatureC });
+          }
+        }
+        const derived = deriveCorridorBlhAndWStar({
+          elevationM: Number.isFinite(memberTerrain) ? memberTerrain : null,
+          temp2mC: Number.isFinite(temp) ? temp : null,
+          seaLevelPressureHpa: store.seaLevelPressureHpa[idx]!,
+          sensibleHeatFluxWm2: store.sensibleHeatFluxWm2[idx]!,
+          latentHeatFluxWm2: store.latentHeatFluxWm2[idx]!,
+          levels,
+        });
+        if (derived.blhM !== null) memberBlhs.push(derived.blhM);
+        if (derived.wStarMs !== null) memberWStars.push(derived.wStarMs);
+      }
+
+      const wind10mMps = meanSlice(store.wind10mSpeedMps, cellBase, MEMBER_COUNT);
+      const wind850Mps = meanSlice(store.wind850SpeedMps, cellBase, MEMBER_COUNT);
+      const wind700Mps = meanSlice(store.wind700SpeedMps, cellBase, MEMBER_COUNT);
+
+      pointSamples.push({
+        blhM: meanFinite(memberBlhs),
+        wStarMs: meanFinite(memberWStars),
+        temp2mC: meanSlice(store.temperatureC, cellBase, MEMBER_COUNT),
+        dewpoint2mC: meanFinite(memberDewpoints),
+        wind10mKmh: wind10mMps !== null ? Math.max(0, wind10mMps) * MPS_TO_KMH : null,
+        wind10mDirDeg: circularMedianSlice(store.wind10mDirDeg, cellBase, MEMBER_COUNT),
+        wind850Kmh: wind850Mps !== null ? Math.max(0, wind850Mps) * MPS_TO_KMH : null,
+        wind850DirDeg: circularMedianSlice(store.wind850DirDeg, cellBase, MEMBER_COUNT),
+        wind700Kmh: wind700Mps !== null ? Math.max(0, wind700Mps) * MPS_TO_KMH : null,
+        wind700DirDeg: circularMedianSlice(store.wind700DirDeg, cellBase, MEMBER_COUNT),
+        cloudCoverPct: meanSlice(store.cloudCoverPercent, cellBase, MEMBER_COUNT),
+        precipMm: meanSlice(store.precipitationMm, cellBase, MEMBER_COUNT),
+        capeJkg: store.capeJkg !== null ? meanSlice(store.capeJkg, cellBase, MEMBER_COUNT) : null,
+      });
+    }
+    return pointSamples;
+  });
+
+  return buildCorridorSlab({
+    model: modelSlug,
+    run: referenceTime,
+    generatedAt,
+    validTimes,
+    corridors,
+    points,
+    samples,
+  });
 }
 
 function deriveMemberProfile(
@@ -995,6 +1394,8 @@ export function aggregateHours(
 export interface EnsembleBuildOptions {
   sitesPath: string;
   sites?: readonly Site[];
+  corridorsPath?: string;
+  corridors?: readonly CorridorDefinition[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;
@@ -1034,11 +1435,12 @@ export async function buildEnsemble(
       buildingLine: (referenceTime, siteCount) =>
         `Building ${model.label} ensemble ${referenceTime} for ${siteCount} sites ` +
         `(${slots(referenceTime).length} steps × ${MEMBER_COUNT} members)…`,
-      build: async (referenceTime, sites, stats) => {
+      build: async (referenceTime, sites, stats, corridors) => {
         const buildOptions: BuildDocumentsOptions = {};
         if (options.fetchBytes !== undefined) buildOptions.fetchBytes = options.fetchBytes;
         if (options.decodeJ2k !== undefined) buildOptions.decodeJ2k = options.decodeJ2k;
         if (options.generatedAt !== undefined) buildOptions.generatedAt = options.generatedAt;
+        if (corridors !== undefined) buildOptions.corridors = corridors;
         return buildDocuments(
           model,
           referenceTime,

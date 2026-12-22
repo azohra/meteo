@@ -58,6 +58,7 @@ site and output paths are validated consistently.
 
 ```text
 meteo forecast build (--model SLUG | --all) --sites PATH|dataset [--sites PATH|dataset ...]
+               [--corridors PATH ...]
                [--output PATH]
                [--max-steps N]
                [--reference-time ISO]
@@ -87,8 +88,13 @@ A site catalogue is always required (`--sites` or `METEO_SITES`). Passing
 repeat `--sites` (or comma-separate `METEO_SITES`) to merge multiple sources by
 `slug` across both `build` and `terrain` (including `terrain --check` and
 `terrain --sync`, which default to `--sites dataset`).
-`--model` and `--all` are mutually exclusive; invalid slugs, bad site files,
-conflicting duplicate slugs, or unusable output paths fail immediately. Pass `--reference-time ISO` (such as
+`--model` and `--all` are mutually exclusive; invalid slugs, bad site or corridor files,
+conflicting duplicate slugs, or unusable output paths fail immediately. Pass
+`--corridors PATH` (repeatable, or comma-separated in `METEO_CORRIDORS`) to also
+sample deterministic corridor lattices from the already-downloaded GRIB2 fields
+and write `<model>/corridor-slab.json` whenever at least one lattice point falls
+inside the model's domain (models with zero in-domain corridor points skip the
+slab cleanly). Pass `--reference-time ISO` (such as
 `2026-08-07T12:00:00Z`) to backfill a specific UTC forecast cycle instead of
 probing the latest run; GOES observation datasets (`goes18-dsr` and
 `goes18-aod`) have no forecast cycles and reject `--reference-time` with

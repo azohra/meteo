@@ -1,3 +1,11 @@
+import {
+  buildCorridorSlab,
+  corridorSampleTargets,
+  finiteOrNull,
+  type CorridorDefinition,
+  type CorridorSampleTarget,
+  type CorridorSlabFile,
+} from "../corridors.js";
 import type { DatasetOptions } from "../dataset.js";
 import {
   FETCH_CONCURRENCY,
@@ -72,6 +80,7 @@ export interface BuildDocumentsOptions {
   maxSteps?: number;
   wire?: DatamartWire;
   generatedAt?: () => string;
+  corridors?: readonly CorridorDefinition[];
 }
 
 export interface SmokeDocument {
@@ -94,6 +103,7 @@ export interface BuildDocumentsResult {
   lastForecastHour: number;
   sites: Site[];
   documents: SmokeDocument[];
+  corridorSlab?: CorridorSlabFile | null;
 }
 
 export async function buildDocuments(
@@ -129,26 +139,47 @@ async function sampleDocuments(
     forecastSlots = forecastSlots.slice(0, cap);
   }
 
+  const corridorDefinitions = options.corridors ?? [];
+  const corridorTargets =
+    corridorDefinitions.length > 0 ? corridorSampleTargets(corridorDefinitions) : [];
+
   let activeSites: readonly Site[] = requestedSites;
+  let activeCorridors: readonly CorridorSampleTarget[] = corridorTargets;
   const fetchGate = concurrencyLimit(FETCH_CONCURRENCY);
   const sample = async (
     variable: string,
     forecastHour: number,
+    includeCorridors = false,
   ): Promise<Record<string, number | null>> => {
     const url = fileUrl(run.date, run.hour, forecastHour, variable);
     const message = await fetchGate(() => wire.fetchBytes(url));
-    return wire.sampleSites(message, activeSites, MAX_NEAREST_KM);
+    const targets =
+      includeCorridors && activeCorridors.length > 0
+        ? [...activeSites, ...activeCorridors]
+        : activeSites;
+    return wire.sampleSites(message, targets, MAX_NEAREST_KM);
   };
 
   const smokeEntries = Object.entries(SMOKE_FIELDS);
   const [firstFieldName, [firstVariable, firstConvert]] = smokeEntries[0]!;
-  const firstValues = await sample(firstVariable, forecastSlots[0]!.forecastHour);
+  const firstUrl = fileUrl(run.date, run.hour, forecastSlots[0]!.forecastHour, firstVariable);
+  const firstMessage = await fetchGate(() => wire.fetchBytes(firstUrl));
+  const firstTargets =
+    activeCorridors.length > 0 ? [...requestedSites, ...activeCorridors] : requestedSites;
+  const firstValues = await wire.sampleSites(firstMessage, firstTargets, MAX_NEAREST_KM);
   const inDomain = requestedSites.filter((site) => site.slug in firstValues);
+  if (inDomain.length === 0 && activeCorridors.length > 0) {
+    await wire.sampleSites(firstMessage, requestedSites, MAX_NEAREST_KM);
+  }
   const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
   activeSites = sites;
+  activeCorridors = corridorTargets.filter((point) => point.slug in firstValues);
 
   const valuesBySite: Record<string, Array<Record<string, number>>> = Object.fromEntries(
     sites.map((site) => [site.slug, forecastSlots.map(() => ({}))]),
+  );
+  const corridorPm25BySlug: Record<string, Array<number | null>> = Object.fromEntries(
+    activeCorridors.map((point) => [point.slug, forecastSlots.map(() => null)]),
   );
 
   const recordField = (
@@ -164,6 +195,13 @@ async function sampleDocuments(
       }
       valuesBySite[site.slug]![hourIndex]![fieldName] = Math.max(0.0, convert(value));
     }
+    if (fieldName === "pm25Ugm3" && activeCorridors.length > 0) {
+      for (const point of activeCorridors) {
+        const raw = finiteOrNull(values[point.slug]);
+        corridorPm25BySlug[point.slug]![hourIndex] =
+          raw !== null ? Math.max(0.0, convert(raw)) : null;
+      }
+    }
   };
 
   recordField(0, firstFieldName, firstConvert, firstValues);
@@ -171,7 +209,11 @@ async function sampleDocuments(
   const fieldTask =
     (hourIndex: number, fieldName: string, variable: string, convert: (v: number) => number) =>
     async (): Promise<void> => {
-      const values = await sample(variable, forecastSlots[hourIndex]!.forecastHour);
+      const values = await sample(
+        variable,
+        forecastSlots[hourIndex]!.forecastHour,
+        fieldName === "pm25Ugm3",
+      );
       recordField(hourIndex, fieldName, convert, values);
     };
 
@@ -208,18 +250,41 @@ async function sampleDocuments(
       ),
     })),
   }));
+  const corridorSlab =
+    activeCorridors.length > 0
+      ? buildCorridorSlab({
+          model: SLUG,
+          run: referenceTime,
+          generatedAt,
+          validTimes: forecastSlots.map((slot) => slot.validAt),
+          corridors: corridorDefinitions,
+          points: activeCorridors.map((point) => ({
+            corridor: point.corridor,
+            lat: point.lat,
+            lon: point.lon,
+            elevationM: null,
+          })),
+          samples: activeCorridors.map((point) =>
+            corridorPm25BySlug[point.slug]!.map((pm25Ugm3) => ({ pm25Ugm3 })),
+          ),
+        })
+      : undefined;
+
   return {
     firstForecastHour: forecastSlots[0]!.forecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[forecastSlots.length - 1]!.forecastHour,
     sites,
     documents,
+    ...(corridorSlab !== undefined ? { corridorSlab } : {}),
   };
 }
 
 export interface RaqdpsBuildOptions {
   sitesPath: string;
   sites?: readonly Site[];
+  corridorsPath?: string;
+  corridors?: readonly CorridorDefinition[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;
@@ -251,11 +316,12 @@ export async function buildRaqdps(options: RaqdpsBuildOptions): Promise<boolean>
         run = probed;
         return runReferenceTime(probed);
       },
-      build: async (referenceTime, sites, stats) => {
+      build: async (referenceTime, sites, stats, corridors) => {
         const buildOptions: BuildDocumentsOptions = {};
         if (options.maxSteps !== undefined) buildOptions.maxSteps = options.maxSteps;
         if (options.wire !== undefined) buildOptions.wire = options.wire;
         if (options.generatedAt !== undefined) buildOptions.generatedAt = options.generatedAt;
+        if (corridors !== undefined) buildOptions.corridors = corridors;
         return buildDocuments(run, referenceTime, sites, stats, buildOptions);
       },
     },

@@ -1,4 +1,15 @@
 import type { ForecastSemantics } from "@azohra/meteo.briefing/contract";
+import {
+  buildCorridorSlab,
+  corridorSampleTargets,
+  emptyCorridorRawHour,
+  finiteOrNull,
+  sampleFromCorridorRawHour,
+  type CorridorDefinition,
+  type CorridorRawHour,
+  type CorridorSampleTarget,
+  type CorridorSlabFile,
+} from "../corridors.js";
 import type { DatasetOptions } from "../dataset.js";
 import {
   FETCH_CONCURRENCY,
@@ -313,6 +324,7 @@ export interface BuildProfilesOptions {
   maxSteps?: number;
   wire?: DatamartWire;
   generatedAt?: () => string;
+  corridors?: readonly CorridorDefinition[];
 }
 
 export interface BuildProfilesResult {
@@ -321,6 +333,7 @@ export interface BuildProfilesResult {
   lastForecastHour: number;
   sites: Site[];
   profiles: ArchivableProfile[];
+  corridorSlab?: CorridorSlabFile | null;
 }
 
 export async function buildProfiles(
@@ -358,41 +371,75 @@ async function sampleProfiles(
     forecastSlots = forecastSlots.slice(0, cap);
   }
 
+  const corridorDefinitions = options.corridors ?? [];
+  const corridorTargets =
+    corridorDefinitions.length > 0 ? corridorSampleTargets(corridorDefinitions) : [];
+
   let activeSites: readonly Site[] = requestedSites;
+  let activeCorridors: readonly CorridorSampleTarget[] = corridorTargets;
   const fetchGate = concurrencyLimit(FETCH_CONCURRENCY);
   const sample = async (
     variable: string,
     forecastHour: number,
+    includeCorridors = true,
   ): Promise<Record<string, number | null>> => {
     const url = fileUrl(model, run.date, run.hour, forecastHour, variable);
     const message = await fetchGate(() => wire.fetchBytes(url));
-    return wire.sampleSites(message, activeSites, model.maxNearestKm);
+    const targets =
+      includeCorridors && activeCorridors.length > 0
+        ? [...activeSites, ...activeCorridors]
+        : activeSites;
+    return wire.sampleSites(message, targets, model.maxNearestKm);
   };
 
   const terrainHour =
     model.terrainHour === "firstSlot" ? forecastSlots[0]!.forecastHour : model.terrainHour;
-  const terrain = await sample(model.terrainVariable, terrainHour);
+  const terrainUrl = fileUrl(model, run.date, run.hour, terrainHour, model.terrainVariable);
+  const terrainMessage = await fetchGate(() => wire.fetchBytes(terrainUrl));
+  const terrainTargets =
+    activeCorridors.length > 0 ? [...requestedSites, ...activeCorridors] : requestedSites;
+  const terrain = await wire.sampleSites(terrainMessage, terrainTargets, model.maxNearestKm);
   const inDomain = requestedSites.filter((site) => site.slug in terrain);
+  if (inDomain.length === 0 && activeCorridors.length > 0) {
+    // Re-check sites alone against the already-fetched terrain message so an
+    // in-domain corridor point never masks an all-sites-out-of-grid failure.
+    await wire.sampleSites(terrainMessage, requestedSites, model.maxNearestKm);
+  }
   const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
   activeSites = sites;
+  activeCorridors = corridorTargets.filter((point) => point.slug in terrain);
   const modelElevationBySite: Record<string, number> = Object.fromEntries(
     sites.map((site) => [
       site.slug,
       requiredValue("Datamart", terrain[site.slug], "model elevation", site),
     ]),
   );
+  const corridorElevationBySlug: Record<string, number | null> = Object.fromEntries(
+    activeCorridors.map((point) => [point.slug, finiteOrNull(terrain[point.slug])]),
+  );
 
   const hoursBySite: Record<string, BuilderHour[]> = Object.fromEntries(
     sites.map((site) => [site.slug, forecastSlots.map((slot) => emptyHour(slot.validAt))]),
+  );
+  const corridorHoursBySlug: Record<string, CorridorRawHour[]> = Object.fromEntries(
+    activeCorridors.map((point) => [point.slug, forecastSlots.map(() => emptyCorridorRawHour())]),
   );
 
   const surfaceTask =
     (hourIndex: number, fieldName: string, variable: string, convert: (v: number) => number) =>
     async (): Promise<void> => {
-      const values = await sample(variable, forecastSlots[hourIndex]!.forecastHour);
+      const values = await sample(variable, forecastSlots[hourIndex]!.forecastHour, true);
       for (const site of sites) {
         const hour = hoursBySite[site.slug]![hourIndex]!;
         hour[fieldName] = convert(requiredValue("Datamart", values[site.slug], fieldName, site));
+      }
+      for (const point of activeCorridors) {
+        const raw = finiteOrNull(values[point.slug]);
+        if (raw !== null) {
+          (corridorHoursBySlug[point.slug]![hourIndex]! as unknown as Record<string, number>)[
+            fieldName
+          ] = convert(raw);
+        }
       }
     };
 
@@ -400,8 +447,8 @@ async function sampleProfiles(
   // depressions at 30 K.
   const temperatureTask = (hourIndex: number) => async (): Promise<void> => {
     const forecastHour = forecastSlots[hourIndex]!.forecastHour;
-    const temperature = await sample(model.temperatureVariable!, forecastHour);
-    const dewPoint = await sample(model.dewPointVariable!, forecastHour);
+    const temperature = await sample(model.temperatureVariable!, forecastHour, true);
+    const dewPoint = await sample(model.dewPointVariable!, forecastHour, true);
     for (const site of sites) {
       const slug = site.slug;
       const t = requiredValue("Datamart", temperature[slug], "temperatureC", site);
@@ -410,41 +457,76 @@ async function sampleProfiles(
       hour.temperatureC = t - KELVIN;
       hour.dewPointDepressionC = t - d;
     }
+    for (const point of activeCorridors) {
+      const slug = point.slug;
+      const t = finiteOrNull(temperature[slug]);
+      const d = finiteOrNull(dewPoint[slug]);
+      const hour = corridorHoursBySlug[slug]![hourIndex]!;
+      if (t !== null) {
+        hour.temperatureC = t - KELVIN;
+      }
+      if (d !== null) {
+        hour.dewPointC = d - KELVIN;
+      }
+    }
   };
 
   const precipWindowTask = (hourIndex: number) => async (): Promise<void> => {
     const values = await sample(
       model.precipWindowVariable!,
       forecastSlots[hourIndex]!.forecastHour,
+      true,
     );
     for (const site of sites) {
       const hour = hoursBySite[site.slug]![hourIndex]!;
       hour.precipitationMm = requiredValue("Datamart", values[site.slug], "precipitationMm", site);
     }
+    for (const point of activeCorridors) {
+      const raw = finiteOrNull(values[point.slug]);
+      if (raw !== null) {
+        corridorHoursBySlug[point.slug]![hourIndex]!.precipitationMm = raw;
+      }
+    }
   };
 
-  const accumulatedByHour = new Map<number, Promise<Record<string, number>>>();
+  const accumulatedByHour = new Map<
+    number,
+    Promise<{ sites: Record<string, number>; corridors: Record<string, number | null> }>
+  >();
   accumulatedByHour.set(
     0,
-    Promise.resolve(Object.fromEntries(sites.map((site) => [site.slug, 0.0]))),
+    Promise.resolve({
+      sites: Object.fromEntries(sites.map((site) => [site.slug, 0.0])),
+      corridors: Object.fromEntries(activeCorridors.map((point) => [point.slug, 0.0])),
+    }),
   );
 
-  const accumulatedPrecip = (forecastHour: number): Promise<Record<string, number>> => {
+  const accumulatedEntry = (
+    forecastHour: number,
+  ): Promise<{ sites: Record<string, number>; corridors: Record<string, number | null> }> => {
     let pending = accumulatedByHour.get(forecastHour);
     if (pending === undefined) {
       pending = (async () => {
-        const values = await sample(model.precipRunTotalVariable!, forecastHour);
-        return Object.fromEntries(
-          sites.map((site) => [
-            site.slug,
-            requiredValue("Datamart", values[site.slug], "precipitationMm", site),
-          ]),
-        );
+        const values = await sample(model.precipRunTotalVariable!, forecastHour, true);
+        return {
+          sites: Object.fromEntries(
+            sites.map((site) => [
+              site.slug,
+              requiredValue("Datamart", values[site.slug], "precipitationMm", site),
+            ]),
+          ),
+          corridors: Object.fromEntries(
+            activeCorridors.map((point) => [point.slug, finiteOrNull(values[point.slug])]),
+          ),
+        };
       })();
       accumulatedByHour.set(forecastHour, pending);
     }
     return pending;
   };
+
+  const accumulatedPrecip = async (forecastHour: number): Promise<Record<string, number>> =>
+    (await accumulatedEntry(forecastHour)).sites;
 
   const precipTotalTask = (hourIndex: number) => async (): Promise<void> => {
     const forecastHour = forecastSlots[hourIndex]!.forecastHour;
@@ -452,13 +534,27 @@ async function sampleProfiles(
     for (const site of sites) {
       hoursBySite[site.slug]![hourIndex]!.precipitationMm = rates[site.slug]!;
     }
+    if (activeCorridors.length > 0) {
+      const previousHour = previousScheduledHour(model.forecastHours, forecastHour);
+      const windowHours = forecastHour - previousHour;
+      const current = (await accumulatedEntry(forecastHour)).corridors;
+      const previous = (await accumulatedEntry(previousHour)).corridors;
+      for (const point of activeCorridors) {
+        const cur = current[point.slug];
+        const prev = previous[point.slug];
+        if (cur !== null && cur !== undefined && prev !== null && prev !== undefined) {
+          corridorHoursBySlug[point.slug]![hourIndex]!.precipitationMm =
+            Math.max(0.0, cur - prev) / windowHours;
+        }
+      }
+    }
   };
 
   const gustTask = (hourIndex: number) => async (): Promise<void> => {
     const forecastHour = forecastSlots[hourIndex]!.forecastHour;
     let hourMax: Record<string, number | null>;
     try {
-      hourMax = await sample(model.gustMaxVariable!, forecastHour);
+      hourMax = await sample(model.gustMaxVariable!, forecastHour, true);
     } catch (error) {
       if (error instanceof NotFoundError) {
         return;
@@ -471,7 +567,7 @@ async function sampleProfiles(
     // redundant whole-domain file on every forecast hour.
     if (hourIndex === 0 && model.gustInstantVariable !== undefined) {
       try {
-        instantGust = await sample(model.gustInstantVariable, forecastHour);
+        instantGust = await sample(model.gustInstantVariable, forecastHour, false);
       } catch (error) {
         if (!(error instanceof NotFoundError)) {
           throw error;
@@ -497,13 +593,19 @@ async function sampleProfiles(
       }
       hoursBySite[slug]![hourIndex]!["windGustMps"] = maxValue;
     }
+    for (const point of activeCorridors) {
+      const maxValue = finiteOrNull(hourMax[point.slug]);
+      if (maxValue !== null) {
+        corridorHoursBySlug[point.slug]![hourIndex]!.windGustMps = maxValue;
+      }
+    }
   };
 
   const capeTask = (hourIndex: number) => async (): Promise<void> => {
     const forecastHour = forecastSlots[hourIndex]!.forecastHour;
     let cape: Record<string, number | null>;
     try {
-      cape = await sample(model.capeVariable!, forecastHour);
+      cape = await sample(model.capeVariable!, forecastHour, true);
     } catch (error) {
       if (error instanceof NotFoundError) {
         return;
@@ -513,7 +615,7 @@ async function sampleProfiles(
     let cin: Record<string, number | null> | null = null;
     if (model.cinVariable !== undefined) {
       try {
-        cin = await sample(model.cinVariable, forecastHour);
+        cin = await sample(model.cinVariable, forecastHour, false);
       } catch (error) {
         if (!(error instanceof NotFoundError)) {
           throw error;
@@ -538,12 +640,21 @@ async function sampleProfiles(
         }
       }
     }
+    for (const point of activeCorridors) {
+      const capeValue = finiteOrNull(cape[point.slug]);
+      if (capeValue !== null) {
+        const value = maskSentinel(capeValue, model.capeSentinel);
+        if (value !== null) {
+          corridorHoursBySlug[point.slug]![hourIndex]!.capeJkg = value;
+        }
+      }
+    }
   };
 
   const pblTask = (hourIndex: number) => async (): Promise<void> => {
     let values: Record<string, number | null>;
     try {
-      values = await sample(model.pblVariable!, forecastSlots[hourIndex]!.forecastHour);
+      values = await sample(model.pblVariable!, forecastSlots[hourIndex]!.forecastHour, true);
     } catch (error) {
       if (error instanceof NotFoundError) {
         return;
@@ -556,14 +667,29 @@ async function sampleProfiles(
         hoursBySite[site.slug]![hourIndex]!["pblHeightM"] = value;
       }
     }
+    for (const point of activeCorridors) {
+      const value = finiteOrNull(values[point.slug]);
+      if (value !== null) {
+        corridorHoursBySlug[point.slug]![hourIndex]!.pblHeightM = value;
+      }
+    }
   };
 
   const pressureTask =
     (hourIndex: number, fieldName: string, pressureHpa: number) => async (): Promise<void> => {
       const forecastHour = forecastSlots[hourIndex]!.forecastHour;
+      const needCorridors =
+        fieldName === "heightM" ||
+        fieldName === "temperatureC" ||
+        ((fieldName === "windSpeedMps" || fieldName === "windDirectionDeg") &&
+          (pressureHpa === 850 || pressureHpa === 700));
       let values: Record<string, number | null>;
       try {
-        values = await sample(model.pressureVariable(fieldName, pressureHpa), forecastHour);
+        values = await sample(
+          model.pressureVariable(fieldName, pressureHpa),
+          forecastHour,
+          needCorridors,
+        );
       } catch (error) {
         // WXO-DD feeds thin levels out by hour; a feed that declares its
         // level files complete treats absence as a broken run instead.
@@ -580,6 +706,28 @@ async function sampleProfiles(
         const levels = hoursBySite[site.slug]![hourIndex]!.levels;
         const entry = (levels[pressureHpa] ??= { pressureHpa });
         entry[fieldName] = fieldName === "temperatureC" ? value - KELVIN : value;
+      }
+      if (needCorridors && activeCorridors.length > 0) {
+        for (const point of activeCorridors) {
+          const value = finiteOrNull(values[point.slug]);
+          if (value === null) {
+            continue;
+          }
+          const hour = corridorHoursBySlug[point.slug]![hourIndex]!;
+          if (fieldName === "heightM") {
+            (hour.levels[pressureHpa] ??= { pressureHpa }).heightM = value;
+          } else if (fieldName === "temperatureC") {
+            (hour.levels[pressureHpa] ??= { pressureHpa }).temperatureC = value - KELVIN;
+          } else if (pressureHpa === 850 && fieldName === "windSpeedMps") {
+            hour.wind850SpeedMps = value;
+          } else if (pressureHpa === 850 && fieldName === "windDirectionDeg") {
+            hour.wind850DirectionDeg = value;
+          } else if (pressureHpa === 700 && fieldName === "windSpeedMps") {
+            hour.wind700SpeedMps = value;
+          } else if (pressureHpa === 700 && fieldName === "windDirectionDeg") {
+            hour.wind700DirectionDeg = value;
+          }
+        }
       }
     };
 
@@ -656,18 +804,43 @@ async function sampleProfiles(
       ) as unknown as ArchivableProfile,
     );
   }
+  const corridorSlab =
+    activeCorridors.length > 0
+      ? buildCorridorSlab({
+          model: model.slug,
+          run: referenceTime,
+          generatedAt,
+          validTimes: forecastSlots.map((slot) => slot.validAt),
+          corridors: corridorDefinitions,
+          points: activeCorridors.map((point) => ({
+            corridor: point.corridor,
+            lat: point.lat,
+            lon: point.lon,
+            elevationM: corridorElevationBySlug[point.slug] ?? null,
+          })),
+          samples: activeCorridors.map((point) =>
+            corridorHoursBySlug[point.slug]!.map((hour) =>
+              sampleFromCorridorRawHour(hour, corridorElevationBySlug[point.slug] ?? null),
+            ),
+          ),
+        })
+      : undefined;
+
   return {
     firstForecastHour: forecastSlots[0]!.forecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[lastHourIndex]!.forecastHour,
     sites,
     profiles,
+    ...(corridorSlab !== undefined ? { corridorSlab } : {}),
   };
 }
 
 export interface EcccBuildOptions {
   sitesPath: string;
   sites?: readonly Site[];
+  corridorsPath?: string;
+  corridors?: readonly CorridorDefinition[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;
@@ -699,11 +872,12 @@ export async function buildEccc(model: DatamartModel, options: EcccBuildOptions)
         run = probed;
         return runReferenceTime(probed);
       },
-      build: async (referenceTime, sites, stats) => {
+      build: async (referenceTime, sites, stats, corridors) => {
         const buildOptions: BuildProfilesOptions = {};
         if (options.maxSteps !== undefined) buildOptions.maxSteps = options.maxSteps;
         if (options.wire !== undefined) buildOptions.wire = options.wire;
         if (options.generatedAt !== undefined) buildOptions.generatedAt = options.generatedAt;
+        if (corridors !== undefined) buildOptions.corridors = corridors;
         const result = await buildProfiles(model, run, referenceTime, sites, stats, buildOptions);
         return { ...result, documents: result.profiles };
       },

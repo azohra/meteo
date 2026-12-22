@@ -11,6 +11,7 @@ export {
   PublisherConfigurationError,
   DEFAULT_OUTPUT_ROOT,
   resolvePath,
+  validateCorridorsPath,
   validateSitesPath,
   prepareOutputRoot,
 } from "./config.js";
@@ -18,6 +19,37 @@ export type { PublisherConfig } from "./config.js";
 
 export { parseSites, SITES_SCHEMA_VERSION, SITE_FIELDS } from "./sites.js";
 export type { Site } from "./sites.js";
+
+export {
+  CORRIDORS_SCHEMA_VERSION,
+  CORRIDOR_SLAB_SCHEMA_VERSION,
+  CORRIDOR_SLAB_FILENAME,
+  CORRIDOR_FIELDS,
+  MPS_TO_KMH,
+  corridorSlabPath,
+  parseCorridors,
+  mergeCorridors,
+  generateCorridorLattice,
+  corridorSampleTargets,
+  slabIndex,
+  deriveCorridorBlhAndWStar,
+  buildCorridorSlab,
+} from "./corridors.js";
+export type {
+  CorridorBounds,
+  CorridorDefinition,
+  CorridorsDocument,
+  CorridorLatticePoint,
+  CorridorSampleTarget,
+  CorridorSlabCorridor,
+  CorridorSlabPoint,
+  CorridorSlabFieldName,
+  CorridorSlabFields,
+  CorridorSlabFile,
+  CorridorSlabSample,
+  CorridorThermalInputs,
+  BuildCorridorSlabInput,
+} from "./corridors.js";
 
 export { packagedModelsPath, cataloguedModelSlugs } from "./catalogue.js";
 
