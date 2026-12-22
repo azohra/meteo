@@ -82,6 +82,10 @@
   dir: forecast
   intents:
     - domain-filter-merged-sites
+"@azohra/meteo.forecast@0.9.0":
+  dir: forecast
+  intents:
+    - corridor-mesh-slabs
 "@azohra/meteo.grib@0.1.5":
   dir: grib
   intents:

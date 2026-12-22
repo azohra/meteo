@@ -1,5 +1,11 @@
 # @azohra/meteo.forecast
 
+## 0.9.0
+
+### Minor Changes
+
+- Add optional corridor-mesh 4D weather slab sampling (`--corridors PATH` and `METEO_CORRIDORS`) across ECCC, NOAA, RAQDPS, and ensemble builders, writing `<model>/corridor-slab.json` alongside `manifest.json` with zero extra GRIB2 downloads and uploading it automatically in `meteo forecast publish`.
+
 ## 0.8.1
 
 ### Patch Changes
