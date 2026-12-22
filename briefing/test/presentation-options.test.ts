@@ -325,6 +325,50 @@ describe("widthPx container fit", () => {
     });
     expect(explicit.scales.columnWidth).toBe(44);
   });
+
+  it("uses compact narrow-width margins, fits right-axis feet and pressure labels, and strides crowded hour ticks at 360–390px", () => {
+    const base = deterministicSceneProfile();
+    const startMs = Date.parse(base.hours[0].validAt);
+    const longDay = {
+      ...base,
+      hours: Array.from({ length: 15 }, (_, idx) => {
+        const src = base.hours[idx % base.hours.length];
+        return {
+          ...src,
+          validAt: new Date(startMs + idx * 3_600_000).toISOString().replace(".000Z", "Z"),
+          surface: {
+            ...src.surface,
+            seaLevelPressureHpa: 1001 + (idx % 3) * 0.5,
+          },
+        };
+      }),
+    };
+
+    for (const widthPx of [360, 368, 390]) {
+      const scene = buildMeteogramScene(longDay, {
+        ...TZ,
+        widthPx,
+        units: { speed: "kmh", altitude: "m", temperature: "C", pressure: "kPa" },
+      });
+      expect(scene.width).toBe(widthPx);
+      expect(scene.scales.plotLeft).toBe(52);
+      const rightMargin = scene.width - scene.scales.plotLeft - scene.scales.plotWidth;
+      expect(rightMargin).toBe(44);
+
+      const svg = renderMeteogramSvg(scene);
+      expect(svg).toContain('class="meteo-gram meteo-gram-compact"');
+      // Right-axis compact feet ticks (`14.7k` etc.) and `ft` unit sit well inside the SVG width.
+      const rightX = scene.scales.plotLeft + scene.scales.plotWidth + 5;
+      expect(svg).toContain(`x="${rightX}"`);
+      expect(svg).toMatch(/>\d+\.\dk<\/text>/);
+      expect(svg).toContain(">ft</text>");
+      expect(scene.width - rightX).toBe(39);
+      // 15 hours in 268–298px -> columnWidth < 24 -> hour labels stride cleanly rather than colliding.
+      const renderedHourTicks = svg.match(/class="meteo-gram-hour-tick meteo-gram-mono"/g) ?? [];
+      expect(renderedHourTicks.length).toBeLessThan(15);
+      expect(renderedHourTicks.length).toBeGreaterThanOrEqual(7);
+    }
+  });
 });
 
 describe("svgHeightPx container fit", () => {

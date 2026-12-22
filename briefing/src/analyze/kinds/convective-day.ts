@@ -81,6 +81,7 @@ export function findConvectiveDays(
     if (!hourly) continue;
 
     const peak = dayRows.reduce((best, row) => (row.cape > best.cape ? row : best));
+    const roundedPeakCape = Math.round(peak.cape);
     const rates = dayRows.map((row) => p50(row.hour.surface.precipitationMmHr));
     const wet = dayRows
       .map((row, i) => ({ row, rate: rates[i] }))
@@ -89,10 +90,19 @@ export function findConvectiveDays(
           entry.rate !== null && entry.rate > precipMinMmHr,
       );
 
+    // Omit noisy zero-CAPE or sub-threshold quiet-day findings when there is no precipitation to report.
+    if (
+      wet.length === 0 &&
+      (roundedPeakCape <= 0 ||
+        (!windowEndByDay.has(day) && peak.cape < thresholds.capTiming.instabilityMinCapeJkg))
+    ) {
+      continue;
+    }
+
     const finding: ConvectiveDayFinding = {
       kind: "convectiveDay",
       day,
-      peakCapeJkg: Math.round(peak.cape),
+      peakCapeJkg: roundedPeakCape,
       peakCapeAt: peak.cape > 0 ? context.cite(peak.hour.validAt) : null,
       capIsJudgeable: false,
       capNotJudgeableReason: "modelPublishesNoCin",

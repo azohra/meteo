@@ -293,4 +293,19 @@ describe("renderKeySvg", () => {
     // Long station provenance truncates cleanly with ellipsis within the 260 px budget.
     expect(svgFit).toContain("…");
   });
+
+  it("stacks the Lapse rate title above the stability ramp on 330–390px viewports so Conditional and Stable never truncate", () => {
+    const spec = buildKeySpec(scene);
+    for (const maxWidthPx of [330, 360, 390]) {
+      const svgNarrow = renderKeySvg(spec, { maxWidthPx, stylesheet: null });
+      const vb = svgNarrow.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+      expect(vb).not.toBeNull();
+      expect(Number(vb![1])).toBeLessThanOrEqual(maxWidthPx);
+      expect(svgNarrow).toContain(">Unstable</text>");
+      expect(svgNarrow).toMatch(/>(?:Conditional|Conditional instability)<\/text>/);
+      expect(svgNarrow).toContain(">Stable</text>");
+      expect(svgNarrow).toContain(">Inverted</text>");
+      expect(svgNarrow).not.toContain("…");
+    }
+  });
 });

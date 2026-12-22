@@ -150,6 +150,12 @@
 .meteo-gram-key-group { fill: #ffffff; stroke: #00000066; paint-order: stroke; font-size: 9px; font-weight: 700; }
 .meteo-gram-key-band { fill: #40565a; opacity: 0.16; }
 .meteo-gram-key-frame { fill: none; stroke: #776956; }
+.meteo-gram.meteo-gram-compact .meteo-gram-tick { font-size: 9.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-name { font-size: 9px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-unit { font-size: 8px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-scale { font-size: 8.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-hour-tick { font-size: 10px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-surface-temp { font-size: 8.5px; }
 </style>
 <defs><pattern id="docs-tokens-default-cloud-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="meteo-gram-cloud-hatch-line" stroke-width="1.2"/></pattern><clipPath id="docs-tokens-default-plot-clip"><rect x="60" y="97" width="520" height="280"/></clipPath><clipPath id="docs-tokens-default-strip-pressure-clip"><rect x="60" y="14" width="520" height="21"/></clipPath><clipPath id="docs-tokens-default-strip-cloudCover-clip"><rect x="60" y="39" width="520" height="21"/></clipPath><clipPath id="docs-tokens-default-strip-thermalStrength-clip"><rect x="60" y="64" width="520" height="21"/></clipPath></defs>
 <rect x="60" y="14" width="520" height="21" class="meteo-gram-strip-frame" stroke-width="0.7"/>
@@ -367,6 +373,12 @@
 .meteo-club-key-group { fill: #ffffff; stroke: #00000066; paint-order: stroke; font-size: 9px; font-weight: 700; }
 .meteo-club-key-band { fill: #a29a89; opacity: 0.16; }
 .meteo-club-key-frame { fill: none; stroke: #5a6672; }
+.meteo-club.meteo-club-compact .meteo-club-tick { font-size: 9.5px; }
+.meteo-club.meteo-club-compact .meteo-club-strip-name { font-size: 9px; }
+.meteo-club.meteo-club-compact .meteo-club-strip-unit { font-size: 8px; }
+.meteo-club.meteo-club-compact .meteo-club-strip-scale { font-size: 8.5px; }
+.meteo-club.meteo-club-compact .meteo-club-hour-tick { font-size: 10px; }
+.meteo-club.meteo-club-compact .meteo-club-surface-temp { font-size: 8.5px; }
 </style>
 <defs><pattern id="docs-tokens-club-cloud-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="meteo-club-cloud-hatch-line" stroke-width="1.2"/></pattern><clipPath id="docs-tokens-club-plot-clip"><rect x="60" y="97" width="520" height="280"/></clipPath><clipPath id="docs-tokens-club-strip-pressure-clip"><rect x="60" y="14" width="520" height="21"/></clipPath><clipPath id="docs-tokens-club-strip-cloudCover-clip"><rect x="60" y="39" width="520" height="21"/></clipPath><clipPath id="docs-tokens-club-strip-thermalStrength-clip"><rect x="60" y="64" width="520" height="21"/></clipPath></defs>
 <rect x="60" y="14" width="520" height="21" class="meteo-club-strip-frame" stroke-width="0.7"/>

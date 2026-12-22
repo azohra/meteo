@@ -174,9 +174,11 @@ export function Hodograph(props: HodographProps) {
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!scene) return;
       if (event.key === "Escape") {
-        event.preventDefault();
-        setPinIdx(null);
-        setHoverIdx(null);
+        if (pinIdx !== null || hoverIdx !== null) {
+          event.preventDefault();
+          setPinIdx(null);
+          setHoverIdx(null);
+        }
         return;
       }
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -191,7 +193,7 @@ export function Hodograph(props: HodographProps) {
         return Math.min(count - 1, Math.max(0, current + delta));
       });
     },
-    [scene, hoverIdx],
+    [scene, hoverIdx, pinIdx],
   );
 
   if (!scene || !profile) {
@@ -249,12 +251,36 @@ export function Hodograph(props: HodographProps) {
                 </span>
               )}
             </>
+          ) : scene.climbBand?.shearVector ? (
+            <span>{`${scene.climbBand.label} · ${scene.climbBand.shearVector.label}`}</span>
+          ) : scene.points.length > 0 ? (
+            (() => {
+              const sfc = scene.points[0];
+              const peak = scene.points.reduce(
+                (best, pt) => (pt.speedMps > best.speedMps ? pt : best),
+                sfc,
+              );
+              return (
+                <>
+                  <span className="meteo-briefing-readout-item">
+                    <span className="meteo-briefing-readout-label">Sfc</span>
+                    <span className="meteo-briefing-readout-value">
+                      {`${compassDirection(sfc.directionDeg)} ${formatSpeed(sfc.speedMps, units.speed)}`}
+                    </span>
+                  </span>
+                  {peak !== sfc && (
+                    <span className="meteo-briefing-readout-item">
+                      <span className="meteo-briefing-readout-label">Peak</span>
+                      <span className="meteo-briefing-readout-value">
+                        {`${compassDirection(peak.directionDeg)} ${formatSpeed(peak.speedMps, units.speed)} @ ${peak.label}`}
+                      </span>
+                    </span>
+                  )}
+                </>
+              );
+            })()
           ) : (
-            <span>
-              {scene.climbBand?.shearVector
-                ? `${scene.climbBand.label} · ${scene.climbBand.shearVector.label}`
-                : BRIEFING_STRINGS.hodographHint}
-            </span>
+            <span>{scene.capNote}</span>
           )}
         </output>
       )}

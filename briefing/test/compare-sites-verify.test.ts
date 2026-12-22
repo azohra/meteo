@@ -177,10 +177,10 @@ describe("launch-aware analysis, ridge windows, smoke adjustment, and query help
           usableLiftTopM: null,
         },
         {
-          validAt: "2026-08-09T20:00:00Z", // 13:00 PDT — switches over the back (ENE = 70°)
-          windSpeedMps: 4.5,
+          validAt: "2026-08-09T20:00:00Z", // 13:00 PDT — switches over the back (ENE = 70°) at >= 5 m/s
+          windSpeedMps: 5.5,
           windDirectionDeg: 70,
-          windGustMps: 7.5,
+          windGustMps: 8.0,
           wStar: 0.2,
           usableLiftTopM: null,
         },
@@ -210,6 +210,59 @@ describe("launch-aware analysis, ridge windows, smoke adjustment, and query help
     expect(ridgeFindings[0].meanDirectionDeg).toBe(250);
 
     expect(findingsForDay(analysis, "2026-08-09").map((f) => f.kind)).toContain("ridgeWindow");
+  });
+
+  it("suppresses leeRotorFlag for light daytime over-the-back breezes (< 5 m/s) and overnight hours, while honoring explicit threshold overrides", () => {
+    const calmWinterProfile = hourlySiteForecast({
+      siteId: "winter-hill",
+      siteName: "Winter Hill",
+      hours: [
+        {
+          validAt: "2026-01-15T10:00:00Z", // 02:00 PST — overnight strong over-the-back wind
+          windSpeedMps: 7.5,
+          windDirectionDeg: 70,
+          wStar: 0,
+          usableLiftTopM: null,
+        },
+        {
+          validAt: "2026-01-15T20:00:00Z", // 12:00 PST — light daytime 2.8 m/s (10 km/h) over-the-back breeze
+          windSpeedMps: 2.8,
+          windDirectionDeg: 70,
+          wStar: 0.1,
+          usableLiftTopM: null,
+        },
+        {
+          validAt: "2026-01-15T21:00:00Z", // 13:00 PST — moderate 4.2 m/s (15 km/h) over-the-back breeze
+          windSpeedMps: 4.2,
+          windDirectionDeg: 70,
+          wStar: 0.1,
+          usableLiftTopM: null,
+        },
+      ],
+    });
+
+    const defaultAnalysis = analyzeForecast(calmWinterProfile, {
+      launch: { elevationM: 1200 },
+      launchWindows: [{ fromDeg: 220, toDeg: 280 }],
+    });
+    const defaultLaunch = findingsByKindForDay(defaultAnalysis, "launchWindow", "2026-01-15")[0];
+    expect(defaultLaunch.leeRotorFlag).toBe(false);
+    expect(defaultLaunch.overTheBackRuns).toHaveLength(0);
+
+    // Caller override still allows lowering the speed floor for daylight hours while keeping overnight ignored.
+    const sensitiveAnalysis = analyzeForecast(calmWinterProfile, {
+      launch: { elevationM: 1200 },
+      launchWindows: [{ fromDeg: 220, toDeg: 280 }],
+      thresholds: { launchWindow: { leeRotorMinSpeedMps: 2.5 } },
+    });
+    const sensitiveLaunch = findingsByKindForDay(
+      sensitiveAnalysis,
+      "launchWindow",
+      "2026-01-15",
+    )[0];
+    expect(sensitiveLaunch.leeRotorFlag).toBe(true);
+    expect(sensitiveLaunch.overTheBackRuns).toHaveLength(1);
+    expect(sensitiveLaunch.overTheBackRuns[0].start.validAt).toBe("2026-01-15T20:00:00Z");
   });
 
   it("derives launch orientation and elevation from siteContext when launchWindows/launch are omitted", () => {
@@ -545,9 +598,49 @@ describe("live station overlay on Meteogram (zero coupling with station types)",
 
     const keySpec = buildKeySpec(scene);
     expect(keySpec.stationObservation).not.toBeNull();
-    expect(keySpec.stationObservation!.label).toContain("Dundee Summit");
+    // Key uses concise swatch label rather than repeating the full "Observed · <station> to <timestamp>" provenance.
+    expect(keySpec.stationObservation!.label).toBe("Station observation");
     const keySvg = renderKeySvg(keySpec);
     expect(keySvg).toContain('class="meteo-gram-station-anchor"');
+    expect(keySvg).not.toContain("Dundee Summit");
+
+    // Pre-window observations (e.g. 25 min before chart start) and edge-clipped marks are excluded cleanly.
+    const withPreWindow: ObservedStationSeries = {
+      ...stationLike,
+      history: {
+        points: [
+          {
+            observedAt: "2026-08-09T13:35:00Z", // 25 min before first forecast hour (14:00Z)
+            windAvgMps: 4.1,
+            windDirectionDeg: 210,
+            temperatureC: 11.5,
+          },
+          ...(stationLike.history?.points ?? []),
+          {
+            observedAt: "2026-08-09T21:25:00Z", // 25 min after last forecast hour (21:00Z)
+            windAvgMps: 3.9,
+            windDirectionDeg: 250,
+            temperatureC: 20.1,
+          },
+        ],
+      },
+    };
+    const clippedScene = buildMeteogramScene(profile, {
+      timeZone: "America/Vancouver",
+      launch: SCENE_LAUNCH,
+      stationObservations: withPreWindow,
+      widthPx: 360,
+      minColumnWidthPx: 12,
+    });
+    expect(clippedScene.stationOverlay).not.toBeNull();
+    const leftBound = clippedScene.scales.plotLeft + 12;
+    const rightBound = clippedScene.scales.plotLeft + clippedScene.scales.plotWidth - 12;
+    for (const mark of clippedScene.stationOverlay!.marks) {
+      expect(mark.observedAt >= profile.hours[0].validAt).toBe(true);
+      expect(mark.observedAt <= profile.hours[profile.hours.length - 1].validAt).toBe(true);
+      expect(mark.x).toBeGreaterThanOrEqual(leftBound);
+      expect(mark.x).toBeLessThanOrEqual(rightBound);
+    }
   });
 });
 

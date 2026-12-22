@@ -25,7 +25,6 @@ import {
   briefingEmptyMessage,
   briefingEmptyRole,
   soundingStageAriaLabel,
-  triggerHint,
 } from "../../strings.js";
 import {
   compassDirection,
@@ -227,9 +226,11 @@ export function Sounding(props: SoundingProps) {
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!scene) return;
       if (event.key === "Escape") {
-        event.preventDefault();
-        setPinAltM(null);
-        setHoverAltM(null);
+        if (pinAltM !== null || hoverAltM !== null) {
+          event.preventDefault();
+          setPinAltM(null);
+          setHoverAltM(null);
+        }
         return;
       }
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -255,7 +256,7 @@ export function Sounding(props: SoundingProps) {
         return levelAltitudes[nextIdx];
       });
     },
-    [scene, levelAltitudes, hoverAltM],
+    [scene, levelAltitudes, hoverAltM, pinAltM],
   );
 
   if (!scene || !profile) {
@@ -335,11 +336,52 @@ export function Sounding(props: SoundingProps) {
               )}
             </>
           ) : (
-            <span>
-              {scene.triggerTemperature
-                ? triggerHint(scene.triggerTemperature.label)
-                : BRIEFING_STRINGS.soundingHint}
-            </span>
+            (() => {
+              const sfcT = scene.sampling.temperatureC[0]?.value ?? null;
+              const sfcTd = scene.sampling.dewPointC[0]?.value ?? null;
+              const usableMark = scene.marks.find((m) => m.key === "usableLiftTop") ?? null;
+              const blMark = scene.marks.find((m) => m.key === "boundaryLayerTop") ?? null;
+              const ceilingMark = usableMark ?? blMark;
+              return (
+                <>
+                  {sfcT !== null && (
+                    <span className="meteo-briefing-readout-item">
+                      <span className="meteo-briefing-readout-label">Sfc</span>
+                      <span className="meteo-briefing-readout-value">
+                        {formatTemperature(sfcT, units.temperature)}
+                      </span>
+                    </span>
+                  )}
+                  {sfcTd !== null && (
+                    <span className="meteo-briefing-readout-item">
+                      <span className="meteo-briefing-readout-label">Td</span>
+                      <span className="meteo-briefing-readout-value">
+                        {formatTemperature(sfcTd, units.temperature)}
+                      </span>
+                    </span>
+                  )}
+                  {scene.lcl && (
+                    <span className="meteo-briefing-readout-item">
+                      <span className="meteo-briefing-readout-label">LCL</span>
+                      <span className="meteo-briefing-readout-value">
+                        {formatAltitude(scene.lcl.altitudeM, units.altitude)}
+                      </span>
+                    </span>
+                  )}
+                  {ceilingMark && (
+                    <span className="meteo-briefing-readout-item">
+                      <span className="meteo-briefing-readout-label">
+                        {usableMark ? "Lift" : "BL"}
+                      </span>
+                      <span className="meteo-briefing-readout-value">
+                        {formatAltitude(ceilingMark.altitudeM, units.altitude)}
+                      </span>
+                    </span>
+                  )}
+                  {sfcT === null && !scene.lcl && !ceilingMark && <span>{scene.capNote}</span>}
+                </>
+              );
+            })()
           )}
         </output>
       )}

@@ -117,11 +117,11 @@
 </g>
 <text x="54" y="485.68" text-anchor="start" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">Launch 1050 m</text>
 <text x="334" y="145.8" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">LCL 3559 m</text>
-<line x1="337.5" x2="337.5" y1="159.18" y2="156.3" class="meteo-sounding-mark-cloud-base" stroke-width="1"/>
-<text x="334" y="159.8" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">cloud base 3490 m</text>
+<line x1="337.5" x2="337.5" y1="159.18" y2="158.3" class="meteo-sounding-mark-cloud-base" stroke-width="1"/>
+<text x="334" y="161.8" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">cloud base 3490 m</text>
 <text x="334" y="244.72" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">BL top 2829 m</text>
-<line x1="337.5" x2="337.5" y1="248.72" y2="255.22" class="meteo-sounding-mark-usable" stroke-width="1"/>
-<text x="334" y="258.72" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">usable lift 2829 m</text>
+<line x1="337.5" x2="337.5" y1="248.72" y2="257.22" class="meteo-sounding-mark-usable" stroke-width="1"/>
+<text x="334" y="260.72" text-anchor="end" class="meteo-sounding-mark-label meteo-sounding-haloed-text" stroke-width="2.5">usable lift 2829 m</text>
 <line x1="48" x2="60" y1="10.5" y2="10.5" class="meteo-sounding-temp" stroke-width="2" stroke-linecap="round"/>
 <text x="64" y="14" text-anchor="start" class="meteo-sounding-trace-label meteo-sounding-haloed-text" stroke-width="2.5">Temperature</text>
 <line x1="146" x2="158" y1="10.5" y2="10.5" class="meteo-sounding-dewpoint" stroke-width="2" stroke-linecap="round"/>

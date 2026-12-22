@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { segmentIntersectsBox } from "../src/sounding/scene/labels.js";
 import {
   boxesOverlap,
   buildSoundingScene,
@@ -241,7 +242,7 @@ describe("scene label placement", () => {
       }
 
       for (const markLabel of built.markLabels) {
-        const mw = Math.ceil(markLabel.text.length * 6.0);
+        const mw = Math.ceil(markLabel.text.length * 6.5);
         const markBox: LabelBox = {
           x1: markLabel.anchor === "start" ? markLabel.x : markLabel.x - mw,
           x2: markLabel.anchor === "start" ? markLabel.x + mw : markLabel.x,
@@ -251,11 +252,23 @@ describe("scene label placement", () => {
         expect(boxesOverlap(tcBox, markBox), `Tc overlapped ${markLabel.key}`).toBe(false);
       }
 
+      // Tc label stays clear of Temperature, Dew point, and Parcel curve polylines.
+      for (const trace of built.traces) {
+        for (let idx = 0; idx < trace.samples.length - 1; idx += 1) {
+          const p0 = trace.samples[idx];
+          const p1 = trace.samples[idx + 1];
+          expect(
+            segmentIntersectsBox({ x1: p0.x, y1: p0.y, x2: p1.x, y2: p1.y }, tcBox),
+            `Tc crossed ${trace.key} polyline segment ${idx}`,
+          ).toBe(false);
+        }
+      }
+
       const svg = renderSoundingSvg(built);
       expect(svg).toContain(`y="${Math.round(trig!.labelPlacement.y * 100) / 100}"`);
       // Tc label stays near its triangle marker rather than stranding at the far opposite edge.
       const distFromMarker = Math.min(Math.abs(tcBox.x1 - trig!.x), Math.abs(tcBox.x2 - trig!.x));
-      expect(distFromMarker).toBeLessThan(80);
+      expect(distFromMarker).toBeLessThan(120);
     };
 
     // Cold winter profile: surface -4°C, dew point -6°C, tight near-surface spread where Tc

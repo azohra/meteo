@@ -113,7 +113,7 @@ export const DEFAULT_ANALYZE_THRESHOLDS: AnalyzeThresholds = {
   windSummary: { bandMarginM: 200, persistenceFractionOfMax: 0.8 },
   windDirection: { directionFloorMps: 1 },
   bandShear: { minLayerThicknessM: 30, endpointFloorMps: 2 },
-  launchWindow: { directionFloorMps: 1, leeRotorMinSpeedMps: 2.5, aspectHalfWidthDeg: 45 },
+  launchWindow: { directionFloorMps: 1, leeRotorMinSpeedMps: 5, aspectHalfWidthDeg: 45 },
   ridgeWindow: {
     minSpeedMps: 4,
     maxSpeedMps: 9,

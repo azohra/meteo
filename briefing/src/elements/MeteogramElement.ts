@@ -47,7 +47,7 @@ import {
   type ResolvedDisplayUnits,
   type SpeedUnit,
 } from "../units.js";
-import { responsiveMeteogramPlotHeight } from "../responsive.js";
+import { responsiveMeteogramSvgHeight } from "../responsive.js";
 import {
   MeteoBriefingElement,
   parseNumericAttr,
@@ -385,10 +385,11 @@ export class MeteogramElement extends MeteoBriefingElement {
     }
 
     const explicitPlotHeightPx = parseNumericAttr(this, "plot-height-px");
-    const svgHeightPx = parseNumericAttr(this, "svg-height-px");
-    const plotHeightPx =
-      explicitPlotHeightPx ??
-      (svgHeightPx === undefined ? responsiveMeteogramPlotHeight(widthPx) : undefined);
+    const explicitSvgHeightPx = parseNumericAttr(this, "svg-height-px");
+    const svgHeightPx =
+      explicitSvgHeightPx ??
+      (explicitPlotHeightPx === undefined ? responsiveMeteogramSvgHeight(widthPx) : undefined);
+    const plotHeightPx = explicitPlotHeightPx;
 
     const timeZone =
       this.getAttribute("time-zone") ?? ambient?.timeZone ?? profile.site.timeZone ?? "UTC";
@@ -485,7 +486,6 @@ export class MeteogramElement extends MeteoBriefingElement {
     if (needsData || this.#renderSig !== layoutSig || this.#svg === null) {
       const scene = layoutMeteogramScene(this.#dataModel!, {
         widthPx,
-        minColumnWidthPx: 28,
         plotHeightPx,
         svgHeightPx,
         markerStride: this.#markerStride,
@@ -772,9 +772,9 @@ export class MeteogramElement extends MeteoBriefingElement {
       this.#updateSelectionOverlay();
       this.#dispatchSelect(true);
     } else if (event.key === "Escape") {
-      event.preventDefault();
       const cleared = clearPin(this.#selState);
       if (cleared !== this.#selState) {
+        event.preventDefault();
         this.#selState = cleared;
         this.#updateSelectionOverlay();
         this.#syncAmbientValidAt();

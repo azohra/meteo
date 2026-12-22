@@ -378,6 +378,100 @@ describe("companion Hodograph scene, SVG, and hit-test", () => {
     expect(noCapSvg).not.toContain("meteo-hodo-note");
   });
 
+  it("avoids altitude-label, speed-ring, and dot collisions when light winds cluster near the origin", () => {
+    const base = deterministicSceneProfile();
+    const h = base.hours[3];
+    // Clustered light-wind winter column (1.4–4.2 m/s across 1.8 / 2.3 / 3.4 / 3.9 km).
+    const clustered: SiteForecast = {
+      ...base,
+      hours: [
+        {
+          ...h,
+          surface: { ...h.surface, windSpeedMps: 1.6, windDirectionDeg: 215 },
+          levels: [
+            {
+              ...h.levels[0],
+              pressureHpa: 825,
+              heightM: 1800,
+              windSpeedMps: 2.1,
+              windDirectionDeg: 222,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 775,
+              heightM: 2300,
+              windSpeedMps: 2.6,
+              windDirectionDeg: 230,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 700,
+              heightM: 3400,
+              windSpeedMps: 3.1,
+              windDirectionDeg: 238,
+            },
+            {
+              ...h.levels[0],
+              pressureHpa: 650,
+              heightM: 3900,
+              windSpeedMps: 3.8,
+              windDirectionDeg: 245,
+            },
+          ],
+        },
+      ],
+    };
+
+    const boxOf = (x: number, y: number, w: number, anchor: "start" | "middle" | "end") => ({
+      x1: anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2,
+      x2: anchor === "start" ? x + w : anchor === "end" ? x : x + w / 2,
+      y1: y - 10,
+      y2: y + 3,
+    });
+    const overlaps = (
+      a: { x1: number; x2: number; y1: number; y2: number },
+      b: { x1: number; x2: number; y1: number; y2: number },
+    ) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+
+    for (const sizePx of [260, 300, 480]) {
+      const scene = buildHodographScene(clustered, {
+        validAt: h.validAt,
+        sizePx,
+        units: { speed: "kmh", altitude: "m" },
+        showCaption: false,
+      })!;
+      const labeled = scene.points.filter((p) => p.showLabel);
+      expect(labeled.length).toBeGreaterThanOrEqual(2);
+      const labelBoxes = labeled.map((p) => ({
+        label: p.label,
+        box: boxOf(p.labelX, p.labelY, Math.ceil(p.label.length * 6.5), p.labelAnchor),
+      }));
+      const ringBoxes = scene.rings.map((ring) => ({
+        label: `ring ${ring.label}`,
+        box: boxOf(
+          scene.scales.cx + ring.r * 0.707 + 3,
+          scene.scales.cy - ring.r * 0.707 + 3,
+          Math.ceil(ring.label.length * 6.0),
+          "start",
+        ),
+      }));
+      for (let i = 0; i < labelBoxes.length; i += 1) {
+        for (let j = i + 1; j < labelBoxes.length; j += 1) {
+          expect(
+            overlaps(labelBoxes[i].box, labelBoxes[j].box),
+            `${labelBoxes[i].label} overlapped ${labelBoxes[j].label} at sizePx=${sizePx}`,
+          ).toBe(false);
+        }
+        for (const ring of ringBoxes) {
+          expect(
+            overlaps(labelBoxes[i].box, ring.box),
+            `${labelBoxes[i].label} overlapped ${ring.label} at sizePx=${sizePx}`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+
   it("keeps altitude domain stable across multi-hour scrubs, matches instants with fractional zeros, and skips dropout hours", () => {
     const profile = deterministicSceneProfile();
     const withDropout = structuredClone(profile);

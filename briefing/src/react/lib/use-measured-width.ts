@@ -3,6 +3,12 @@ import { useEffect, useLayoutEffect, useState } from "react";
 
 const useMeasureEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
+function measureElementWidth(element: Element): number {
+  const rectWidth = element.getBoundingClientRect().width;
+  const raw = rectWidth > 0 ? rectWidth : element.clientWidth;
+  return raw > 0 ? Math.floor(raw) : 0;
+}
+
 /**
  * Measures an element's container width before paint via ResizeObserver,
  * ignoring zero-width measurements (hidden tabs / collapsed drawers) so charts
@@ -23,13 +29,11 @@ export function useMeasuredWidth(
     }
     const element = ref.current;
     if (!enabled || element == null) return;
-    if (typeof ResizeObserver === "undefined") {
-      if (element.clientWidth > 0) setMeasured(Math.floor(element.clientWidth));
-      return;
+    const initial = measureElementWidth(element);
+    if (initial > 0) {
+      setMeasured((prev) => (prev === initial ? prev : initial));
     }
-    if (element.clientWidth > 0) {
-      setMeasured(Math.floor(element.clientWidth));
-    }
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? 0;
       if (width > 0) {

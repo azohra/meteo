@@ -7,6 +7,7 @@ import {
 import { p50 } from "../../derive/ensemble.js";
 import type { ThermalWindowFinding } from "./thermal-window.js";
 import {
+  createDaylightChecker,
   groupByDayMap,
   resolveLaunchArcs,
   round2,
@@ -49,9 +50,9 @@ export interface LaunchWindowFinding {
     meanSpeedMps: number;
     maxSpeedMps: number;
   }>;
-  /** True when any hour on this day blows over the back at or above `thresholds.leeRotorMinSpeedMps`. */
+  /** True when any daylight flying hour on this day blows over the back at or above `thresholds.leeRotorMinSpeedMps`. */
   leeRotorFlag: boolean;
-  /** Contiguous over-the-back runs meeting `thresholds.leeRotorMinSpeedMps`. */
+  /** Contiguous daylight over-the-back runs meeting `thresholds.leeRotorMinSpeedMps`. */
   overTheBackRuns: Array<{
     start: CitedInstant;
     end: CitedInstant;
@@ -117,6 +118,7 @@ export function findLaunchWindows(
 
   const { profile, steps } = context;
   const oppositeArcs = oppositeArcsOf(resolved.arcs);
+  const isDaylight = createDaylightChecker(profile.site.latitude, profile.site.longitude);
   const byDay = groupByDayMap(profile.hours, (hour) => hour.validAt, context.timeZone);
   const windowHoursByDay = windowHoursByDayMap(windows);
 
@@ -135,7 +137,8 @@ export function findLaunchWindows(
           limits.directionFloorMps,
         );
         const span = steps.after[steps.indexOf.get(hour.validAt)!];
-        return { hour, speedMps, directionDeg, alignment, span };
+        const daylight = isDaylight(hour.validAt, day);
+        return { hour, speedMps, directionDeg, alignment, span, daylight };
       })
       .filter((row): row is NonNullable<typeof row> => row !== null);
     if (rows.length === 0) continue;
@@ -168,19 +171,18 @@ export function findLaunchWindows(
       i = last + 1;
     }
 
+    const isLeeRotorHour = (row: (typeof rows)[number]) =>
+      row.daylight && row.alignment === "overTheBack" && row.speedMps >= limits.leeRotorMinSpeedMps;
+
     const overTheBackRuns: LaunchWindowFinding["overTheBackRuns"] = [];
     let j = 0;
     while (j < rows.length) {
-      if (rows[j].alignment !== "overTheBack" || rows[j].speedMps < limits.leeRotorMinSpeedMps) {
+      if (!isLeeRotorHour(rows[j])) {
         j += 1;
         continue;
       }
       let last = j;
-      while (
-        last + 1 < rows.length &&
-        rows[last + 1].alignment === "overTheBack" &&
-        rows[last + 1].speedMps >= limits.leeRotorMinSpeedMps
-      ) {
+      while (last + 1 < rows.length && isLeeRotorHour(rows[last + 1])) {
         last += 1;
       }
       const slice = rows.slice(j, last + 1);
@@ -209,7 +211,7 @@ export function findLaunchWindows(
         else if (row.alignment === "crosswind") crosswindHours += row.span;
         else if (row.alignment === "overTheBack") {
           overTheBackHours += row.span;
-          if (row.speedMps >= limits.leeRotorMinSpeedMps) windowRotor = true;
+          if (isLeeRotorHour(row)) windowRotor = true;
         } else calmHours += row.span;
       }
       duringWindow = {

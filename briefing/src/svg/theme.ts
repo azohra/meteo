@@ -292,4 +292,10 @@ ${fieldRule("meteo-gram-omega-sink-strong")}
 .meteo-gram-key-group { fill: ${v("key-group-ink")}; stroke: ${v("key-group-halo")}; paint-order: stroke; font-size: ${v("text-key-group")}; font-weight: 700; }
 .meteo-gram-key-band { fill: ${v("ink-mute")}; opacity: 0.16; }
 .meteo-gram-key-frame { fill: none; stroke: ${v("rule")}; }
+.meteo-gram.meteo-gram-compact .meteo-gram-tick { font-size: 9.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-name { font-size: 9px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-unit { font-size: 8px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-scale { font-size: 8.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-hour-tick { font-size: 10px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-surface-temp { font-size: 8.5px; }
 `.trim();

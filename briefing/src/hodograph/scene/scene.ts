@@ -32,10 +32,11 @@ const PAD_TOP = 26;
 const PAD_BOTTOM_WITH_CAPTION = 48;
 const PAD_BOTTOM_NO_CAPTION = 26;
 const PAD_SIDE = 28;
-const HODO_LABEL_CHAR_PX = 5.8;
-const HODO_LABEL_ASCENT_PX = 8.5;
-const HODO_LABEL_DESCENT_PX = 2.5;
-const HODO_LABEL_PAD_PX = 2.5;
+const HODO_LABEL_CHAR_PX = 6.8;
+const HODO_LABEL_ASCENT_PX = 10.5;
+const HODO_LABEL_DESCENT_PX = 4;
+const HODO_LABEL_PAD_PX = 5;
+const MIN_INTERMEDIATE_POINT_SEP_PX = 14;
 
 interface HodoBox {
   x1: number;
@@ -354,20 +355,26 @@ export function buildHodographScene(
 
   // 2D bounding-box collision solver: avoids ALL previously placed altitude tags,
   // ALL concentric speed-ring tick labels, cardinals, the unit badge, and stays
-  // strictly inside the SVG viewport bounds.
+  // strictly inside the SVG viewport bounds. Tightly clustered intermediate levels
+  // near the origin stay clean (inspectable via hover/tap/keyboard) instead of
+  // piling unreadable tags over dots and speed-ring labels.
   {
     const occupied: HodoBox[] = [];
-    // Speed-ring numeric labels along the NE radial
+    // Speed-ring numeric labels along the NE radial (generous box for mono + halo)
     for (const ring of rings) {
       const rx = cx + ring.r * 0.707 + 3;
       const ry = cy - ring.r * 0.707 + 3;
-      occupied.push(textBox(rx, ry, Math.ceil(ring.label.length * HODO_LABEL_CHAR_PX), "start"));
+      occupied.push(
+        textBox(rx, ry, Math.ceil(ring.label.length * HODO_LABEL_CHAR_PX) + 4, "start", 11, 4),
+      );
     }
     // Top-right speed unit badge
-    occupied.push(textBox(width - 10, 16, Math.ceil(unitLabel.length * HODO_LABEL_CHAR_PX), "end"));
+    occupied.push(
+      textBox(width - 10, 16, Math.ceil(unitLabel.length * HODO_LABEL_CHAR_PX) + 2, "end", 11, 4),
+    );
     // Cardinal labels (N, E, S, W)
     for (const c of cardinals) {
-      occupied.push(textBox(c.x, c.y, 9, c.anchor, 9, 2));
+      occupied.push(textBox(c.x, c.y, 12, c.anchor, 11, 3));
     }
 
     const minX = 4;
@@ -375,45 +382,57 @@ export function buildHodographScene(
     const minY = 14;
     const maxY = showCaption ? height - 22 : height - 6;
 
-    // Place surface first, topmost second, then intermediate levels in ascending order.
-    const order: number[] = [];
-    if (points.length > 0) order.push(0);
-    if (points.length > 1) order.push(points.length - 1);
-    for (let i = 1; i < points.length - 1; i += 1) order.push(i);
-
     const offsets: ReadonlyArray<{ dx: number; dy: number; anchor: "start" | "middle" | "end" }> = [
-      { dx: 6, dy: 3, anchor: "start" },
-      { dx: -6, dy: 3, anchor: "end" },
-      { dx: 5, dy: -6, anchor: "start" },
-      { dx: -5, dy: -6, anchor: "end" },
-      { dx: 5, dy: 12, anchor: "start" },
-      { dx: -5, dy: 12, anchor: "end" },
-      { dx: 0, dy: -8, anchor: "middle" },
-      { dx: 0, dy: 13, anchor: "middle" },
+      { dx: 7, dy: 3, anchor: "start" },
+      { dx: -7, dy: 3, anchor: "end" },
+      { dx: 6, dy: -7, anchor: "start" },
+      { dx: -6, dy: -7, anchor: "end" },
+      { dx: 6, dy: 13, anchor: "start" },
+      { dx: -6, dy: 13, anchor: "end" },
+      { dx: 0, dy: -9, anchor: "middle" },
+      { dx: 0, dy: 14, anchor: "middle" },
+      { dx: 11, dy: 3, anchor: "start" },
+      { dx: -11, dy: 3, anchor: "end" },
+      { dx: 10, dy: -9, anchor: "start" },
+      { dx: -10, dy: -9, anchor: "end" },
+      { dx: 10, dy: 15, anchor: "start" },
+      { dx: -10, dy: 15, anchor: "end" },
+      { dx: 0, dy: -13, anchor: "middle" },
+      { dx: 0, dy: 18, anchor: "middle" },
     ];
 
-    for (const idx of order) {
+    const placedPoints: HodographPoint[] = [];
+
+    const tryPlace = (idx: number, allowDotFallback: boolean): boolean => {
       const pt = points[idx];
       const w = Math.ceil(pt.label.length * HODO_LABEL_CHAR_PX);
-      // Prefer candidates fanning radially outward from the dial centre.
       const outX = pt.x - cx;
       const outY = pt.y - cy;
       const ranked = [...offsets].sort((a, b) => {
+        const ringA = Math.hypot(a.dx, a.dy - 3) > 12 ? 1 : 0;
+        const ringB = Math.hypot(b.dx, b.dy - 3) > 12 ? 1 : 0;
+        if (ringA !== ringB) return ringA - ringB;
         const dotA = a.dx * outX + (a.dy - 3) * outY;
         const dotB = b.dx * outX + (b.dy - 3) * outY;
         return dotB - dotA;
       });
 
+      let dotFallback: {
+        x: number;
+        y: number;
+        anchor: "start" | "middle" | "end";
+        box: HodoBox;
+      } | null = null;
       let chosen: {
         x: number;
         y: number;
         anchor: "start" | "middle" | "end";
         box: HodoBox;
       } | null = null;
+
       for (const cand of ranked) {
         let lx = pt.x + cand.dx;
         const ly = pt.y + cand.dy;
-        // Clamp slightly near side edges while keeping the label anchored to its point.
         if (cand.anchor === "start") {
           if (lx + w > maxX) lx = Math.max(minX, maxX - w);
           if (lx < minX) lx = minX;
@@ -433,17 +452,16 @@ export function buildHodographScene(
           continue;
         }
         if (occupied.some((other) => hodoBoxesOverlap(box, other))) continue;
-        // Avoid sitting directly on top of another plotted point when a clean spot exists.
         const hitsOtherDot = points.some(
           (other) =>
             other.index !== pt.index &&
             hodoBoxesOverlap(
               box,
               {
-                x1: other.x - 3,
-                x2: other.x + 3,
-                y1: other.y - 3,
-                y2: other.y + 3,
+                x1: other.x - 4,
+                x2: other.x + 4,
+                y1: other.y - 4,
+                y2: other.y + 4,
               },
               0,
             ),
@@ -452,18 +470,52 @@ export function buildHodographScene(
           chosen = { x: lx, y: ly, anchor: cand.anchor, box };
           break;
         }
-        if (chosen === null) {
-          chosen = { x: lx, y: ly, anchor: cand.anchor, box };
+        if (allowDotFallback && dotFallback === null) {
+          dotFallback = { x: lx, y: ly, anchor: cand.anchor, box };
         }
       }
 
-      if (chosen !== null) {
+      const finalChoice = chosen ?? dotFallback;
+      if (finalChoice !== null) {
         pt.showLabel = true;
-        pt.labelX = chosen.x;
-        pt.labelY = chosen.y;
-        pt.labelAnchor = chosen.anchor;
-        occupied.push(chosen.box);
+        pt.labelX = finalChoice.x;
+        pt.labelY = finalChoice.y;
+        pt.labelAnchor = finalChoice.anchor;
+        occupied.push(finalChoice.box);
+        placedPoints.push(pt);
+        return true;
       }
+      return false;
+    };
+
+    // Place surface first and topmost level second so anchor altitudes stay legible.
+    if (points.length > 0) tryPlace(0, true);
+    if (points.length > 1) tryPlace(points.length - 1, true);
+
+    // Select intermediate levels by farthest-point separation from already-labeled
+    // points, skipping tightly clustered points near the origin.
+    const remaining = new Set<number>();
+    for (let i = 1; i < points.length - 1; i += 1) remaining.add(i);
+    while (remaining.size > 0) {
+      let bestIdx = -1;
+      let bestDist = -1;
+      for (const idx of remaining) {
+        const pt = points[idx];
+        const minDist =
+          placedPoints.length === 0
+            ? Number.POSITIVE_INFINITY
+            : placedPoints.reduce(
+                (min, placed) => Math.min(min, Math.hypot(pt.x - placed.x, pt.y - placed.y)),
+                Number.POSITIVE_INFINITY,
+              );
+        if (minDist > bestDist || (minDist === bestDist && idx < bestIdx)) {
+          bestDist = minDist;
+          bestIdx = idx;
+        }
+      }
+      if (bestIdx === -1 || bestDist < MIN_INTERMEDIATE_POINT_SEP_PX) break;
+      remaining.delete(bestIdx);
+      tryPlace(bestIdx, false);
     }
   }
 

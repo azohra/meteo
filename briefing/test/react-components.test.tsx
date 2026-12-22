@@ -838,10 +838,12 @@ describe("React briefing components", () => {
     expect(Number(soundingSvg.getAttribute("height"))).toBeLessThanOrEqual(400);
     // Hodograph hides duplicate bottom caption when readout bar is visible
     expect(hodoSvg.querySelector(".meteo-hodo-note")).toBeNull();
-    // Sounding readout does not duplicate "Trigger Tc"
+    // Sounding & Hodograph readouts render concise instrument readouts with no tutorial filler.
     const soundingCard = container.querySelector(".meteo-briefing-sounding") as HTMLElement;
     expect(soundingCard.textContent).not.toContain("Trigger Tc");
-    expect(soundingCard.textContent).toContain("hover or tap");
+    expect(soundingCard.textContent).not.toMatch(/hover or tap/i);
+    expect(soundingCard.textContent).toContain("Sfc");
+    expect(soundingCard.textContent).toContain("Td");
 
     // Keyboard navigation on Sounding shows °F ΔTv and Pinned badge, Escape unpins
     const soundingStage = soundingCard.querySelector(".meteo-briefing-stage") as HTMLElement;
@@ -856,6 +858,7 @@ describe("React briefing components", () => {
 
     // Keyboard navigation on Hodograph shows kPa Isobar and Pinned badge, Escape unpins
     const hodoCard = container.querySelector(".meteo-briefing-hodograph") as HTMLElement;
+    expect(hodoCard.textContent).not.toMatch(/hover or tap/i);
     const hodoStage = hodoCard.querySelector(".meteo-briefing-stage") as HTMLElement;
     fireEvent.keyDown(hodoStage, { key: "ArrowUp" });
     fireEvent.keyDown(hodoStage, { key: "ArrowUp" });
@@ -864,6 +867,65 @@ describe("React briefing components", () => {
     expect(hodoCard.textContent).toContain("kPa");
     fireEvent.keyDown(hodoStage, { key: "Escape" });
     expect(hodoCard.textContent).not.toContain("Pinned");
+  });
+
+  it("only calls preventDefault() on Escape when Meteogram, Sounding, or Hodograph actually clears a pin", () => {
+    const profile = deterministicSceneProfile();
+    const { container } = render(
+      <BriefingProvider profile={profile} timeZone="America/Vancouver" launch={SCENE_LAUNCH}>
+        <Meteogram widthPx={600} />
+        <Sounding widthPx={420} />
+        <Hodograph sizePx={300} />
+      </BriefingProvider>,
+    );
+
+    const gramStage = container.querySelector(
+      ".meteo-briefing-meteogram .meteo-briefing-stage",
+    ) as HTMLElement;
+    const soundingStage = container.querySelector(
+      ".meteo-briefing-sounding .meteo-briefing-stage",
+    ) as HTMLElement;
+    const hodoStage = container.querySelector(
+      ".meteo-briefing-hodograph .meteo-briefing-stage",
+    ) as HTMLElement;
+
+    for (const stage of [gramStage, soundingStage, hodoStage]) {
+      const idleEscape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      stage.dispatchEvent(idleEscape);
+      expect(idleEscape.defaultPrevented).toBe(false);
+    }
+
+    // Once pinned, Escape clears the pin AND calls preventDefault().
+    fireEvent.keyDown(gramStage, { key: "ArrowRight" });
+    const pinnedGramEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    gramStage.dispatchEvent(pinnedGramEsc);
+    expect(pinnedGramEsc.defaultPrevented).toBe(true);
+
+    fireEvent.keyDown(soundingStage, { key: "ArrowUp" });
+    const pinnedSoundingEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    soundingStage.dispatchEvent(pinnedSoundingEsc);
+    expect(pinnedSoundingEsc.defaultPrevented).toBe(true);
+
+    fireEvent.keyDown(hodoStage, { key: "ArrowUp" });
+    const pinnedHodoEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    hodoStage.dispatchEvent(pinnedHodoEsc);
+    expect(pinnedHodoEsc.defaultPrevented).toBe(true);
   });
 
   it("uses group + aria-pressed pills in ForecastDeck and aria-sort + no alerts + non-alert lee wave in SiteOverviewBoard", () => {
@@ -1086,11 +1148,57 @@ describe("React briefing components", () => {
       globalThis.ResizeObserver = originalRO;
     }
 
-    // CompareBoard expands to fill wide containers cleanly.
+    // CompareBoard expands to fill wide containers cleanly and switches to stacked cards on mobile with zero horizontal scroll.
     const { container: boardWide } = render(
       <CompareBoard forecasts={forecasts} timeZone="America/Vancouver" widthPx={1310} />,
     );
     const boardSvg = boardWide.querySelector("svg.meteo-board") as SVGSVGElement;
     expect(Number(boardSvg.getAttribute("width"))).toBe(1310);
+
+    const { container: boardMobile } = render(
+      <CompareBoard forecasts={forecasts} timeZone="America/Vancouver" widthPx={368} />,
+    );
+    const mobileBoardSvg = boardMobile.querySelector("svg.meteo-board") as SVGSVGElement;
+    expect(Number(mobileBoardSvg.getAttribute("width"))).toBe(368);
+
+    // Mobile Meteogram fits 15-hour and 24-hour days inside 368px with zero horizontal overflow,
+    // and keeps total SVG height stable across optional strip / Observed-lane changes (zero vertical shift).
+    const startMs = Date.parse(profile.hours[0].validAt);
+    const fullDayProfile: SiteForecast = {
+      ...profile,
+      hours: Array.from({ length: 15 }, (_, idx) => {
+        const src = profile.hours[idx % profile.hours.length];
+        return {
+          ...src,
+          validAt: new Date(startMs + idx * 3_600_000).toISOString().replace(".000Z", "Z"),
+        };
+      }),
+    };
+    const { container: mobileGram, rerender: rerenderMobile } = render(
+      <Meteogram
+        profile={fullDayProfile}
+        timeZone="America/Vancouver"
+        widthPx={368}
+        stationObservations={day1StationSeries()}
+      />,
+    );
+    const mobileGramSvg = mobileGram.querySelector("svg.meteo-gram") as SVGSVGElement;
+    expect(Number(mobileGramSvg.getAttribute("width"))).toBe(368);
+    const heightWithStation = Number(mobileGramSvg.getAttribute("height"));
+
+    // Removing station observations & CAPE/cloud-layer strips preserves exact SVG height (zero vertical shift).
+    rerenderMobile(
+      <Meteogram
+        profile={fullDayProfile}
+        timeZone="America/Vancouver"
+        widthPx={368}
+        stationObservations={null}
+        overlays={{ cape: false, cloudLayers: false }}
+      />,
+    );
+    const heightWithoutStation = Number(
+      (mobileGram.querySelector("svg.meteo-gram") as SVGSVGElement).getAttribute("height"),
+    );
+    expect(heightWithoutStation).toBe(heightWithStation);
   });
 });

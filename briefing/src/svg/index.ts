@@ -1,4 +1,4 @@
-import { convertTemperature, type TemperatureUnit } from "../units.js";
+import { convertTemperature, M_TO_FT, type TemperatureUnit } from "../units.js";
 import type {
   BarbPlacement,
   MeteogramScene,
@@ -56,6 +56,18 @@ export interface RenderKeySvgOptions extends RenderMeteogramSvgOptions {
 
 function stripScaleLabel(value: number): string {
   return String(Math.round(value * 10) / 10);
+}
+
+function compactFeetLabel(altitudeM: number): string {
+  const feet = Math.round(altitudeM * M_TO_FT);
+  if (feet < 1000) return String(feet);
+  return `${(feet / 1000).toFixed(1)}k`;
+}
+
+function fitPlotLabel(text: string, maxWidthPx: number, charPx: number): string {
+  const maxChars = Math.max(8, Math.floor(maxWidthPx / charPx));
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
 function barbNodes(barb: BarbPlacement, key: string): SvgNode[] {
@@ -298,6 +310,8 @@ export function buildMeteogramSelectionNodes(selection: SceneSelection | null): 
 
 /** Root `<svg>` attributes for a Meteogram scene (shared by static and interactive renderers). */
 export function meteogramSvgRootAttrs(scene: MeteogramScene): Record<string, SvgAttrValue> {
+  const rightMargin = scene.width - scene.scales.plotLeft - scene.scales.plotWidth;
+  const compact = scene.scales.plotLeft < 58 || rightMargin < 58 || scene.scales.columnWidth < 26;
   return {
     xmlns: "http://www.w3.org/2000/svg",
     viewBox: `0 0 ${short(scene.width)} ${short(scene.height)}`,
@@ -305,7 +319,7 @@ export function meteogramSvgRootAttrs(scene: MeteogramScene): Record<string, Svg
     height: short(scene.height),
     role: "img",
     "aria-label": scene.ariaLabel,
-    class: "meteo-gram",
+    class: compact ? "meteo-gram meteo-gram-compact" : "meteo-gram",
   };
 }
 
@@ -319,6 +333,10 @@ export function buildMeteogramSvgNode(
   const includeSelection = options.includeSelection !== false;
   const { plotLeft, plotTop, plotWidth, plotHeight, columnWidth } = scene.scales;
   const plotBottom = plotTop + plotHeight;
+  const rightMargin = scene.width - plotLeft - plotWidth;
+  const leftGap = plotLeft < 58 ? 5 : 8;
+  const rightGap = rightMargin < 58 ? 5 : 8;
+  const axisLabelStride = columnWidth < 24 ? Math.max(1, Math.ceil(24 / columnWidth)) : 1;
   const body: SvgChild[] = [];
 
   if (stylesheet) body.push(svgStyle(stylesheet));
@@ -527,7 +545,7 @@ export function buildMeteogramSvgNode(
       body.push(
         svgText(
           {
-            x: plotLeft + plotWidth + 8,
+            x: plotLeft + plotWidth + rightGap,
             y: short(row.top + row.height / 2 + 2.5),
             class: "meteo-gram-strip-row-label meteo-gram-mono",
           },
@@ -539,7 +557,7 @@ export function buildMeteogramSvgNode(
     body.push(
       svgText(
         {
-          x: plotLeft - 8,
+          x: plotLeft - leftGap,
           y: short(strip.top + 9),
           "text-anchor": "end",
           class: "meteo-gram-strip-name",
@@ -549,7 +567,7 @@ export function buildMeteogramSvgNode(
       ),
       svgText(
         {
-          x: plotLeft - 8,
+          x: plotLeft - leftGap,
           y: short(strip.top + 19.5),
           "text-anchor": "end",
           class: "meteo-gram-strip-unit",
@@ -571,7 +589,7 @@ export function buildMeteogramSvgNode(
       body.push(
         svgText(
           {
-            x: plotLeft + plotWidth + 8,
+            x: plotLeft + plotWidth + rightGap,
             y: short(strip.top + 7.5),
             class: "meteo-gram-strip-scale meteo-gram-mono",
           },
@@ -580,7 +598,7 @@ export function buildMeteogramSvgNode(
         ),
         svgText(
           {
-            x: plotLeft + plotWidth + 8,
+            x: plotLeft + plotWidth + rightGap,
             y: short(strip.top + strip.height - 1),
             class: "meteo-gram-strip-scale meteo-gram-mono",
           },
@@ -666,7 +684,9 @@ export function buildMeteogramSvgNode(
   }
 
   const feetLeft = scene.units?.altitude === "ft";
+  const compactAxes = plotLeft < 58 || rightMargin < 58;
   scene.axes.altitude.forEach((tick, idx) => {
+    const feetLabel = compactAxes ? compactFeetLabel(tick.altitudeM) : tick.labelFeet;
     body.push(
       svgKeyed(`ag-${idx}`, "line", {
         x1: plotLeft,
@@ -677,17 +697,42 @@ export function buildMeteogramSvgNode(
         "stroke-width": 1,
       }),
       svgText(
-        { x: plotLeft - 8, y: short(tick.y + 3), "text-anchor": "end", class: "meteo-gram-tick" },
-        feetLeft ? tick.labelFeet : tick.labelMetres,
+        {
+          x: plotLeft - leftGap,
+          y: short(tick.y + 3),
+          "text-anchor": "end",
+          class: "meteo-gram-tick",
+        },
+        feetLeft ? feetLabel : tick.labelMetres,
         `al-${idx}`,
       ),
       svgText(
-        { x: plotLeft + plotWidth + 8, y: short(tick.y + 3), class: "meteo-gram-tick" },
-        feetLeft ? tick.labelMetres : tick.labelFeet,
+        { x: plotLeft + plotWidth + rightGap, y: short(tick.y + 3), class: "meteo-gram-tick" },
+        feetLeft ? tick.labelMetres : feetLabel,
         `ar-${idx}`,
       ),
     );
   });
+  if (compactAxes && scene.axes.altitude.length > 0) {
+    body.push(
+      svgText(
+        feetLeft
+          ? {
+              x: plotLeft - leftGap,
+              y: short(scene.scales.hourLabelY),
+              "text-anchor": "end",
+              class: "meteo-gram-strip-unit",
+            }
+          : {
+              x: plotLeft + plotWidth + rightGap,
+              y: short(scene.scales.hourLabelY),
+              class: "meteo-gram-strip-unit",
+            },
+        "ft",
+        "ft-axis-unit",
+      ),
+    );
+  }
 
   for (const tick of scene.axes.hours) {
     if (tick.gridline) {
@@ -703,18 +748,20 @@ export function buildMeteogramSvgNode(
         }),
       );
     }
-    body.push(
-      svgText(
-        {
-          x: short(tick.x),
-          y: short(scene.scales.hourLabelY),
-          "text-anchor": "middle",
-          class: "meteo-gram-hour-tick meteo-gram-mono",
-        },
-        tick.label,
-        `ht-${tick.index}`,
-      ),
-    );
+    if (tick.index % axisLabelStride === 0) {
+      body.push(
+        svgText(
+          {
+            x: short(tick.x),
+            y: short(scene.scales.hourLabelY),
+            "text-anchor": "middle",
+            class: "meteo-gram-hour-tick meteo-gram-mono",
+          },
+          tick.label,
+          `ht-${tick.index}`,
+        ),
+      );
+    }
   }
 
   if (scene.windWindow) {
@@ -726,6 +773,7 @@ export function buildMeteogramSvgNode(
   }
 
   scene.surfaceTemperatures.forEach((mark, idx) => {
+    if (idx % axisLabelStride !== 0) return;
     body.push(
       svgText(
         {
@@ -900,7 +948,7 @@ export function buildMeteogramSvgNode(
           "text-anchor": "end",
           class: "meteo-gram-station-provenance",
         },
-        provenanceLabel,
+        fitPlotLabel(provenanceLabel, plotWidth, 4.9),
         "stn-prov",
       ),
       svgKeyed("stn-lane", "rect", {
@@ -913,7 +961,7 @@ export function buildMeteogramSvgNode(
       }),
       svgText(
         {
-          x: plotLeft - 8,
+          x: plotLeft - leftGap,
           y: short(lane.top + 20),
           "text-anchor": "end",
           class: "meteo-gram-strip-name",
@@ -923,7 +971,7 @@ export function buildMeteogramSvgNode(
       ),
       svgText(
         {
-          x: plotLeft - 8,
+          x: plotLeft - leftGap,
           y: short(lane.top + 32),
           "text-anchor": "end",
           class: "meteo-gram-strip-unit",
@@ -1108,7 +1156,7 @@ export function buildMeteogramKeySvgNode(
       svgText(
         {
           x: stab.titleX,
-          y: short(stab.barTop + stab.barHeight / 2 + 3),
+          y: short(stab.titleY),
           class: "meteo-gram-key-title",
         },
         stab.title,

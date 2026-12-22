@@ -14,7 +14,6 @@ import {
   briefingEmptyMessage,
   briefingEmptyRole,
   soundingStageAriaLabel,
-  triggerHint,
 } from "../strings.js";
 import {
   compassDirection,
@@ -351,10 +350,12 @@ export class SoundingElement extends MeteoBriefingElement {
   #onKeyDown(event: KeyboardEvent): void {
     if (!this.#scene) return;
     if (event.key === "Escape") {
-      event.preventDefault();
-      this.#pinAltM = null;
-      this.#hoverAltM = null;
-      this.#updateSelection();
+      if (this.#pinAltM !== null || this.#hoverAltM !== null) {
+        event.preventDefault();
+        this.#pinAltM = null;
+        this.#hoverAltM = null;
+        this.#updateSelection();
+      }
       return;
     }
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -392,15 +393,72 @@ export class SoundingElement extends MeteoBriefingElement {
 
     const reading = selection ? readingAtAltitude(this.#scene, selection.y) : null;
     if (!reading) {
-      this.#readout.replaceChildren(
-        h(
-          "span",
-          null,
-          this.#scene.triggerTemperature
-            ? triggerHint(this.#scene.triggerTemperature.label)
-            : BRIEFING_STRINGS.soundingHint,
-        ),
-      );
+      const summaryNodes: Node[] = [];
+      const sfcT = this.#scene.sampling.temperatureC[0]?.value ?? null;
+      const sfcTd = this.#scene.sampling.dewPointC[0]?.value ?? null;
+      const usableMark = this.#scene.marks.find((m) => m.key === "usableLiftTop") ?? null;
+      const blMark = this.#scene.marks.find((m) => m.key === "boundaryLayerTop") ?? null;
+      const ceilingMark = usableMark ?? blMark;
+      if (sfcT !== null) {
+        summaryNodes.push(
+          h(
+            "span",
+            { class: "meteo-briefing-readout-item" },
+            h("span", { class: "meteo-briefing-readout-label" }, "Sfc"),
+            h(
+              "span",
+              { class: "meteo-briefing-readout-value" },
+              formatTemperature(sfcT, this.#lastUnits.temperature),
+            ),
+          ),
+        );
+      }
+      if (sfcTd !== null) {
+        summaryNodes.push(
+          h(
+            "span",
+            { class: "meteo-briefing-readout-item" },
+            h("span", { class: "meteo-briefing-readout-label" }, "Td"),
+            h(
+              "span",
+              { class: "meteo-briefing-readout-value" },
+              formatTemperature(sfcTd, this.#lastUnits.temperature),
+            ),
+          ),
+        );
+      }
+      if (this.#scene.lcl) {
+        summaryNodes.push(
+          h(
+            "span",
+            { class: "meteo-briefing-readout-item" },
+            h("span", { class: "meteo-briefing-readout-label" }, "LCL"),
+            h(
+              "span",
+              { class: "meteo-briefing-readout-value" },
+              formatAltitude(this.#scene.lcl.altitudeM, this.#lastUnits.altitude),
+            ),
+          ),
+        );
+      }
+      if (ceilingMark) {
+        summaryNodes.push(
+          h(
+            "span",
+            { class: "meteo-briefing-readout-item" },
+            h("span", { class: "meteo-briefing-readout-label" }, usableMark ? "Lift" : "BL"),
+            h(
+              "span",
+              { class: "meteo-briefing-readout-value" },
+              formatAltitude(ceilingMark.altitudeM, this.#lastUnits.altitude),
+            ),
+          ),
+        );
+      }
+      if (summaryNodes.length === 0) {
+        summaryNodes.push(h("span", null, this.#scene.capNote));
+      }
+      this.#readout.replaceChildren(...summaryNodes);
       return;
     }
 

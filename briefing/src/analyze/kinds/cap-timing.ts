@@ -100,12 +100,15 @@ export function findCapTiming(
     };
 
     if (peak.cape < limits.instabilityMinCapeJkg) {
+      const roundedPeakCape = Math.round(peak.cape);
+      // Omit noisy "noInstability / CAPE 0 J/kg" findings on zero-CAPE or cold/quiet days.
+      if (roundedPeakCape <= 0 || !windowEndByDay.has(day)) continue;
       findings.push({
         kind: "capTiming",
         day,
         verdict: "noInstability",
-        peakCapeJkg: Math.round(peak.cape),
-        peakCapeAt: peak.cape > 0 ? context.cite(peak.hour.validAt) : null,
+        peakCapeJkg: roundedPeakCape,
+        peakCapeAt: context.cite(peak.hour.validAt),
         ...shared,
       });
       continue;

@@ -62,7 +62,7 @@ import {
   type ResolvedDisplayUnits,
   type SpeedUnit,
 } from "../../units.js";
-import { responsiveMeteogramPlotHeight } from "../../responsive.js";
+import { responsiveMeteogramSvgHeight } from "../../responsive.js";
 import { useBriefingDataContext, useBriefingSelectionContext } from "../BriefingContext.js";
 import { formatLocalTime } from "../lib/format.js";
 import { MeteogramSvg } from "../lib/svg-views.js";
@@ -288,17 +288,16 @@ export function Meteogram(props: MeteogramProps) {
     resolvedUnits,
   ]);
 
-  const effectivePlotHeightPx =
-    props.plotHeightPx ??
-    (props.svgHeightPx === undefined ? responsiveMeteogramPlotHeight(widthPx) : undefined);
+  const effectiveSvgHeightPx =
+    props.svgHeightPx ??
+    (props.plotHeightPx === undefined ? responsiveMeteogramSvgHeight(widthPx) : undefined);
 
   const baseScene = useMemo(() => {
     if (!dataModel) return null;
     return layoutMeteogramScene(dataModel, {
       widthPx,
-      minColumnWidthPx: 28,
-      plotHeightPx: effectivePlotHeightPx,
-      svgHeightPx: props.svgHeightPx,
+      plotHeightPx: props.plotHeightPx,
+      svgHeightPx: effectiveSvgHeightPx,
       hourLabel: props.hourLabel,
       markerStride: props.markerStride,
       stripLabels: props.stripLabels,
@@ -306,8 +305,8 @@ export function Meteogram(props: MeteogramProps) {
   }, [
     dataModel,
     widthPx,
-    effectivePlotHeightPx,
-    props.svgHeightPx,
+    props.plotHeightPx,
+    effectiveSvgHeightPx,
     props.hourLabel,
     props.markerStride,
     props.stripLabels,
@@ -485,9 +484,9 @@ export function Meteogram(props: MeteogramProps) {
         event.preventDefault();
         next = stepLevel(prev, baseScene, -1);
       } else if (event.key === "Escape") {
-        event.preventDefault();
         const cleared = clearPin(prev);
         if (cleared !== prev) {
+          event.preventDefault();
           selStateRef.current = cleared;
           setSelState(cleared);
           syncContextValidAt(cleared);

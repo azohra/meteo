@@ -295,7 +295,7 @@ describe("unified tokens, key wrapping, and hit-test parity", () => {
       );
     }
 
-    // styles.css avoids 100% SVG upscaling, supports standalone cards, focus-visible compare rows, and reduced motion.
+    // styles.css enforces zero horizontal scroll on mobile Meteogram & CompareBoard stages, avoids 100% SVG upscaling, supports standalone cards, focus-visible compare rows, and reduced motion.
     const css = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
     expect(css).toContain(":not(.meteo-root *, .meteo-briefing-deck *)");
     expect(css).toContain(".meteo-briefing-card");
@@ -303,7 +303,26 @@ describe("unified tokens, key wrapping, and hit-test parity", () => {
     expect(css).toContain("--meteo-cursor-ink:");
     expect(css).toContain(".meteo-briefing-compare-row:focus-visible");
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(css).not.toMatch(/\.meteo-briefing-stage\s+svg\s*\{[^}]*\bwidth:\s*100%/);
+    expect(css).not.toMatch(/\.meteo-briefing-stage\s+svg\s*\{[^}]*(?<!-)\bwidth:\s*100%/);
+    expect(css).toMatch(
+      /\.meteo-briefing-stage\s+svg\s*,\s*\.meteo-briefing-key\s+svg\s*\{[^}]*max-width:\s*100%/,
+    );
+    expect(css).toMatch(
+      /\.meteo-briefing-meteogram\s+\.meteo-briefing-stage\s*\{[^}]*overflow-x:\s*hidden/,
+    );
+    expect(css).toMatch(
+      /\.meteo-briefing-meteogram\s+\.meteo-briefing-stage\s*\{[^}]*touch-action:\s*pan-y/,
+    );
+    expect(css).not.toMatch(
+      /\.meteo-briefing-meteogram\s+\.meteo-briefing-stage\s*\{[^}]*overflow-x:\s*auto/,
+    );
+    expect(css).not.toMatch(
+      /\.meteo-briefing-meteogram\s+\.meteo-briefing-stage\s+svg\s*\{[^}]*max-width:\s*none/,
+    );
+    expect(css).toMatch(/\.meteo-briefing-compare-scroll\s*\{[^}]*overflow-x:\s*hidden/);
+    expect(css).toMatch(/\.meteo-briefing-compare-scroll\s+svg\s*\{[^}]*max-width:\s*100%/);
+    expect(css).not.toMatch(/\.meteo-briefing-compare-scroll\s*\{[^}]*overflow-x:\s*auto/);
+    expect(css).not.toMatch(/\.meteo-briefing-compare-scroll\s+svg\s*\{[^}]*max-width:\s*none/);
   });
 
   it("wraps renderKeySvg and renderSoundingKeySvg onto multiple rows when maxWidthPx is given", () => {

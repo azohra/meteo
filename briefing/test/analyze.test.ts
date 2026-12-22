@@ -569,9 +569,43 @@ describe("capTiming", () => {
     expect(saturday.evidence.capeJkg).toContain(540);
     expect(saturday.evidence.hours).toHaveLength(saturday.evidence.cinJkg.length);
 
-    const sunday = findings.find((finding) => finding.day === "2026-08-09")!;
-    expect(sunday.verdict).toBe("noInstability");
-    expect(sunday.peakCapeJkg).toBe(0);
+    // Sunday has 0 J/kg CAPE across the entire day — suppress noisy zero-CAPE noInstability findings.
+    expect(findings.find((finding) => finding.day === "2026-08-09")).toBeUndefined();
+  });
+
+  it("keeps nonzero sub-threshold CAPE on thermal days as noInstability, and omits zero-CAPE winter/quiet days", () => {
+    const profile = hrrr();
+    for (const hour of profile.hours) {
+      const surface = hour.surface as { capeJkg: number; cinJkg: number };
+      if (hour.validAt > "2026-08-09T06:00:00Z") {
+        // Nonzero sub-threshold CAPE on Sunday (which has a thermal window) still emits noInstability.
+        surface.capeJkg = 45;
+        surface.cinJkg = -20;
+      }
+    }
+    const sunday = ofKind<CapTimingFinding>(
+      analyzeForecast(profile, ERIE).findings,
+      "capTiming",
+    ).find((finding) => finding.day === "2026-08-09");
+    expect(sunday?.verdict).toBe("noInstability");
+    expect(sunday?.peakCapeJkg).toBe(45);
+
+    // Quiet winter day with nonzero low CAPE (< instabilityMinCapeJkg) and no thermal window stays silent.
+    const quiet = analyzeFixtureRaw("hrrrConusErie") as {
+      hours: Array<{
+        surface: { capeJkg: number; cinJkg: number };
+        derived: { thermalVelocityMps: number; usableLiftTopM: number | null };
+      }>;
+    };
+    for (const hour of quiet.hours) {
+      hour.surface.capeJkg = 40;
+      hour.surface.cinJkg = -10;
+      hour.derived.thermalVelocityMps = 0.2;
+      hour.derived.usableLiftTopM = null;
+    }
+    expect(
+      ofKind(analyzeForecast(parseSiteForecast(quiet)!, ERIE).findings, "capTiming"),
+    ).toHaveLength(0);
   });
 
   it("gates itself off ensembles — a median CIN over half-broken members says neither thing", () => {
@@ -739,6 +773,15 @@ describe("convectiveDay — the CIN-less convective story", () => {
     expect(day.noPrecipAboveThreshold).toBe(true);
     expect(day.precipStartsAt).toBeUndefined();
     expect(day.peakPrecipMmHr).toBeUndefined();
+  });
+
+  it("suppresses dry zero-CAPE convectiveDay findings on cold or non-convective days", () => {
+    const zeroCape = cinless(
+      "2026-08-08T07:00:00Z",
+      24,
+      Array.from({ length: 24 }, () => 0),
+    );
+    expect(ofKind(analyzeForecast(zeroCape, ERIE).findings, "convectiveDay")).toHaveLength(0);
   });
 
   it("carries precip timing over the embedded floor, with the semantics echo", () => {
@@ -1042,7 +1085,7 @@ describe("mixed cadence — spacing is per-gap, never a document constant", () =
       analyzeForecast(hrrrWidening(), ERIE).findings,
       "capTiming",
     );
-    expect(widened).toHaveLength(2);
+    expect(widened).toHaveLength(1);
     const saturday = widened.find((finding) => finding.day === "2026-08-08")!;
     expect(saturday.cadence).toBe("multiHour");
     expect(saturday.stepHours).toBe(3);
@@ -1051,9 +1094,7 @@ describe("mixed cadence — spacing is per-gap, never a document constant", () =
       after: { validAt: "2026-08-09T00:00:00Z", local: "2026-08-08T17:00" },
       by: { validAt: "2026-08-09T01:00:00Z", local: "2026-08-08T18:00" },
     });
-    const sunday = widened.find((finding) => finding.day === "2026-08-09")!;
-    expect(sunday.cadence).toBe("multiHour");
-    expect(sunday.verdict).toBe("noInstability");
+    expect(widened.find((finding) => finding.day === "2026-08-09")).toBeUndefined();
   });
 
   it("measures wind persistence as covered span — a lone far-horizon sample is as wide as its step", () => {
@@ -1213,6 +1254,54 @@ describe("smokeImpact", () => {
 
   it("says nothing without smoke — no blocks, no document, no finding", () => {
     expect(ofKind(analyzeForecast(hrrr(), ERIE).findings, "smokeImpact")).toHaveLength(0);
+  });
+
+  it("suppresses 0 µg/m³ smokeImpact findings while still clearing the smoke absence caveat", () => {
+    const clearProfile = analyzeFixtureRaw("hrrrConusErie") as {
+      hours: Array<{ smoke?: { surfaceUgm3: number; columnMgm2: number; aot: number } }>;
+    };
+    for (const hour of clearProfile.hours) {
+      hour.smoke = { surfaceUgm3: 0, columnMgm2: 0, aot: 0 };
+    }
+    const profileAnalysis = analyzeForecast(parseSiteForecast(clearProfile)!, ERIE);
+    expect(ofKind(profileAnalysis.findings, "smokeImpact")).toHaveLength(0);
+    const profileCaveats = ofKind<DataCaveatsFinding>(profileAnalysis.findings, "dataCaveats")[0];
+    const profileAbsent =
+      profileCaveats?.caveats.find((c) => c.caveat === "absentQuantities")?.quantities ?? [];
+    expect(profileAbsent).not.toContain("smoke");
+
+    const zeroRaqdps = parseSmokeDocument({
+      schemaVersion: 1,
+      model: "raqdps",
+      run: { referenceTime: "2026-08-08T12:00:00Z", generatedAt: "2026-08-08T16:05:00Z" },
+      site: {
+        id: "erie",
+        name: "Erie",
+        latitude: 49.43,
+        longitude: -117.28,
+        timeZone: "America/Vancouver",
+      },
+      hours: [
+        {
+          validAt: "2026-08-08T19:00:00Z",
+          pm25Ugm3: 2.1,
+          smokePlumeSurfaceUgm3: 0,
+          smokePlumeColumnMgm2: 0,
+        },
+        {
+          validAt: "2026-08-08T21:00:00Z",
+          pm25Ugm3: 1.8,
+          smokePlumeSurfaceUgm3: 0,
+          smokePlumeColumnMgm2: 0,
+        },
+      ],
+    })!;
+    const joinedAnalysis = analyzeForecast(hrrr(), { ...ERIE, smoke: zeroRaqdps });
+    expect(ofKind(joinedAnalysis.findings, "smokeImpact")).toHaveLength(0);
+    const joinedCaveats = ofKind<DataCaveatsFinding>(joinedAnalysis.findings, "dataCaveats")[0];
+    const joinedAbsent =
+      joinedCaveats?.caveats.find((c) => c.caveat === "absentQuantities")?.quantities ?? [];
+    expect(joinedAbsent).not.toContain("smoke");
   });
 
   it("prefers the profile's own smoke over a joined document — one sky, stated once", () => {

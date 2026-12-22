@@ -620,9 +620,26 @@ describe("Custom Elements (<meteo-briefing> family)", () => {
 
     // MeteogramElement readout includes Td, Air, and Obs
     const gramStage = gram.querySelector(".meteo-briefing-stage") as HTMLElement;
+    // Escape on unpinned Meteogram does not call preventDefault() so parent dialogs still receive it.
+    const idleEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    gramStage.dispatchEvent(idleEsc);
+    expect(idleEsc.defaultPrevented).toBe(false);
+
     gramStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     expect(gram.querySelector(".meteo-briefing-readout")?.textContent).toContain("Td");
     expect(gram.querySelector(".meteo-briefing-readout")?.textContent).toContain("Air");
+
+    const pinnedEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    gramStage.dispatchEvent(pinnedEsc);
+    expect(pinnedEsc.defaultPrevented).toBe(true);
   });
 
   it("fills wide containers in custom elements and recovers synchronously from hidden tabs", () => {
@@ -641,6 +658,15 @@ describe("Custom Elements (<meteo-briefing> family)", () => {
     board.setAttribute("width-px", "1280");
     document.body.append(board);
     expect(Number(board.querySelector("svg.meteo-board")?.getAttribute("width"))).toBe(1280);
+
+    // Mobile custom elements fit exact container width (zero horizontal scroll) and hold steady height.
+    board.setAttribute("width-px", "368");
+    expect(Number(board.querySelector("svg.meteo-board")?.getAttribute("width"))).toBe(368);
+    gram.setAttribute("width-px", "368");
+    expect(Number(gram.querySelector("svg.meteo-gram")?.getAttribute("width"))).toBe(368);
+    const gramHeight = Number(gram.querySelector("svg.meteo-gram")?.getAttribute("height"));
+    gram.stationObservations = day1StationSeries();
+    expect(Number(gram.querySelector("svg.meteo-gram")?.getAttribute("height"))).toBe(gramHeight);
 
     // Simulate hidden tab mount (clientWidth = 0) followed by unhiding before ResizeObserver fires.
     class SilentResizeObserver {

@@ -17,6 +17,15 @@ export function responsiveMeteogramPlotHeight(widthPx: number): number {
 }
 
 /**
+ * Computes a stable total SVG height for interactive Meteograms from the
+ * measured container width so switching days, models, or optional strips
+ * (Observed lane, CAPE, cloud layers, smoke) never causes vertical layout shift.
+ */
+export function responsiveMeteogramSvgHeight(widthPx: number): number {
+  return Math.round(Math.min(640, Math.max(540, widthPx * 0.2 + 420)));
+}
+
+/**
  * Computes the interactive Sounding SVG height from its measured stage width
  * when `heightPx` is not supplied explicitly. Keeps compact proportions on
  * narrow cards (`320px`) and opens up to `480px` on wide companion panels.

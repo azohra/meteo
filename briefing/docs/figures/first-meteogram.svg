@@ -145,6 +145,12 @@
 .meteo-gram-key-group { fill: var(--meteo-gram-key-group-ink, #ffffff); stroke: var(--meteo-gram-key-group-halo, #00000066); paint-order: stroke; font-size: var(--meteo-gram-text-key-group, 9px); font-weight: 700; }
 .meteo-gram-key-band { fill: var(--meteo-gram-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); opacity: 0.16; }
 .meteo-gram-key-frame { fill: none; stroke: var(--meteo-gram-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
+.meteo-gram.meteo-gram-compact .meteo-gram-tick { font-size: 9.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-name { font-size: 9px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-unit { font-size: 8px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-scale { font-size: 8.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-hour-tick { font-size: 10px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-surface-temp { font-size: 8.5px; }
 </style>
 <defs><pattern id="docs-first-meteogram-cloud-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="meteo-gram-cloud-hatch-line" stroke-width="1.2"/></pattern><clipPath id="docs-first-meteogram-plot-clip"><rect x="60" y="172" width="600" height="390"/></clipPath><clipPath id="docs-first-meteogram-strip-pressure-clip"><rect x="60" y="14" width="600" height="21"/></clipPath><clipPath id="docs-first-meteogram-strip-precipitation-clip"><rect x="60" y="39" width="600" height="21"/></clipPath><clipPath id="docs-first-meteogram-strip-cloudCover-clip"><rect x="60" y="64" width="600" height="21"/></clipPath><clipPath id="docs-first-meteogram-strip-cloudLayers-clip"><rect x="60" y="89" width="600" height="21"/></clipPath><clipPath id="docs-first-meteogram-strip-thermalStrength-clip"><rect x="60" y="114" width="600" height="21"/></clipPath><clipPath id="docs-first-meteogram-strip-cape-clip"><rect x="60" y="139" width="600" height="21"/></clipPath></defs>
 <rect x="60" y="14" width="600" height="21" class="meteo-gram-strip-frame" stroke-width="0.7"/>
@@ -482,6 +488,12 @@
 .meteo-gram-key-group { fill: var(--meteo-gram-key-group-ink, #ffffff); stroke: var(--meteo-gram-key-group-halo, #00000066); paint-order: stroke; font-size: var(--meteo-gram-text-key-group, 9px); font-weight: 700; }
 .meteo-gram-key-band { fill: var(--meteo-gram-ink-mute, var(--meteo-muted, light-dark(#40565a, #9cb0c2))); opacity: 0.16; }
 .meteo-gram-key-frame { fill: none; stroke: var(--meteo-gram-rule, var(--meteo-border, light-dark(#776956, #5a6b7a))); }
+.meteo-gram.meteo-gram-compact .meteo-gram-tick { font-size: 9.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-name { font-size: 9px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-unit { font-size: 8px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-strip-scale { font-size: 8.5px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-hour-tick { font-size: 10px; }
+.meteo-gram.meteo-gram-compact .meteo-gram-surface-temp { font-size: 8.5px; }
 </style>
 <defs><pattern id="docs-first-meteogram-key-cloud-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="meteo-gram-cloud-hatch-line" stroke-width="1.2"/></pattern></defs>
 <path d="M12 19 H38" class="meteo-gram-series-usable" fill="none" stroke-width="2" stroke-linecap="round"/>
