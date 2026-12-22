@@ -30,6 +30,7 @@ Each build writes one directory per model under `--output`:
 public/data/
   <model-slug>/
     manifest.json
+    corridor-slab.json     # present when --corridors was supplied and points fall in domain
     sites/
       <site-slug>.json
     history/
@@ -72,8 +73,9 @@ meteo forecast publish --model gfs --data data
 
 `publish` skips empty builds, refuses to overwrite a newer manifest, and fails
 on an unreachable bucket. It uploads via `documentPaths` in commit order —
-history archives, site documents, then `manifest.json` — verifies the uploaded
-manifest with `parseManifestJson`, and updates `runs.json`.
+history archives, site documents, `corridor-slab.json` when present, then
+`manifest.json` — verifies the uploaded manifest with `parseManifestJson`, and
+updates `runs.json`.
 
 ![A sequence diagram of the build, publish and read phases, in which the job resolves and fetches one run, uploads history, site documents, the manifest (the commit point) and runs.json in order with a read-back check, and the browser refetches once when the manifest and profile disagree.](figures/publication-protocol.svg)
 

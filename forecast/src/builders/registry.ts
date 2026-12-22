@@ -1,4 +1,5 @@
 import { PublisherConfigurationError } from "../config.js";
+import type { CorridorDefinition } from "../corridors.js";
 import type { Site } from "../sites.js";
 
 /** The explicit publisher configuration the CLI forwards into a build. */
@@ -6,6 +7,10 @@ export interface RegistryBuildOptions {
   sitesPath: string;
   /** Pre-parsed site catalogue so builders do not re-read sites.json from disk. */
   sites?: readonly Site[];
+  /** Optional corridors.json path for 4D corridor weather slab sampling. */
+  corridorsPath?: string;
+  /** Pre-parsed corridor definitions so builders do not re-read corridors.json from disk. */
+  corridors?: readonly CorridorDefinition[];
   outputRoot?: string;
   maxSteps?: number;
   history?: boolean;
@@ -19,6 +24,8 @@ export type RegisteredBuilder = (options: RegistryBuildOptions) => Promise<unkno
 function forwardedOptions(options: RegistryBuildOptions): {
   sitesPath: string;
   sites?: readonly Site[];
+  corridorsPath?: string;
+  corridors?: readonly CorridorDefinition[];
   outputRoot?: string;
   maxSteps?: number;
   history?: boolean;
@@ -27,12 +34,16 @@ function forwardedOptions(options: RegistryBuildOptions): {
   const forwarded: {
     sitesPath: string;
     sites?: readonly Site[];
+    corridorsPath?: string;
+    corridors?: readonly CorridorDefinition[];
     outputRoot?: string;
     maxSteps?: number;
     history?: boolean;
     referenceTime?: string;
   } = { sitesPath: options.sitesPath };
   if (options.sites !== undefined) forwarded.sites = options.sites;
+  if (options.corridorsPath !== undefined) forwarded.corridorsPath = options.corridorsPath;
+  if (options.corridors !== undefined) forwarded.corridors = options.corridors;
   if (options.outputRoot !== undefined) forwarded.outputRoot = options.outputRoot;
   if (options.maxSteps !== undefined) forwarded.maxSteps = options.maxSteps;
   if (options.history !== undefined) forwarded.history = options.history;

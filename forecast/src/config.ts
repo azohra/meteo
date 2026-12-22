@@ -8,6 +8,7 @@ export class PublisherConfigurationError extends Error {}
 /** One dispatch's publisher configuration. */
 export interface PublisherConfig {
   sitesPath: string;
+  corridorsPaths?: readonly string[];
   outputRoot: string;
   history: boolean;
   maxSteps?: number;
@@ -40,15 +41,23 @@ function accessible(path: string, mode: number): boolean {
 }
 
 export function validateSitesPath(path: string): void {
+  validateInputFilePath(path, "sites");
+}
+
+export function validateCorridorsPath(path: string): void {
+  validateInputFilePath(path, "corridors");
+}
+
+function validateInputFilePath(path: string, label: string): void {
   const stats = statsOrNull(path);
   if (stats === null) {
-    throw new PublisherConfigurationError(`sites file does not exist: ${path}`);
+    throw new PublisherConfigurationError(`${label} file does not exist: ${path}`);
   }
   if (!stats.isFile()) {
-    throw new PublisherConfigurationError(`sites path is not a file: ${path}`);
+    throw new PublisherConfigurationError(`${label} path is not a file: ${path}`);
   }
   if (!accessible(path, constants.R_OK)) {
-    throw new PublisherConfigurationError(`sites file is not readable: ${path}`);
+    throw new PublisherConfigurationError(`${label} file is not readable: ${path}`);
   }
 }
 

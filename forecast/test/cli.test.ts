@@ -53,7 +53,12 @@ function neverDispatch(): never {
 }
 
 /** Snapshot-and-restore for the environment the CLI bridges or reads. */
-const MANAGED_ENV = ["METEO_MAX_STEPS", "METEO_TRACEBACK", "METEO_SITES"] as const;
+const MANAGED_ENV = [
+  "METEO_MAX_STEPS",
+  "METEO_TRACEBACK",
+  "METEO_SITES",
+  "METEO_CORRIDORS",
+] as const;
 let savedEnv: Record<string, string | undefined>;
 
 beforeEach(() => {
@@ -371,6 +376,130 @@ describe("meteo forecast build", () => {
 
     expect(result).toBe(0);
     expect(calls[0]?.[1].sitesPath).toBe(explicit);
+  });
+
+  it("accepts single or repeatable --corridors and METEO_CORRIDORS fallback, forwarding parsed corridors", async () => {
+    const tmp = scratch();
+    const sites = writeSites(join(tmp, "sites.json"));
+    const first = join(tmp, "prairies.json");
+    const second = join(tmp, "kootenays.json");
+    const prairies = {
+      slug: "ab-sk-prairies",
+      name: "Alberta-Saskatchewan Prairie Corridor",
+      bounds: [-114.5, 49.0, -104.5, 54.0] as [number, number, number, number],
+      spacingKm: 45,
+    };
+    const kootenays = {
+      slug: "bc-kootenays",
+      name: "BC Kootenays",
+      bounds: [-118.0, 49.0, -116.0, 50.5] as [number, number, number, number],
+      spacingKm: 30,
+    };
+    writeFileSync(first, JSON.stringify({ schemaVersion: 1, corridors: [prairies] }));
+    writeFileSync(second, JSON.stringify({ schemaVersion: 1, corridors: [kootenays] }));
+
+    const dryIo = capture();
+    expect(
+      await main(
+        [
+          "forecast",
+          "build",
+          "--model",
+          "hrrr-conus",
+          "--sites",
+          sites,
+          "--corridors",
+          first,
+          "--output",
+          join(tmp, "out"),
+          "--dry-run",
+        ],
+        { runBuilder: neverDispatch, ...dryIo },
+      ),
+    ).toBe(0);
+    expect(dryIo.out.join("\n")).toContain("1 corridor(s)");
+    expect(dryIo.out.join("\n")).toContain("lattice point(s)");
+
+    const calls: Array<[string, RegistryBuildOptions]> = [];
+    expect(
+      await main(
+        [
+          "forecast",
+          "build",
+          "--model",
+          "gfs",
+          "--sites",
+          sites,
+          "--corridors",
+          second,
+          "--corridors",
+          first,
+          "--output",
+          join(tmp, "out"),
+        ],
+        { runBuilder: async (slug, options) => void calls.push([slug, options]), ...capture() },
+      ),
+    ).toBe(0);
+    expect(calls[0]![1].corridors).toEqual([prairies, kootenays]);
+
+    // METEO_CORRIDORS fallback when --corridors is omitted.
+    process.env["METEO_CORRIDORS"] = `${first},${second}`;
+    const envCalls: Array<RegistryBuildOptions> = [];
+    expect(
+      await main(["forecast", "build", "--model", "gfs", "--sites", sites, "--output", tmp], {
+        runBuilder: async (_slug, options) => void envCalls.push(options),
+        ...capture(),
+      }),
+    ).toBe(0);
+    expect(envCalls[0]!.corridors).toEqual([prairies, kootenays]);
+
+    // Missing or conflicting corridor files fail with exit code 1.
+    const missingIo = capture();
+    expect(
+      await main(
+        [
+          "forecast",
+          "build",
+          "--model",
+          "gfs",
+          "--sites",
+          sites,
+          "--corridors",
+          join(tmp, "nope.json"),
+          "--output",
+          tmp,
+        ],
+        { runBuilder: neverDispatch, ...missingIo },
+      ),
+    ).toBe(1);
+    expect(missingIo.err.join("\n")).toContain("corridors file does not exist");
+
+    const conflicting = join(tmp, "conflict.json");
+    writeFileSync(
+      conflicting,
+      JSON.stringify({ schemaVersion: 1, corridors: [{ ...prairies, spacingKm: 20 }] }),
+    );
+    const conflictIo = capture();
+    expect(
+      await main(
+        [
+          "forecast",
+          "build",
+          "--model",
+          "gfs",
+          "--sites",
+          sites,
+          "--corridors",
+          first,
+          "--corridors",
+          conflicting,
+          "--output",
+          tmp,
+        ],
+        { runBuilder: neverDispatch, ...conflictIo },
+      ),
+    ).toBe(1);
+    expect(conflictIo.err.join("\n")).toContain("conflicting definitions for corridor");
   });
 
   it("--no-history threads the operator's choice; the default is on", async () => {

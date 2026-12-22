@@ -5,6 +5,7 @@ import { documentPaths } from "@azohra/meteo.briefing/transport";
 import { runConcurrent } from "./builders/common.js";
 import { cataloguedModelSlugs, packagedModelsPath } from "./catalogue.js";
 import { PublisherConfigurationError } from "./config.js";
+import { CORRIDOR_SLAB_FILENAME, corridorSlabPath } from "./corridors.js";
 import {
   fetchPublished,
   fetchPublishedS3WithEtag,
@@ -131,12 +132,24 @@ export function publishPlan(
     }
   }
 
+  const extras: PlannedUpload[] = [];
+  const corridorSlab = join(modelRoot, CORRIDOR_SLAB_FILENAME);
+  if (existsSync(corridorSlab)) {
+    extras.push({
+      path: corridorSlab,
+      key: corridorSlabPath(modelSlug),
+      cacheControl: liveTtl,
+      contentType: JSON_TYPE,
+    });
+  }
+
   return [
     ...openArchives,
     ...openIndexes,
     ...closedArchives,
     ...closedIndexes,
     ...sites,
+    ...extras,
     {
       path: join(modelRoot, "manifest.json"),
       key: documentPaths.manifest(modelSlug),

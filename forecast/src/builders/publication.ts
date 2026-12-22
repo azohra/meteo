@@ -2,6 +2,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANIFEST_SCHEMA_VERSION } from "@azohra/meteo.briefing/contract";
 import {
+  CORRIDOR_SLAB_FILENAME,
+  parseCorridors,
+  type CorridorDefinition,
+  type CorridorSlabFile,
+} from "../corridors.js";
+import {
   publishedHistory,
   publishedHistoryIndex,
   publishedReferenceTime,
@@ -18,6 +24,10 @@ export interface PublishRunOptions {
   sitesPath: string;
   /** Pre-parsed site catalogue (for example from the CLI), skipping a second disk read. */
   sites?: readonly Site[];
+  /** Optional path to a corridors.json catalogue for 4D corridor weather slab sampling. */
+  corridorsPath?: string;
+  /** Pre-parsed corridor definitions (for example from the CLI), skipping a second disk read. */
+  corridors?: readonly CorridorDefinition[];
   history?: boolean;
   outputRoot?: string;
   dataset?: DatasetOptions;
@@ -32,6 +42,8 @@ export interface BuiltRun {
   lastForecastHour: number;
   /** Sites actually covered by this model's domain; defaults to the requested catalogue. */
   sites?: readonly Site[];
+  /** Optional 4D corridor weather slab written alongside manifest.json when present. */
+  corridorSlab?: CorridorSlabFile | null;
 }
 
 /** The model-specific parts of one run publication. */
@@ -55,6 +67,7 @@ export interface RunPublication {
     referenceTime: string,
     sites: readonly Site[],
     stats: DownloadCounters,
+    corridors?: readonly CorridorDefinition[],
   ) => Promise<BuiltRun>;
 }
 
@@ -72,6 +85,11 @@ export async function publishRun(
   const outputRoot = options.outputRoot ?? "data";
   const sites =
     options.sites ?? parseSites(readFileSync(options.sitesPath, "utf-8"), options.sitesPath);
+  const corridors =
+    options.corridors ??
+    (options.corridorsPath !== undefined
+      ? parseCorridors(readFileSync(options.corridorsPath, "utf-8"), options.corridorsPath)
+      : undefined);
 
   const referenceTime = await publication.resolveRun();
   if (referenceTime === null) {
@@ -89,7 +107,7 @@ export async function publishRun(
   );
   const startedAt = performance.now();
   const stats = new DownloadCounters();
-  const result = await publication.build(referenceTime, sites, stats);
+  const result = await publication.build(referenceTime, sites, stats, corridors);
   const builtSites = result.sites ?? sites;
   if (builtSites.length < sites.length) {
     const builtSlugs = new Set(builtSites.map((site) => site.slug));
@@ -131,6 +149,16 @@ export async function publishRun(
       }
       appendHistory(document, historyDir, () => published);
     }
+  }
+  if (result.corridorSlab !== undefined && result.corridorSlab !== null) {
+    writeJson(join(outDir, CORRIDOR_SLAB_FILENAME), result.corridorSlab, { compact: true });
+    log(
+      `Wrote ${CORRIDOR_SLAB_FILENAME} for ${publication.label}: ` +
+        `${result.corridorSlab.points.length} point(s) × ${result.corridorSlab.validTimes.length} step(s) ` +
+        `across ${result.corridorSlab.corridors.length} corridor(s).`,
+    );
+  } else if (corridors !== undefined && corridors.length > 0) {
+    log(`Skipped ${CORRIDOR_SLAB_FILENAME} for ${publication.label}: 0 corridor points in domain.`);
   }
   const manifest = {
     firstForecastHour: result.firstForecastHour,

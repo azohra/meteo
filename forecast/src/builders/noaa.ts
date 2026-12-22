@@ -7,6 +7,17 @@ import {
   type IdxRecord,
 } from "@azohra/meteo.grib";
 import type { ForecastSemantics } from "@azohra/meteo.briefing/contract";
+import {
+  buildCorridorSlab,
+  corridorSampleTargets,
+  emptyCorridorRawHour,
+  finiteOrNull,
+  sampleFromCorridorRawHour,
+  type CorridorDefinition,
+  type CorridorRawHour,
+  type CorridorSampleTarget,
+  type CorridorSlabFile,
+} from "../corridors.js";
 import type { DatasetOptions } from "../dataset.js";
 import { deriveSiteForecast, type SourceHour } from "../derive.js";
 import type { ArchivableProfile } from "../history.js";
@@ -77,6 +88,7 @@ export interface NoaaHourTools {
   forecastHour: number;
   runHour: string;
   sites: readonly Site[];
+  corridors?: readonly CorridorSampleTarget[];
   values(
     fileHour: number,
     variable: string,
@@ -84,6 +96,7 @@ export interface NoaaHourTools {
     forecast?: string,
   ): Promise<Record<string, GridPointValue>>;
   set(siteSlug: string, fieldName: string, value: number): void;
+  setCorridor?(corridorSlug: string, fieldName: string, value: number): void;
 }
 
 export type NoaaHourTask = (tools: NoaaHourTools) => Promise<void>;
@@ -176,6 +189,7 @@ export interface BuildProfilesOptions {
   maxSteps?: number;
   wire?: NoaaWire;
   generatedAt?: () => string;
+  corridors?: readonly CorridorDefinition[];
 }
 
 export interface BuildProfilesResult {
@@ -184,6 +198,7 @@ export interface BuildProfilesResult {
   lastForecastHour: number;
   sites: Site[];
   profiles: ArchivableProfile[];
+  corridorSlab?: CorridorSlabFile | null;
 }
 
 export async function buildProfiles(
@@ -195,6 +210,11 @@ export async function buildProfiles(
   options: BuildProfilesOptions = {},
 ): Promise<BuildProfilesResult> {
   const wire = options.wire ?? liveWire({ stats });
+  const corridorDefinitions = options.corridors ?? [];
+  const corridorTargets =
+    corridorDefinitions.length > 0 ? corridorSampleTargets(corridorDefinitions) : [];
+  const allTargets: readonly SampleSite[] =
+    corridorTargets.length > 0 ? [...requestedSites, ...corridorTargets] : requestedSites;
   const forecastSlots = model.forecastHours
     .map((hour) => ({ forecastHour: hour, validAt: validTime(referenceTime, hour) }))
     .slice(0, options.maxSteps);
@@ -359,7 +379,7 @@ export async function buildProfiles(
         for (const [record, data] of fetched) {
           sampledCache.set(
             recordKey(token, forecastHour, record),
-            Promise.resolve(wire.sampleSites(data, requestedSites, model.maxNearestKm)),
+            Promise.resolve(wire.sampleSites(data, allTargets, model.maxNearestKm)),
           );
         }
       } else {
@@ -367,7 +387,7 @@ export async function buildProfiles(
           const data = await wire.fetchRecord(url, record);
           sampledCache.set(
             recordKey(token, forecastHour, record),
-            Promise.resolve(wire.sampleSites(data, requestedSites, model.maxNearestKm)),
+            Promise.resolve(wire.sampleSites(data, allTargets, model.maxNearestKm)),
           );
         }
       }
@@ -398,7 +418,7 @@ export async function buildProfiles(
           model.fileUrl(token, run.date, run.hour, forecastHour),
           record,
         );
-        return wire.sampleSites(data, requestedSites, model.maxNearestKm);
+        return wire.sampleSites(data, allTargets, model.maxNearestKm);
       })();
       sampledCache.set(key, cached);
     }
@@ -407,6 +427,10 @@ export async function buildProfiles(
 
   const terrain = await recordValues(model.surfaceToken, firstForecastHour, "HGT", "surface");
   const inDomain = requestedSites.filter((site) => site.slug in terrain);
+  const activeCorridors = corridorTargets.filter((point) => point.slug in terrain);
+  if (inDomain.length === 0 && activeCorridors.length > 0 && requestedSites.length > 0) {
+    throw new Error(`${requestedSites[0]!.name} is outside the model grid`);
+  }
   const sites: Site[] = inDomain.length > 0 ? inDomain : [...requestedSites];
   const modelElevationBySite: Record<string, number> = Object.fromEntries(
     sites.map((site) => [
@@ -414,20 +438,31 @@ export async function buildProfiles(
       requiredValue("NOAA", terrain[site.slug]!.value, "model elevation", site),
     ]),
   );
+  const corridorElevationBySlug: Record<string, number | null> = Object.fromEntries(
+    activeCorridors.map((point) => [point.slug, finiteOrNull(terrain[point.slug]?.value)]),
+  );
 
   const windValues = async (
     token: string,
     forecastHour: number,
     level: string,
+    includeCorridors = true,
   ): Promise<Record<string, [number, number] | null>> => {
     const u = await recordValues(token, forecastHour, "UGRD", level);
     const v = await recordValues(token, forecastHour, "VGRD", level);
     const winds: Record<string, [number, number] | null> = {};
-    for (const site of sites) {
-      const slug = site.slug;
-      const uSample = u[slug]!;
-      const vSample = v[slug]!;
-      if (uSample.value === null || vSample.value === null) {
+    const targets: readonly SampleSite[] =
+      includeCorridors && activeCorridors.length > 0 ? [...sites, ...activeCorridors] : sites;
+    for (const target of targets) {
+      const slug = target.slug;
+      const uSample = u[slug];
+      const vSample = v[slug];
+      if (
+        uSample === undefined ||
+        vSample === undefined ||
+        uSample.value === null ||
+        vSample.value === null
+      ) {
         winds[slug] = null;
         continue;
       }
@@ -450,6 +485,9 @@ export async function buildProfiles(
   const hoursBySite: Record<string, BuilderHour[]> = Object.fromEntries(
     sites.map((site) => [site.slug, forecastSlots.map((slot) => emptyHour(slot.validAt))]),
   );
+  const corridorHoursBySlug: Record<string, CorridorRawHour[]> = Object.fromEntries(
+    activeCorridors.map((point) => [point.slug, forecastSlots.map(() => emptyCorridorRawHour())]),
+  );
 
   const surfaceTask =
     (hourIndex: number, fieldName: string, variable: string, level: string, convert: Convert) =>
@@ -463,6 +501,14 @@ export async function buildProfiles(
       for (const site of sites) {
         const hour = hoursBySite[site.slug]![hourIndex]!;
         hour[fieldName] = convert(requiredValue("NOAA", values[site.slug]!.value, fieldName, site));
+      }
+      for (const point of activeCorridors) {
+        const raw = finiteOrNull(values[point.slug]?.value);
+        if (raw !== null) {
+          (corridorHoursBySlug[point.slug]![hourIndex]! as unknown as Record<string, number>)[
+            fieldName
+          ] = convert(raw);
+        }
       }
     };
 
@@ -488,6 +534,18 @@ export async function buildProfiles(
       hour.temperatureC = t - KELVIN;
       hour.dewPointDepressionC = t - d;
     }
+    for (const point of activeCorridors) {
+      const slug = point.slug;
+      const t = finiteOrNull(temperature[slug]?.value);
+      const d = finiteOrNull(dewPoint[slug]?.value);
+      const hour = corridorHoursBySlug[slug]![hourIndex]!;
+      if (t !== null) {
+        hour.temperatureC = t - KELVIN;
+      }
+      if (d !== null) {
+        hour.dewPointC = d - KELVIN;
+      }
+    }
   };
 
   const surfaceWindTask = (hourIndex: number) => async (): Promise<void> => {
@@ -495,6 +553,7 @@ export async function buildProfiles(
       model.surfaceToken,
       forecastSlots[hourIndex]!.forecastHour,
       "10 m above ground",
+      true,
     );
     for (const site of sites) {
       const slug = site.slug;
@@ -504,6 +563,13 @@ export async function buildProfiles(
       }
       const hour = hoursBySite[slug]![hourIndex]!;
       [hour.windSpeedMps, hour.windDirectionDeg] = wind;
+    }
+    for (const point of activeCorridors) {
+      const wind = winds[point.slug];
+      if (wind !== null && wind !== undefined) {
+        const hour = corridorHoursBySlug[point.slug]![hourIndex]!;
+        [hour.windSpeedMps, hour.windDirectionDeg] = wind;
+      }
     }
   };
 
@@ -524,6 +590,17 @@ export async function buildProfiles(
         const value = values[site.slug]!.value;
         if (value !== null) {
           hoursBySite[site.slug]![hourIndex]![fieldName] = value;
+        }
+      }
+      if (
+        activeCorridors.length > 0 &&
+        (fieldName === "windGustMps" || fieldName === "capeJkg" || fieldName === "pblHeightM")
+      ) {
+        for (const point of activeCorridors) {
+          const value = finiteOrNull(values[point.slug]?.value);
+          if (value !== null) {
+            corridorHoursBySlug[point.slug]![hourIndex]![fieldName] = value;
+          }
         }
       }
     };
@@ -571,6 +648,18 @@ export async function buildProfiles(
         hoursBySite[slug]![hourIndex]!["smoke"] = block;
       }
     }
+    for (const point of activeCorridors) {
+      const hour = corridorHoursBySlug[point.slug]![hourIndex]!;
+      for (const [fieldName, values, convert] of valuesByField) {
+        const raw = finiteOrNull(values[point.slug]?.value);
+        if (raw === null) continue;
+        if (fieldName === "surfaceUgm3") {
+          hour.pm25Ugm3 = Math.max(0.0, convert(raw));
+        } else if (fieldName === "aot") {
+          hour.aod550 = Math.max(0.0, convert(raw));
+        }
+      }
+    }
   };
 
   const pressureTask = (hourIndex: number, pressureHpa: number) => async (): Promise<void> => {
@@ -585,7 +674,12 @@ export async function buildProfiles(
       level,
     );
     const height = await recordValues(token, forecastHour, "HGT", level);
-    const winds = await windValues(token, forecastHour, level);
+    const winds = await windValues(
+      token,
+      forecastHour,
+      level,
+      pressureHpa === 850 || pressureHpa === 700,
+    );
     let cloud: Record<string, GridPointValue> | null = null;
     if (model.levelCloudFraction) {
       try {
@@ -642,17 +736,48 @@ export async function buildProfiles(
       }
       hoursBySite[slug]![hourIndex]!.levels[pressureHpa] = entry;
     }
+    for (const point of activeCorridors) {
+      const slug = point.slug;
+      const hour = corridorHoursBySlug[slug]![hourIndex]!;
+      const t = finiteOrNull(temperature[slug]?.value);
+      const h = finiteOrNull(height[slug]?.value);
+      if (t !== null && h !== null) {
+        hour.levels[pressureHpa] = { pressureHpa, heightM: h, temperatureC: t - KELVIN };
+      }
+      if (pressureHpa === 850 || pressureHpa === 700) {
+        const wind = winds[slug];
+        if (wind !== null && wind !== undefined) {
+          if (pressureHpa === 850) {
+            hour.wind850SpeedMps = wind[0];
+            hour.wind850DirectionDeg = wind[1];
+          } else {
+            hour.wind700SpeedMps = wind[0];
+            hour.wind700DirectionDeg = wind[1];
+          }
+        }
+      }
+    }
   };
 
   const hourTools = (hourIndex: number): NoaaHourTools => ({
     forecastHour: forecastSlots[hourIndex]!.forecastHour,
     runHour: run.hour,
     sites,
+    ...(activeCorridors.length > 0 ? { corridors: activeCorridors } : {}),
     values: (fileHour, variable, level, forecast) =>
       recordValues(model.surfaceToken, fileHour, variable, level, forecast),
     set: (siteSlug, fieldName, value) => {
       hoursBySite[siteSlug]![hourIndex]![fieldName] = value;
     },
+    ...(activeCorridors.length > 0
+      ? {
+          setCorridor: (corridorSlug: string, fieldName: string, value: number) => {
+            (corridorHoursBySlug[corridorSlug]![hourIndex]! as unknown as Record<string, number>)[
+              fieldName
+            ] = value;
+          },
+        }
+      : {}),
   });
 
   const tasksForHour = (hourIndex: number): Array<() => Promise<void>> => [
@@ -705,12 +830,35 @@ export async function buildProfiles(
       ) as unknown as ArchivableProfile,
     );
   }
+  const corridorSlab =
+    activeCorridors.length > 0
+      ? buildCorridorSlab({
+          model: model.slug,
+          run: referenceTime,
+          generatedAt,
+          validTimes: forecastSlots.map((slot) => slot.validAt),
+          corridors: corridorDefinitions,
+          points: activeCorridors.map((point) => ({
+            corridor: point.corridor,
+            lat: point.lat,
+            lon: point.lon,
+            elevationM: corridorElevationBySlug[point.slug] ?? null,
+          })),
+          samples: activeCorridors.map((point) =>
+            corridorHoursBySlug[point.slug]!.map((hour) =>
+              sampleFromCorridorRawHour(hour, corridorElevationBySlug[point.slug] ?? null),
+            ),
+          ),
+        })
+      : undefined;
+
   return {
     firstForecastHour,
     forecastHours: forecastSlots.length,
     lastForecastHour: forecastSlots[forecastSlots.length - 1]!.forecastHour,
     sites,
     profiles,
+    ...(corridorSlab !== undefined ? { corridorSlab } : {}),
   };
 }
 
@@ -721,6 +869,8 @@ function isMissingRecord(error: unknown): boolean {
 export interface NoaaBuildOptions {
   sitesPath: string;
   sites?: readonly Site[];
+  corridorsPath?: string;
+  corridors?: readonly CorridorDefinition[];
   history?: boolean;
   outputRoot?: string;
   maxSteps?: number;
@@ -752,11 +902,12 @@ export async function buildNoaa(model: NoaaModel, options: NoaaBuildOptions): Pr
         run = probed;
         return runReferenceTime(probed);
       },
-      build: async (referenceTime, sites, stats) => {
+      build: async (referenceTime, sites, stats, corridors) => {
         const buildOptions: BuildProfilesOptions = {};
         if (options.maxSteps !== undefined) buildOptions.maxSteps = options.maxSteps;
         if (options.wire !== undefined) buildOptions.wire = options.wire;
         if (options.generatedAt !== undefined) buildOptions.generatedAt = options.generatedAt;
+        if (corridors !== undefined) buildOptions.corridors = corridors;
         const result = await buildProfiles(model, run, referenceTime, sites, stats, buildOptions);
         return { ...result, documents: result.profiles };
       },
@@ -874,7 +1025,10 @@ async function gfsThreeHourValues(
   return Object.fromEntries(
     Object.keys(current).map((slug) => [
       slug,
-      current[slug] === null || companion[slug] === null
+      current[slug] === null ||
+      current[slug] === undefined ||
+      companion[slug] === null ||
+      companion[slug] === undefined
         ? null
         : recover(current[slug]!, companion[slug]!),
     ]),
@@ -965,6 +1119,12 @@ export const GFS: NoaaModel = {
         for (const site of tools.sites) {
           tools.set(site.slug, fieldName, requiredValue("NOAA", means[site.slug], fieldName, site));
         }
+        for (const point of tools.corridors ?? []) {
+          const value = finiteOrNull(means[point.slug]);
+          if (value !== null) {
+            tools.setCorridor?.(point.slug, fieldName, value);
+          }
+        }
       }
     },
     // Precipitation publishes as window accumulations on the same cadence.
@@ -976,6 +1136,12 @@ export const GFS: NoaaModel = {
           "precipitationMm",
           requiredValue("NOAA", accumulations[site.slug], "precipitationMm", site) / 3.0,
         );
+      }
+      for (const point of tools.corridors ?? []) {
+        const value = finiteOrNull(accumulations[point.slug]);
+        if (value !== null) {
+          tools.setCorridor?.(point.slug, "precipitationMm", value / 3.0);
+        }
       }
     },
   ],
@@ -1107,6 +1273,12 @@ export const RRFS: NoaaModel = {
           "precipitationMm",
           requiredValue("NOAA", values[site.slug]!.value, "precipitationMm", site),
         );
+      }
+      for (const point of tools.corridors ?? []) {
+        const value = finiteOrNull(values[point.slug]?.value);
+        if (value !== null) {
+          tools.setCorridor?.(point.slug, "precipitationMm", value);
+        }
       }
     },
   ],

@@ -10,9 +10,16 @@ import {
   PublisherConfigurationError,
   prepareOutputRoot,
   resolvePath,
+  validateCorridorsPath,
   validateSitesPath,
   type PublisherConfig,
 } from "./config.js";
+import {
+  generateCorridorLattice,
+  mergeCorridors,
+  parseCorridors,
+  type CorridorDefinition,
+} from "./corridors.js";
 import type { DatasetOptions } from "./dataset.js";
 import { mergeSites, parseSites, SITES_SCHEMA_VERSION, type Site } from "./sites.js";
 
@@ -23,7 +30,7 @@ class UsageError extends Error {}
 const USAGE = "usage: meteo forecast <build|publish|terrain|runs-index|catalogue> ...";
 const BUILD_USAGE =
   "usage: meteo forecast build (--model SLUG | --all) --sites PATH|dataset [--sites PATH|dataset ...] " +
-  "[--output PATH] [--max-steps N] [--reference-time ISO] [--history|--no-history] [--dry-run]";
+  "[--corridors PATH ...] [--output PATH] [--max-steps N] [--reference-time ISO] [--history|--no-history] [--dry-run]";
 const TERRAIN_USAGE =
   "usage: meteo forecast terrain (--sites PATH|dataset [--sites PATH|dataset ...] [--output PATH] | (--check | --sync) [--sites PATH|dataset ...])";
 const RUNS_INDEX_USAGE = "usage: meteo forecast runs-index [--output PATH]";
@@ -62,6 +69,61 @@ function loadSitesForCli(path: string): Site[] {
     throw new PublisherConfigurationError(
       `invalid sites file ${path}: ${(error as Error).message}`,
     );
+  }
+}
+
+function loadCorridorsForCli(path: string): CorridorDefinition[] {
+  validateCorridorsPath(path);
+  try {
+    return parseCorridors(readFileSync(path, "utf-8"), path);
+  } catch (error) {
+    if (error instanceof PublisherConfigurationError) {
+      throw error;
+    }
+    throw new PublisherConfigurationError(
+      `invalid corridors file ${path}: ${(error as Error).message}`,
+    );
+  }
+}
+
+function requestedCorridorSpecs(corridors: readonly string[] | undefined): string[] {
+  if (corridors !== undefined && corridors.length > 0) {
+    return corridors.filter((entry) => entry.length > 0);
+  }
+  const envValue = process.env["METEO_CORRIDORS"];
+  if (envValue === undefined || envValue.trim() === "") {
+    return [];
+  }
+  return envValue
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+interface ResolvedCorridors {
+  corridorsPaths: readonly string[];
+  corridors: readonly CorridorDefinition[];
+}
+
+function resolveCorridors(corridors: readonly string[] | undefined): ResolvedCorridors | null {
+  const specs = requestedCorridorSpecs(corridors);
+  if (specs.length === 0) {
+    return null;
+  }
+  const resolvedPaths: string[] = [];
+  const catalogues: CorridorDefinition[][] = [];
+  for (const spec of specs) {
+    const resolvedPath = resolvePath(spec);
+    catalogues.push(loadCorridorsForCli(resolvedPath));
+    resolvedPaths.push(resolvedPath);
+  }
+  if (catalogues.length === 1) {
+    return { corridorsPaths: resolvedPaths, corridors: catalogues[0]! };
+  }
+  try {
+    return { corridorsPaths: resolvedPaths, corridors: mergeCorridors(catalogues) };
+  } catch (error) {
+    throw new PublisherConfigurationError((error as Error).message);
   }
 }
 
@@ -198,6 +260,7 @@ async function buildCommand(
       model: { type: "string" },
       all: { type: "boolean", default: false },
       sites: { type: "string", multiple: true },
+      corridors: { type: "string", multiple: true },
       output: { type: "string", default: DEFAULT_OUTPUT_ROOT },
       "max-steps": { type: "string" },
       "reference-time": { type: "string" },
@@ -231,8 +294,10 @@ async function buildCommand(
     writeScratch: !values["dry-run"],
   });
   try {
+    const resolvedCorridors = resolveCorridors(values.corridors);
     const config: PublisherConfig = {
       sitesPath: resolved.sitesPath,
+      ...(resolvedCorridors !== null ? { corridorsPaths: resolvedCorridors.corridorsPaths } : {}),
       outputRoot: resolvePath(values.output!),
       history,
       ...(maxSteps !== undefined ? { maxSteps } : {}),
@@ -243,9 +308,15 @@ async function buildCommand(
       const cap = config.maxSteps ? `, capped at ${config.maxSteps} step(s)` : "";
       const pinned = referenceTime !== undefined ? ` at ${referenceTime}` : "";
       const archives = config.history ? "" : ", skipping history archives";
+      const corridorSummary =
+        resolvedCorridors !== null
+          ? `, with ${resolvedCorridors.corridors.length} corridor(s) (${
+              generateCorridorLattice(resolvedCorridors.corridors).length
+            } lattice point(s))`
+          : "";
       stdout(
         `Would build ${models.join(", ")}${pinned} for ${resolved.sites.length} site(s) from ` +
-          `${config.sitesPath} into ${config.outputRoot}${cap}${archives}.`,
+          `${config.sitesPath} into ${config.outputRoot}${cap}${archives}${corridorSummary}.`,
       );
       return 0;
     }
@@ -254,6 +325,7 @@ async function buildCommand(
     const buildOptions: RegistryBuildOptions = {
       sitesPath: config.sitesPath,
       sites: resolved.sites,
+      ...(resolvedCorridors !== null ? { corridors: resolvedCorridors.corridors } : {}),
       outputRoot: config.outputRoot,
       history: config.history,
       ...(maxSteps !== undefined ? { maxSteps } : {}),

@@ -231,6 +231,37 @@ describe("publishPlan", () => {
     );
   });
 
+  it("includes corridor-slab.json before manifest.json when present and omits it cleanly when absent", () => {
+    const root = scratchTree("hrrr-conus");
+    expect(
+      publishPlan("hrrr-conus", root, NOW()).some((upload) =>
+        upload.key.endsWith("/corridor-slab.json"),
+      ),
+    ).toBe(false);
+
+    writeFileSync(join(root, "hrrr-conus", "corridor-slab.json"), '{"schemaVersion":1}');
+    const plan = publishPlan("hrrr-conus", root, NOW());
+    expect(plan.map((upload) => upload.key)).toEqual([
+      "hrrr-conus/history/dundee/2026-08.jsonl.gz",
+      "hrrr-conus/history/dundee/2026-08.index.json",
+      "hrrr-conus/history/dundee/2026-06.jsonl.gz",
+      "hrrr-conus/history/dundee/2026-06.index.json",
+      "hrrr-conus/sites/dundee.json",
+      "hrrr-conus/corridor-slab.json",
+      "hrrr-conus/manifest.json",
+    ]);
+    const slabUpload = plan.find((upload) => upload.key === "hrrr-conus/corridor-slab.json");
+    expect(slabUpload).toMatchObject({
+      cacheControl: "public, max-age=300",
+      contentType: "application/json",
+    });
+
+    const custom = publishPlan("hrrr-conus", root, NOW(), { live: "public, max-age=60" });
+    expect(
+      custom.find((upload) => upload.key === "hrrr-conus/corridor-slab.json")?.cacheControl,
+    ).toBe("public, max-age=60");
+  });
+
   it("tolerates a model without history (observation trees)", () => {
     const root = mkdtempSync(join(tmpdir(), "meteo-upload-test-"));
     mkdirSync(join(root, "goes18-dsr", "sites"), { recursive: true });
@@ -550,6 +581,31 @@ describe("publishModel", () => {
       runs: Record<string, { referenceTime: string; generatedAt: string }>;
     };
     expect(storedRuns.runs["gfs"]).toEqual(newerEntry);
+  });
+
+  it("uploads corridor-slab.json to R2 before manifest.json with live cache headers and JSON content-type", async () => {
+    s3Env();
+    const root = scratchTree("hrrr-conus");
+    writeFileSync(join(root, "hrrr-conus", "corridor-slab.json"), '{"schemaVersion":1}');
+    const wire = s3Wire();
+    const result = await publishModel("hrrr-conus", {
+      dataRoot: root,
+      now: NOW,
+      fetch: wire.fetch,
+      sleep: noSleep,
+    });
+    expect(result).toEqual({ verdict: "published", objects: 8 });
+    const puts = wire.seen.filter((request) => request.method === "PUT");
+    const slabPutAt = puts.findIndex(
+      (request) => request.path === `/${BUCKET}/hrrr-conus/corridor-slab.json`,
+    );
+    const manifestPutAt = puts.findIndex(
+      (request) => request.path === `/${BUCKET}/hrrr-conus/manifest.json`,
+    );
+    expect(slabPutAt).toBeGreaterThanOrEqual(0);
+    expect(slabPutAt).toBeLessThan(manifestPutAt);
+    expect(puts[slabPutAt]!.headers["cache-control"]).toBe("public, max-age=300");
+    expect(puts[slabPutAt]!.headers["content-type"]).toBe("application/json");
   });
 
   it("a publication the reader's guard refuses fails read-back loudly", async () => {
