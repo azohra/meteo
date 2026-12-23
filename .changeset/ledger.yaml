@@ -110,6 +110,10 @@
   dir: j2k
   intents:
     - audit-fixes-and-visual-polish
+"@azohra/meteo.skysight@0.1.0":
+  dir: skysight
+  intents:
+    - skysight-initial
 "@azohra/meteo.station@0.10.0":
   dir: station
   intents:
