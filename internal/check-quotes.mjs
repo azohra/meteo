@@ -19,7 +19,7 @@ walk(join(repoRoot, "site", "src", "content"), [".md", ".mdx"], files);
 walk(join(repoRoot, "site", "src", "components"), [".astro", ".mdx"], files);
 walk(join(repoRoot, "site", "src", "pages"), [".astro"], files);
 files.push(...repositoryMarkdownFiles(repoRoot));
-for (const pkg of ["briefing", "core", "forecast", "grib", "j2k", "station"]) {
+for (const pkg of ["briefing", "core", "forecast", "grib", "j2k", "skysight", "station"]) {
   walk(join(repoRoot, pkg, "docs"), [".md", ".mdx"], files);
 }
 

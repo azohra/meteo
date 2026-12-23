@@ -33,7 +33,7 @@ mise run //site:build         # -> site/dist/
   pages enter the collection via committed symlinks — including the document
   references and the forecast model feed reference
   (`forecast/docs/forecast-model-feeds.mdx`). `docs/briefing`, `docs/forecast`,
-  `docs/station`, `docs/grib`, `docs/j2k`, and `docs/core` point directly at
+  `docs/station`, `docs/skysight`, `docs/grib`, `docs/j2k`, and `docs/core` point directly at
   each package's `docs/` directory so each package stays the single source for
   its docs.
 - `src/content/logbook/*.mdx` contains the logbook essays with validated

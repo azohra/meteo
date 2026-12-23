@@ -279,17 +279,18 @@ describe("package surfaces (derived from the manifest)", () => {
   });
 });
 
-describe("manifest parity (the publishable six and the shell)", () => {
+describe("manifest parity (the publishable seven and the shell)", () => {
   const shell = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8")) as MemberManifest;
   const publishable = [...WORKSPACE_MANIFESTS].filter(([, m]) => m.private !== true);
 
-  it("exactly six packages publish from the workspace", () => {
+  it("exactly seven packages publish from the workspace", () => {
     expect(publishable.map(([directory]) => directory).sort()).toEqual([
       "briefing",
       "core",
       "forecast",
       "grib",
       "j2k",
+      "skysight",
       "station",
     ]);
   });
@@ -631,6 +632,19 @@ describe("capability profiles", () => {
       for (const file of files) {
         const chain = findTransitiveImport(file, isZodSpecifier);
         expect(chain, `${file} pulls in zod via ${chain?.join(" -> ")}`).toBeNull();
+      }
+    }
+  });
+
+  it("skysight's sources carry zero node builtins and zero React/framework imports (universal browser, Worker, and Node 22+ client)", () => {
+    const files = sourceFiles("skysight/src");
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      for (const specifier of importSpecifiers(file)) {
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(/^node:/);
+        expect(specifier, `${file} imports ${specifier}`).not.toMatch(
+          /^(react|react-dom|svelte|vue)(\/|$)/,
+        );
       }
     }
   });

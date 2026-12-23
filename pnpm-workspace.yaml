@@ -9,6 +9,7 @@ packages:
   - grib
   - j2k
   - forecast
+  - skysight
   - site
 
 versioning:
