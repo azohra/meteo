@@ -1,0 +1,59 @@
+{
+  "name": "@azohra/meteo.skysight",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript client for SkySight API v2: OAuth 2.0 PKCE and RFC 8628 device-code flows with cross-tab refresh serialization, signed raster/MLT/observation tile URL builders, on-device 24-hour point-forecast caching, and soaring route optimization.",
+  "keywords": [
+    "skysight",
+    "soaring",
+    "paragliding",
+    "gliding",
+    "weather",
+    "meteorology",
+    "oauth",
+    "tiles"
+  ],
+  "author": "Justin Watts",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/azohra/meteo.git",
+    "directory": "skysight"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./oauth": {
+      "types": "./dist/oauth.d.ts",
+      "default": "./dist/oauth.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./tiles": {
+      "types": "./dist/tiles.d.ts",
+      "default": "./dist/tiles.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "default": "./dist/types.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "homepage": "https://meteo.azohra.com"
+}

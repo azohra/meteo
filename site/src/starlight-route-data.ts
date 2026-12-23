@@ -1,6 +1,7 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 
-const INGESTED = /\/content\/docs\/docs\/(briefing|station|forecast|core|grib|j2k)\/(.+\.mdx?)$/;
+const INGESTED =
+  /\/content\/docs\/docs\/(briefing|station|forecast|core|grib|j2k|skysight)\/(.+\.mdx?)$/;
 
 /* GitHub's web UI does not traverse the committed content symlinks, so "Edit
    page" must point at each ingested page's real file at the repo root. */

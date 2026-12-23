@@ -142,6 +142,15 @@ export const sidebar = [
     ],
   },
   {
+    label: "SkySight",
+    collapsed: true,
+    items: [
+      { slug: "docs/skysight", label: "Overview" },
+      { slug: "docs/skysight/oauth", label: "OAuth, PKCE, and device pairing" },
+      { slug: "docs/skysight/tiles-and-routing", label: "Tiles, point forecasts, and routing" },
+    ],
+  },
+  {
     label: "GRIB",
     collapsed: true,
     items: [

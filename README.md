@@ -27,7 +27,7 @@ and render charts.
 
 ## The platform
 
-The workspace ships six independently versioned packages under the `@azohra`
+The workspace ships seven independently versioned packages under the `@azohra`
 scope. Use them together as a full pipeline or pick only the read-side packages
 for an existing dataset or frontend.
 
@@ -36,6 +36,7 @@ for an existing dataset or frontend.
 | **`@azohra/meteo.forecast`** | [`forecast/`](forecast/) | The forecast engine and the `meteo` CLI. It fetches ECCC and NOAA model fields, samples them at each site you list, derives soaring quantities, and publishes versioned documents with an append-only history. |
 | **`@azohra/meteo.briefing`** | [`briefing/`](briefing/) | Reads published forecast documents and builds charts or briefings from them. Includes Zod contracts (`safeParse*`), pure soaring derivations, typed findings (such as launch-arc alignment and ridge windows), multi-model and multi-site comparisons (`compareSites`), verification scorecards, and history-archive loaders. Ships scene graphs and SVG renderers for Meteograms, soundings, hodographs, and compare boards, along with a client store and React and custom-element bindings (`<meteo-forecast-deck>`). |
 | **`@azohra/meteo.station`** | [`station/`](station/) | Reads and renders live weather stations through one wire contract. Ships seven vendor adapters (WindNerd, Tempest, Campbell, Ecowitt, Holfuy, OpenWindMap, METAR), custom-adapter and `StationArchive` persistence hooks, a mountable feed handler, a framework-free client layer, and byte-identical React and custom-element components. |
+| **`@azohra/meteo.skysight`** | [`skysight/`](skysight/) | Zero-dependency TypeScript client for SkySight API v2. Handles OAuth 2.0 PKCE and RFC 8628 device-code pairing with cross-tab refresh serialization, signed raster/MLT/observation tile URL builders, on-device 24-hour point-forecast caching, and soaring route optimization across browsers, Workers, and Node 22+. |
 | **`@azohra/meteo.core`** | [`core/`](core/) | Shared building blocks: units, angle and wind-vector math with one sign convention for the whole platform, zod primitives, the transport failure vocabulary, and schema-artifact tooling. |
 | **`@azohra/meteo.grib`** | [`grib/`](grib/) | A GRIB2 decoder in pure TypeScript verified bit for bit against ecCodes golden fixtures. Handles rotated and Lambert grids, complex and JPEG 2000 data packing (including bitmapped region decode and browser-safe sampling), multi-field messages, and coalesced `.idx` byte-range fetches. |
 | **`@azohra/meteo.j2k`** | [`j2k/`](j2k/) | A JPEG 2000 decoder in pure TypeScript, limited to the codestream subset ECCC ships. `@azohra/meteo.grib` uses it in production. |
@@ -46,6 +47,7 @@ for an existing dataset or frontend.
 pnpm add @azohra/meteo.briefing   # read, analyze, render published forecast documents
 pnpm add @azohra/meteo.forecast   # run the engine and publish your own
 pnpm add @azohra/meteo.station    # live weather-station feeds and components
+pnpm add @azohra/meteo.skysight   # SkySight API v2 OAuth, signed tiles, point forecasts, routes
 pnpm add @azohra/meteo.core       # shared units, wind math, zod primitives
 pnpm add @azohra/meteo.grib       # decode GRIB2 provider bytes
 pnpm add @azohra/meteo.j2k        # decode the JPEG 2000 inside ECCC GRIB2

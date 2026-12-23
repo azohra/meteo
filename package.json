@@ -2,7 +2,7 @@
   "name": "meteo-platform",
   "version": "0.1.0",
   "private": true,
-  "description": "The meteo by Azohra platform's workspace shell: orchestration for the six published packages - @azohra/meteo.core, @azohra/meteo.briefing, @azohra/meteo.station, @azohra/meteo.grib, @azohra/meteo.j2k, and @azohra/meteo.forecast (the engine) - and the site. Nothing publishes from here - the packages are the atoms; this repo is the platform.",
+  "description": "The meteo by Azohra platform's workspace shell: orchestration for the seven published packages - @azohra/meteo.core, @azohra/meteo.briefing, @azohra/meteo.station, @azohra/meteo.grib, @azohra/meteo.j2k, @azohra/meteo.forecast (the engine), and @azohra/meteo.skysight - and the site. Nothing publishes from here - the packages are the atoms; this repo is the platform.",
   "author": "Justin Watts",
   "license": "MIT",
   "repository": {
@@ -14,6 +14,7 @@
     "@azohra/meteo.briefing": "workspace:*",
     "@azohra/meteo.core": "workspace:*",
     "@azohra/meteo.forecast": "workspace:*",
+    "@azohra/meteo.skysight": "workspace:*",
     "@azohra/meteo.station": "workspace:*",
     "@fontsource/big-shoulders": "^5.0.0",
     "@fontsource/ibm-plex-mono": "^5.0.0",
