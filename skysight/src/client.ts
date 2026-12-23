@@ -482,6 +482,15 @@ async function parseApiError(response: Response, nowMs: number): Promise<SkySigh
   });
 }
 
+function normalizeApiOrigin(origin?: string): string {
+  const value = origin ?? SKYSIGHT_API_ORIGIN;
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 /** Typed SkySight API v2 HTTP client with automatic Bearer auth and 401 single-retry refresh. */
 export class SkySightClient {
   readonly apiOrigin: string;
@@ -494,7 +503,7 @@ export class SkySightClient {
   private routeRetryAfterUntilMs: number | null = null;
 
   constructor(options: SkySightClientOptions) {
-    this.apiOrigin = (options.apiOrigin ?? SKYSIGHT_API_ORIGIN).replace(/\/+$/, "");
+    this.apiOrigin = normalizeApiOrigin(options.apiOrigin);
     this.fetchImpl = options.fetch ?? globalThis.fetch;
     this.pointCache = options.pointCache;
     this.now = options.now ?? (() => Date.now());

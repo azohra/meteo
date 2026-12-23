@@ -219,7 +219,12 @@ function randomBase64Url(byteLength: number): string {
 }
 
 function normalizeOrigin(origin?: string): string {
-  return (origin ?? SKYSIGHT_OAUTH_ORIGIN).replace(/\/+$/, "");
+  const value = origin ?? SKYSIGHT_OAUTH_ORIGIN;
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return value.slice(0, end);
 }
 
 function formatScopes(scopes: readonly SkySightScope[] | string): string {
