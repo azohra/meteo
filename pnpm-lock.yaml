@@ -28,8 +28,8 @@ importers:
         specifier: workspace:*
         version: link:station
       '@fontsource/big-shoulders':
-        specifier: ^5.0.0
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/ibm-plex-mono':
         specifier: ^5.0.0
         version: 5.3.2
@@ -1155,8 +1155,8 @@ packages:
   '@fontsource-variable/instrument-sans@5.3.1':
     resolution: {integrity: sha512-wzGCv+XcXpLmEGHols6perKNHgP9yzf4Qvrr2Q7z10wb2SxAHmYJDsVzXSGhBrabKMalfFHBC0zOIL6MiGkK9A==}
 
-  '@fontsource/big-shoulders@5.3.1':
-    resolution: {integrity: sha512-95TIfiLDfl050Ww2xmA7tzzs0UszfLTE6USP9IgfQ+fwU8fGFRd/vFCJk+A6YBwJnJ0udfxVkPimR/nX/1KduA==}
+  '@fontsource/big-shoulders@6.0.1':
+    resolution: {integrity: sha512-RyI3Ax9Ow9QnhIRWvgFtUk5W9cZ51DX0Hy26b4/lreFaYg8cYHs8xhzVQZjhg5XruOEf9NwjAxX/GerDCLRyWA==}
 
   '@fontsource/ibm-plex-mono@5.3.2':
     resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
@@ -5093,7 +5093,7 @@ snapshots:
 
   '@fontsource-variable/instrument-sans@5.3.1': {}
 
-  '@fontsource/big-shoulders@5.3.1': {}
+  '@fontsource/big-shoulders@6.0.1': {}
 
   '@fontsource/ibm-plex-mono@5.3.2': {}
 
