@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import opentype from "opentype.js";
+import { decompress } from "wawoff2";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const siteRequire = createRequire(join(root, "scripts", "package.json"));
@@ -18,12 +19,29 @@ const FAMILIES = {
   "ibm-plex-mono": { pkg: "@fontsource/ibm-plex-mono", weights: [400, 500, 600, 700] },
 };
 
-const fontCache = new Map();
+function faceKey(familyKey, weight, style) {
+  return `${familyKey}-${weight}-${style}`;
+}
 
-function fontFile(familyKey, weight, style) {
-  const family = FAMILIES[familyKey];
-  const pkgDir = dirname(siteRequire.resolve(`${family.pkg}/package.json`));
-  return join(pkgDir, "files", `${familyKey}-latin-${weight}-${style}.woff`);
+async function loadFace(familyKey, weight, style) {
+  const pkgDir = dirname(siteRequire.resolve(`${FAMILIES[familyKey].pkg}/package.json`));
+  const file = join(pkgDir, "files", `${familyKey}-latin-${weight}-${style}.woff2`);
+  // opentype.js reads sfnt but not WOFF2, the only format Fontsource ships.
+  const sfnt = Uint8Array.from(await decompress(await readFile(file)));
+  return opentype.parse(sfnt.buffer);
+}
+
+/* Loading every face up front keeps measuring and shaping synchronous for the
+   figure composers. One at a time: wawoff2 returns a view into its wasm heap,
+   which an overlapping decompression overwrites before it can be copied. */
+const faces = new Map();
+for (const [key, { weights, italicWeights = [] }] of Object.entries(FAMILIES)) {
+  for (const weight of weights) {
+    faces.set(faceKey(key, weight, "normal"), await loadFace(key, weight, "normal"));
+  }
+  for (const weight of italicWeights) {
+    faces.set(faceKey(key, weight, "italic"), await loadFace(key, weight, "italic"));
+  }
 }
 
 export function getFont(familyKey, weight = 400, style = "normal") {
@@ -34,16 +52,7 @@ export function getFont(familyKey, weight = 400, style = "normal") {
   const snapped = weights.reduce((best, candidate) =>
     Math.abs(candidate - weight) < Math.abs(best - weight) ? candidate : best,
   );
-  const cacheKey = `${familyKey}-${snapped}-${style}`;
-  let font = fontCache.get(cacheKey);
-  if (!font) {
-    const bytes = readFileSync(fontFile(familyKey, snapped, style));
-    font = opentype.parse(
-      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-    );
-    fontCache.set(cacheKey, font);
-  }
-  return font;
+  return faces.get(faceKey(familyKey, snapped, style));
 }
 
 export function familyKey(cssFamily) {
@@ -60,7 +69,7 @@ function coordinate(value) {
 
 /* Serialized from each glyph's raw font-unit commands, never opentype's
    getPath/toPathData: in opentype.js 2.0 those emit NaN path data for some
-   single glyphs and sequences in these WOFF builds. */
+   single glyphs and sequences in these fonts. */
 function glyphPathData(glyph, x, y, scale) {
   const px = (value) => coordinate(x + value * scale);
   const py = (value) => coordinate(y - value * scale);
