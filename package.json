@@ -18,7 +18,7 @@
     "@azohra/meteo.station": "workspace:*",
     "@fontsource/big-shoulders": "^5.0.0",
     "@fontsource/ibm-plex-mono": "^5.0.0",
-    "@fontsource/ibm-plex-sans": "^5.0.0",
+    "@fontsource/ibm-plex-sans": "^6.0.1",
     "@types/node": "^22.20.5",
     "ajv": "^8.20.0",
     "opentype.js": "^2.0.0",
@@ -29,6 +29,7 @@
     "tsdown": "^0.23.1",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5",
+    "wawoff2": "^2.0.1",
     "yaml": "^2.9.1"
   },
   "packageManager": "pnpm@12.1.0",
