@@ -8,7 +8,7 @@ overrides:
   svgo>css-select@^6: ^7.0.0
   svgo>css-what@^7: ^8.1.0
   miniflare>undici@<7.30.1: 7.30.1
-  miniflare>ws@<8.23.0: 8.23.1
+  miniflare>ws@<8.23.4: ^8.23.4
 
 importers:
 
@@ -4141,8 +4141,8 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -7112,7 +7112,7 @@ snapshots:
       sharp: 0.35.5(@types/node@22.20.8)
       undici: 8.13.1
       workerd: 1.20261217.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -8195,7 +8195,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
 
-  ws@8.23.1: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 
