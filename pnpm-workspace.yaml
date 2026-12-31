@@ -28,6 +28,11 @@ allowBuilds:
   workerd: true
 
 overrides:
+  # SVGO 4.1.0 uses the selector APIs shared by css-select 7 and css-what 8.
+  # Upgrade them together to pick up the css-what and domutils security fixes.
+  # Remove both overrides once SVGO supports these versions directly.
+  "svgo>css-select@^6": ^7.0.0
+  "svgo>css-what@^7": ^8.1.0
   # Miniflare pins undici 7.29.1 exactly, which is vulnerable to
   # GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472. Remove
   # this once wrangler's Miniflare pins 7.30.1 or later.
