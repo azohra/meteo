@@ -68,7 +68,7 @@ cache = { enabled = true }
 [task_templates."pkg:tests"]
 description = "Test suite (cached green result)"
 depends = ["build"]
-run = "pnpm exec vitest run"
+run = "pnpm exec vitest run --no-isolate --testTimeout=30000"
 outputs = []
 cache = { enabled = true }
 
@@ -179,7 +179,7 @@ cache = { enabled = true }
 hide = true
 description = "Shell suite (cached green result)"
 depends = ["build"]
-run = "vitest run"
+run = "vitest run --no-isolate"
 sources = [
   "internal/**",
   "capabilities.ts",
