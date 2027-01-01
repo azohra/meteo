@@ -41,20 +41,34 @@ const expectedRoutes = [
   "/about/",
 ];
 
+const BATCH_SIZE = 8;
+const routeBatches: string[][] = [];
+for (let i = 0; i < expectedRoutes.length; i += BATCH_SIZE) {
+  routeBatches.push(expectedRoutes.slice(i, i + BATCH_SIZE));
+}
+
 test.describe("every content-source route exists in the static build", () => {
-  for (const route of expectedRoutes) {
-    test(`${route} renders from the static build`, async ({ page, baseURL }) => {
+  for (const [index, routes] of routeBatches.entries()) {
+    test(`batch ${index + 1}/${routeBatches.length} (${routes[0]} .. ${routes[routes.length - 1]}) renders from the static build`, async ({
+      page,
+      baseURL,
+    }) => {
       const browserErrors: string[] = [];
       page.on("pageerror", (error) => browserErrors.push(error.message));
       const externalRequests = await guardStaticBrowsing(page, baseURL!);
 
-      const response = await page.goto(route);
+      for (const route of routes) {
+        browserErrors.length = 0;
+        externalRequests.length = 0;
 
-      expect(response, `${route} did not return a document response`).not.toBeNull();
-      expect(response!.ok(), `${route} returned ${response!.status()}`).toBe(true);
-      await expect(page.locator("main")).toBeVisible();
-      expect(browserErrors).toEqual([]);
-      expect(externalRequests, `${route} attempted external network access`).toEqual([]);
+        const response = await page.goto(route);
+
+        expect(response, `${route} did not return a document response`).not.toBeNull();
+        expect(response!.ok(), `${route} returned ${response!.status()}`).toBe(true);
+        await expect(page.locator("main"), `${route} main visible`).toBeVisible();
+        expect(browserErrors, `${route} threw page errors`).toEqual([]);
+        expect(externalRequests, `${route} attempted external network access`).toEqual([]);
+      }
     });
   }
 });
