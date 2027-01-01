@@ -25,7 +25,7 @@ test.describe("/forecast/ exhibits the engine's committed output", () => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     const externalRequests = await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/forecast/", { waitUntil: "networkidle" });
+    await page.goto("/forecast/");
 
     // The hero prints runs.json whole: the newest run's referenceTime is
     // the committed one.
@@ -62,7 +62,7 @@ test.describe("/forecast/ exhibits the engine's committed output", () => {
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/forecast/", { waitUntil: "networkidle" });
+    await page.goto("/forecast/");
 
     // Derived from the dataset SOURCE: every file on disk (the README
     // aside) must have a row, and no row may point at a missing file.
@@ -86,7 +86,7 @@ test.describe("/forecast/ exhibits the engine's committed output", () => {
 
   test("both committed diagrams are inlined into the static build", async ({ page, baseURL }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/forecast/", { waitUntil: "networkidle" });
+    await page.goto("/forecast/");
 
     // Inlined as real <svg> elements — not <img> — so the plates' chrome
     // var(--meteo-gram-*) tokens resolve against the page theme.
@@ -112,7 +112,7 @@ test.describe("/forecast/ exhibits the engine's committed output", () => {
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/forecast/", { waitUntil: "networkidle" });
+    await page.goto("/forecast/");
 
     // The docrail mirrors the sidebar's four forecast reference pages.
     const docrail = page.locator(".fc-docrail a");

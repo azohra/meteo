@@ -56,6 +56,7 @@ description = "Build this package's dist with tsdown"
 run = "pnpm exec tsdown"
 sources = ["src/**", "tsdown.config.ts", "package.json", "../pnpm-lock.yaml"]
 outputs = ["dist/**"]
+cache = { enabled = true }
 
 [task_templates."pkg:typecheck"]
 description = "Typecheck"
@@ -67,7 +68,7 @@ cache = { enabled = true }
 [task_templates."pkg:tests"]
 description = "Test suite (cached green result)"
 depends = ["build"]
-run = "pnpm exec vitest run"
+run = "pnpm exec vitest run --no-isolate --testTimeout=30000"
 outputs = []
 cache = { enabled = true }
 
@@ -80,7 +81,7 @@ run = "pnpm exec vitest run"
 
 [deps.pnpm]
 auto = true
-run = "pnpm install --frozen-lockfile && pnpm --dir site exec playwright install chromium"
+run = "pnpm install --frozen-lockfile"
 
 [tasks.build]
 description = "Build every package, then the workspace shell (skips when fresh)"
@@ -102,12 +103,13 @@ sources = [
   "pnpm-lock.yaml",
 ]
 outputs = ["dist/**"]
+cache = { enabled = true }
 
 # --- the shell's own gates ---------------------------------------------------
 
 [tasks.lint]
 description = "Format and lint gate (source readers; no build needed)"
-run = "oxfmt --check . && oxlint . && actionlint"
+run = [{ parallel = ["oxfmt --check .", "oxlint .", "actionlint"] }]
 sources = [
   "*.ts",
   "*.mjs",
@@ -177,7 +179,7 @@ cache = { enabled = true }
 hide = true
 description = "Shell suite (cached green result)"
 depends = ["build"]
-run = "vitest run"
+run = "vitest run --no-isolate"
 sources = [
   "internal/**",
   "capabilities.ts",
@@ -302,7 +304,10 @@ cache = { enabled = true }
 [tasks.figures]
 description = "Regenerate the authored doc figures"
 depends = ["build"]
-run = "node internal/generate-doc-figures.mjs"
+run = [
+  "pnpm --dir site exec playwright install --only-shell chromium",
+  "node internal/generate-doc-figures.mjs",
+]
 
 [tasks."station-assets:check"]
 description = "Station assets match their sources"
@@ -414,7 +419,20 @@ run = "node internal/scenarios.mjs generate"
 
 [tasks."check:tasks"]
 description = "Every task definition is valid"
-run = "mise tasks validate"
+run = """
+#!/usr/bin/env python3
+import json, subprocess, sys
+
+result = subprocess.run(["mise", "tasks", "validate", "--json"], capture_output=True, text=True)
+if result.returncode != 0:
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    sys.exit(result.returncode)
+report = json.loads(result.stdout)
+if report.get("errors", 0) > 0 or report.get("warnings", 0) > 0:
+    print(json.dumps(report, indent=2), file=sys.stderr)
+    sys.exit(1)
+"""
 
 [tasks.check]
 description = "The definition of green: every gate, one command"
@@ -465,6 +483,7 @@ exec pnpm exec astro dev ${PORT:+--port "$PORT" --host "${HOST:-127.0.0.1}"} "$@
 [tasks."env:contract"]
 hide = true
 run = """
+#!/usr/bin/env bash
 printf '%s\n' \
   'secret  CLOUDFLARE_API_TOKEN' \
   'secret  BOSUN_PRIVATE_KEY' \

@@ -25,7 +25,7 @@ test.describe("/briefing/ exhibits the read side end to end", () => {
     baseURL,
   }) => {
     const externalRequests = await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/briefing/", { waitUntil: "networkidle" });
+    await page.goto("/briefing/");
 
     await expect(page.locator("h1")).toBeVisible();
 
@@ -45,7 +45,7 @@ test.describe("/briefing/ exhibits the read side end to end", () => {
 
   test("the findings exhibit renders one row per finding", async ({ page, baseURL }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/briefing/", { waitUntil: "networkidle" });
+    await page.goto("/briefing/");
 
     // Eight findings, eight rows — the profile emits thermalWindow,
     // liftCeiling, windSummary, two windExceedances, windDirection,
@@ -56,7 +56,7 @@ test.describe("/briefing/ exhibits the read side end to end", () => {
 
   test("the comparison renders both members as real plates", async ({ page, baseURL }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/briefing/", { waitUntil: "networkidle" });
+    await page.goto("/briefing/");
 
     // Both members render as real plates from their own documents.
     const figure = page.locator("#briefing-compare-plates");
@@ -65,7 +65,7 @@ test.describe("/briefing/ exhibits the read side end to end", () => {
 
   test("the history exhibit reads the sample archive's own bytes", async ({ page, baseURL }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/briefing/", { waitUntil: "networkidle" });
+    await page.goto("/briefing/");
 
     const archive = page.locator("#briefing-archive");
     // The panel's size is the committed file's size, via the same
@@ -80,7 +80,7 @@ test.describe("/briefing/ exhibits the read side end to end", () => {
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/briefing/", { waitUntil: "networkidle" });
+    await page.goto("/briefing/");
 
     // One plate, rendered from the same profile the findings read.
     const figure = page.locator("#briefing-meteogram-figure");
@@ -99,7 +99,7 @@ test.describe("/briefing/ exhibits the read side end to end", () => {
   test("the plate and its chart sit centred, not left-justified", async ({ page, baseURL }) => {
     await guardStaticBrowsing(page, baseURL!);
     await page.setViewportSize({ width: 1600, height: 1000 });
-    await page.goto("/briefing/", { waitUntil: "networkidle" });
+    await page.goto("/briefing/");
 
     const gutters = async (outerSelector: string, innerSelector: string) => {
       const outer = await page.locator(outerSelector).boundingBox();
@@ -130,7 +130,7 @@ test.describe("/briefing/ exhibits the read side end to end", () => {
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/briefing/", { waitUntil: "networkidle" });
+    await page.goto("/briefing/");
 
     // Install fence + the runnable read fence, and a docs pointer.
     const surfaces = page.locator(".bf-surfaces");

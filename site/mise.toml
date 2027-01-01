@@ -14,14 +14,23 @@ sources = [
   "tsconfig.json",
   "package.json",
   "../pnpm-lock.yaml",
+  "../core/package.json",
   "../core/dist/**",
+  "../briefing/package.json",
   "../briefing/dist/**",
+  "../briefing/schema/**",
+  "../briefing/styles.css",
+  "../station/package.json",
   "../station/dist/**",
+  "../station/schema/**",
+  "../station/styles.css",
+  "../forecast/models.json",
   "../forecast/dist/**",
   "../*/docs/**",
   "../scenarios/**",
 ]
 outputs = ["dist/**"]
+cache = { enabled = true }
 
 # The site holds TypeScript 6 while the packages run 7: astro check reads the
 # compiler API through @astrojs/check, which peers on 5 or 6 and has no release
@@ -50,7 +59,7 @@ sources = [
 [tasks.e2e]
 description = "Playwright suite against the built site (cached green)"
 depends = ["build"]
-run = "pnpm exec playwright test"
+run = ["pnpm exec playwright install --only-shell chromium", "pnpm exec playwright test"]
 outputs = []
 cache = { enabled = true, env = ["CI"] }
 sources = [
@@ -75,7 +84,12 @@ sources = [
 description = "Playwright with filters passing through (e.g. gallery.spec.ts)"
 depends = ["build"]
 raw_args = true
-run = "pnpm exec playwright test"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+pnpm exec playwright install --only-shell chromium
+exec pnpm exec playwright test "$@"
+"""
 
 [tasks.check]
 description = "Site green: astro check + the browser suite"

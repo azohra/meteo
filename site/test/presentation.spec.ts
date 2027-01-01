@@ -38,7 +38,7 @@ async function expectKeyMatchesChart(chart: Locator, key: Locator) {
 }
 
 test("the site inherits the package's white wind barbs and slate outline", async ({ page }) => {
-  await page.goto("/docs/briefing/reading-a-meteogram/", { waitUntil: "networkidle" });
+  await page.goto("/docs/briefing/reading-a-meteogram/");
   const chart = page.locator("#example-meteogram [data-meteogram-mount] svg");
   const barb = chart.locator(".meteo-gram-barb").first();
   const outline = chart.locator(".meteo-gram-barb-halo").first();
@@ -54,7 +54,7 @@ test("the site inherits the package's white wind barbs and slate outline", async
 });
 
 test("the scene-derived key follows layer toggles and Reset", async ({ page }) => {
-  await page.goto("/docs/briefing/reading-a-meteogram/", { waitUntil: "networkidle" });
+  await page.goto("/docs/briefing/reading-a-meteogram/");
   const figure = page.locator("#example-meteogram");
   const chart = figure.locator("[data-meteogram-mount] svg");
   const key = figure.locator("[data-meteogram-key-mount] svg");
@@ -99,8 +99,8 @@ test("the scene-derived key follows layer toggles and Reset", async ({ page }) =
   // from the server frame. The chart/key initialization handshake must
   // publish that restored scene regardless of component script order.
   await figure.getByLabel("Usable lift", { exact: true }).uncheck();
-  await page.goto("/docs/", { waitUntil: "networkidle" });
-  await page.goBack({ waitUntil: "networkidle" });
+  await page.goto("/docs/");
+  await page.goBack();
   const restoredFigure = page.locator("#example-meteogram");
   await expectKeyMatchesChart(
     restoredFigure.locator("[data-meteogram-mount] svg"),
@@ -111,7 +111,7 @@ test("the scene-derived key follows layer toggles and Reset", async ({ page }) =
 test("the complete chart and key remain contained on mobile, print, and reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/docs/briefing/reading-a-meteogram/", { waitUntil: "networkidle" });
+  await page.goto("/docs/briefing/reading-a-meteogram/");
 
   const figure = page.locator("#example-meteogram");
   await expect(figure).toBeVisible();
@@ -125,7 +125,7 @@ test("the complete chart and key remain contained on mobile, print, and reduced 
 
 test("the phone menu opens the docs sidebar, locks the page, and closes on Escape", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/docs/briefing/reading-a-meteogram/", { waitUntil: "networkidle" });
+  await page.goto("/docs/briefing/reading-a-meteogram/");
 
   const sidebar = page.locator("#starlight__sidebar");
   await expect(sidebar).toBeHidden();
