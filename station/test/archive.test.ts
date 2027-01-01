@@ -222,9 +222,9 @@ describe("memoryStationArchive & JSONL persistence", () => {
   });
 
   it("computes non-DST standard offsets for IANA time zones", () => {
-    expect(standardOffsetForTimeZone("America/Vancouver")).toBe(-480);
-    expect(standardOffsetForTimeZone("Europe/Zurich")).toBe(60);
-    expect(standardOffsetForTimeZone("Australia/Sydney")).toBe(600);
+    expect(standardOffsetForTimeZone("America/Vancouver", 2026)).toBe(-480);
+    expect(standardOffsetForTimeZone("Europe/Zurich", 2026)).toBe(60);
+    expect(standardOffsetForTimeZone("Australia/Sydney", 2026)).toBe(600);
     expect(standardOffsetForTimeZone("UTC")).toBe(0);
     expect(standardOffsetForTimeZone(null)).toBe(0);
   });
