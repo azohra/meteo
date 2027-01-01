@@ -24,7 +24,7 @@ export default defineConfig({
   retries: 0,
   reporter: process.env.CI ? "github" : "list",
   timeout: 30_000,
-  workers: process.env.CI ? 2 : undefined,
+  workers: process.env.CI ? 4 : undefined,
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     browserName: "chromium",

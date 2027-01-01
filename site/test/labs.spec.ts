@@ -21,7 +21,7 @@ async function setRange(range: Locator, value: string): Promise<void> {
 const markup = (mount: Locator): Promise<string> => mount.innerHTML();
 
 test("the smoke lab's optical-depth slider moves the haze, the w* strip, and the readouts", async ({ page }) => {
-  await page.goto("/logbook/smoke-and-thermals/", { waitUntil: "networkidle" });
+  await page.goto("/logbook/smoke-and-thermals/");
   const figure = page.locator("#smoke-lab");
   const slider = figure.locator("[data-smoke-aot]");
   const mount = figure.locator("[data-smoke-mount]");
@@ -52,7 +52,7 @@ test("the smoke before/after figure reads at a glance: plume-free base, derated 
   // contract now: the base panel hides the plume entirely (the
   // smoke-blind READ), and the adjusted panel draws it with a visibly
   // derated w* strip.
-  await page.goto("/logbook/smoke-and-thermals/", { waitUntil: "networkidle" });
+  await page.goto("/logbook/smoke-and-thermals/");
   const panels = page.locator("#smoke-adjusted-comparison .smoke-compare svg");
   await expect(panels).toHaveCount(2);
   await expect(panels.nth(0).locator(".meteo-gram-strip-smoke")).toHaveCount(0);
@@ -63,7 +63,7 @@ test("the smoke before/after figure reads at a glance: plume-free base, derated 
 });
 
 test("the usable-lift lab's sink slider moves the line inside its everyday range", async ({ page }) => {
-  await page.goto("/docs/forecast/derivation-science/", { waitUntil: "networkidle" });
+  await page.goto("/docs/forecast/derivation-science/");
   const figure = page.locator("#usable-lift-lab");
   const slider = figure.locator("[data-usable-sink]");
   const mount = figure.locator("[data-usable-mount]");
@@ -79,7 +79,7 @@ test("the usable-lift lab's sink slider moves the line inside its everyday range
 });
 
 test("the parcel lab responds to both the scenario select and the hour slider", async ({ page }) => {
-  await page.goto("/docs/forecast/derivation-science/", { waitUntil: "networkidle" });
+  await page.goto("/docs/forecast/derivation-science/");
   const figure = page.locator("#parcel-lab");
   const mount = figure.locator("[data-parcel-mount]");
   const hours = figure.locator("[data-parcel-hours]");
@@ -96,7 +96,7 @@ test("the parcel lab responds to both the scenario select and the hour slider", 
 });
 
 test("the wind-shear lab's hour slider moves the barbs and the shear readout", async ({ page }) => {
-  await page.goto("/docs/briefing/reading-a-meteogram/", { waitUntil: "networkidle" });
+  await page.goto("/docs/briefing/reading-a-meteogram/");
   const figure = page.locator("#wind-shear-lab");
   const slider = figure.locator("[data-shear-hour]");
   const mount = figure.locator("[data-shear-mount]");
@@ -113,7 +113,7 @@ test("the wind-shear lab's hour slider moves the barbs and the shear readout", a
 });
 
 test("the ensemble-spread lab redraws for each ensemble construction", async ({ page }) => {
-  await page.goto("/docs/briefing/ensemble-values/", { waitUntil: "networkidle" });
+  await page.goto("/docs/briefing/ensemble-values/");
   const figure = page.locator("#ensemble-spread-lab");
   const select = figure.locator("[data-ensemble-scenario]");
   const mount = figure.locator("[data-ensemble-mount]");
@@ -129,7 +129,7 @@ test("the ensemble-spread lab redraws for each ensemble construction", async ({ 
 test("the timing lab's hour lens walks the readouts across both profiles", async ({ page }) => {
   // Its two charts are deliberately static (whole profiles stay visible);
   // the control's contract is the readout pair, so that is what must move.
-  await page.goto("/docs/forecast/choosing-models/", { waitUntil: "networkidle" });
+  await page.goto("/docs/forecast/choosing-models/");
   const figure = page.locator("#model-disagreement-lab");
   const slider = figure.locator("[data-timing-hour]");
   const earlier = figure.locator("[data-timing-earlier-thermal]");

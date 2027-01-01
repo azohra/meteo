@@ -48,7 +48,7 @@ test.describe("every content-source route exists in the static build", () => {
       page.on("pageerror", (error) => browserErrors.push(error.message));
       const externalRequests = await guardStaticBrowsing(page, baseURL!);
 
-      const response = await page.goto(route, { waitUntil: "networkidle" });
+      const response = await page.goto(route);
 
       expect(response, `${route} did not return a document response`).not.toBeNull();
       expect(response!.ok(), `${route} returned ${response!.status()}`).toBe(true);

@@ -23,7 +23,7 @@ test.describe("/playground/ interactive workbench", () => {
     const externalRequests = await guardStaticBrowsing(page, baseURL!);
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/playground/", { waitUntil: "networkidle" });
+    await page.goto("/playground/");
 
     await expect(page.locator("#pg-title")).toBeVisible();
     const gramSvg = page.locator("#pg-forecast-deck meteo-meteogram svg");
@@ -96,7 +96,7 @@ test.describe("/playground/ interactive workbench", () => {
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/playground/", { waitUntil: "networkidle" });
+    await page.goto("/playground/");
 
     const stage = page.locator("#pg-forecast-deck meteo-meteogram .meteo-briefing-stage");
     const readout = page.locator("#pg-forecast-deck meteo-meteogram output.meteo-briefing-readout");
@@ -125,7 +125,7 @@ test.describe("/playground/ interactive workbench", () => {
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/playground/", { waitUntil: "networkidle" });
+    await page.goto("/playground/");
 
     // Multi-model scenario reveals the compare board and syncs findings on model pill switch
     await page.locator("#pg-scenario").selectOption("multi-model-timing");
@@ -220,11 +220,11 @@ test.describe("/playground/ interactive workbench", () => {
   }) => {
     await guardStaticBrowsing(page, baseURL!);
 
-    await page.goto("/playground/#station", { waitUntil: "networkidle" });
+    await page.goto("/playground/#station");
     await expect(page.locator("#pg-panel-station")).toBeVisible();
     await expect(page.locator("#pg-panel-deck")).toBeHidden();
 
-    await page.goto("/playground/#verification", { waitUntil: "networkidle" });
+    await page.goto("/playground/#verification");
     await expect(page.locator("#pg-panel-sites")).toBeVisible();
     await expect(page.locator("#pg-verify-body tr")).toHaveCount(3);
   });
@@ -238,7 +238,7 @@ test.describe("/playground/ interactive workbench", () => {
     await guardStaticBrowsing(page, baseURL!);
     await page.setViewportSize({ width: 375, height: 812 });
 
-    await page.goto("/playground/", { waitUntil: "networkidle" });
+    await page.goto("/playground/");
     await expect(page.locator("#pg-forecast-deck meteo-meteogram svg")).toBeVisible();
 
     // Mobile sticky header stays compact on a single row (<= 68px).

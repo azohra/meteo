@@ -30,7 +30,7 @@ const SECTION_IDS = [
 test.describe("the docs component gallery exhibits the custom-elements binding", () => {
   test("the elements upgrade and render the synthetic feed", async ({ page, baseURL }) => {
     const externalRequests = await guardStaticBrowsing(page, baseURL!);
-    await page.goto(GALLERY, { waitUntil: "networkidle" });
+    await page.goto(GALLERY);
 
     // The flagship card renders its full default composition in light DOM;
     // the second card is authored composition — header, chart, summary.
@@ -133,7 +133,7 @@ test.describe("the docs component gallery exhibits the custom-elements binding",
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto(GALLERY, { waitUntil: "networkidle" });
+    await page.goto(GALLERY);
 
     for (const id of SECTION_IDS) {
       await expect(page.locator(`section#${id}`), `section #${id} exists`).toHaveCount(1);
@@ -150,7 +150,7 @@ test.describe("the docs component gallery exhibits the custom-elements binding",
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto(GALLERY, { waitUntil: "networkidle" });
+    await page.goto(GALLERY);
 
     const speed = page.locator("meteo-speed data.meteo-value").first();
     const explicitDial = page.locator("#explicit-conditions .meteo-wind-dial");
@@ -170,7 +170,7 @@ test.describe("the docs component gallery exhibits the custom-elements binding",
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto(GALLERY, { waitUntil: "networkidle" });
+    await page.goto(GALLERY);
 
     const instrument = page.locator("#explicit-conditions .meteo-current");
     await expect(instrument).toBeVisible();
@@ -188,7 +188,7 @@ test.describe("the docs component gallery exhibits the custom-elements binding",
     baseURL,
   }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto(GALLERY, { waitUntil: "networkidle" });
+    await page.goto(GALLERY);
 
     const lab = page.locator("#history-lab");
     await expect(lab.locator(".meteo-wind-chart-svg")).toBeVisible();
@@ -216,7 +216,7 @@ test.describe("the docs component gallery exhibits the custom-elements binding",
 
   test("the season filter re-draws the rose from the same points", async ({ page, baseURL }) => {
     await guardStaticBrowsing(page, baseURL!);
-    await page.goto(GALLERY, { waitUntil: "networkidle" });
+    await page.goto(GALLERY);
 
     const rose = page.locator("#season-rose");
     const count = page.locator("#season-count");
@@ -248,7 +248,7 @@ test.describe("/station/ carries the pitch on three live exhibits", () => {
     baseURL,
   }) => {
     const externalRequests = await guardStaticBrowsing(page, baseURL!);
-    await page.goto("/station/", { waitUntil: "networkidle" });
+    await page.goto("/station/");
 
     // The hero's wire demo prints the reading and draws the same object.
     await expect(page.locator("#station-wire-json")).toContainText("windAvgMps");
@@ -298,7 +298,7 @@ test.describe("/station/ carries the pitch on three live exhibits", () => {
   }) => {
     await guardStaticBrowsing(page, baseURL!);
     await page.emulateMedia({ colorScheme: "light" });
-    await page.goto("/station/", { waitUntil: "networkidle" });
+    await page.goto("/station/");
 
     const html = page.locator("html");
     const toggle = page.getByRole("button", { name: /Colour theme/ });
@@ -322,7 +322,7 @@ test.describe("/station/ carries the pitch on three live exhibits", () => {
     expect(darkSurface).not.toBe(lightSurface);
 
     // The choice persists across a navigation.
-    await page.goto("/station/", { waitUntil: "networkidle" });
+    await page.goto("/station/");
     await expect(html).toHaveAttribute("data-theme", "dark");
     expect(
       await page
@@ -348,7 +348,7 @@ test("the homepage exhibits a live station card and links to the gallery", async
   baseURL,
 }) => {
   const externalRequests = await guardStaticBrowsing(page, baseURL!);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/");
 
   const section = page.locator("#station");
   await section.scrollIntoViewIfNeeded();
@@ -370,9 +370,14 @@ test.describe("the gallery holds at phone width", () => {
 
   test("no text collides, nothing overflows, anchors land clear", async ({ page, baseURL }) => {
     await guardStaticBrowsing(page, baseURL!);
+    await page.goto(GALLERY);
+    await expect(page.locator("#cards .meteo-wind-chart-svg").first()).toBeVisible();
+    await expect(page.locator("#explicit-conditions .meteo-wind-dial")).toBeVisible();
     for (const id of SECTION_IDS) {
-      await page.goto(`${GALLERY}#${id}`, { waitUntil: "networkidle" });
-      await page.waitForTimeout(250);
+      await page.goto(`${GALLERY}#${id}`);
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
 
       const audit = await page.evaluate((sectionId) => {
         const section = document.getElementById(sectionId);

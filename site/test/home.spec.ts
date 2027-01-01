@@ -8,7 +8,7 @@ import { guardStaticBrowsing } from "./helpers";
 
 test("the hero exhibits both surfaces for real", async ({ page, baseURL }) => {
   const externalRequests = await guardStaticBrowsing(page, baseURL!);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/");
 
   const hero = page.locator(".home-hero");
   await expect(hero.locator("#home-title")).toBeVisible();
@@ -27,7 +27,7 @@ test("the platform path is drawn", async ({
   baseURL,
 }) => {
   await guardStaticBrowsing(page, baseURL!);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/");
 
   // One diagram, rendered as a real SVG.
   const path = page.locator("#path");
@@ -36,7 +36,7 @@ test("the platform path is drawn", async ({
 
 test("the briefing and data sections render their exhibits", async ({ page, baseURL }) => {
   await guardStaticBrowsing(page, baseURL!);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/");
 
   // The briefing section carries the Meteogram as its visual tier.
   const briefing = page.locator("#briefing");
